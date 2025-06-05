@@ -9,9 +9,9 @@ export type Writer = { write: (size: number, fn: (buffer: Uint8Array, offset: nu
 export type Reader = { read: <R>(size: number, fn: (buffer: Uint8Array, offset: number, end: number) => R) => R }
 
 /** Encodes a value. */
-export type Encoder<E> = { e: (writer: Writer, value: E) => void }
+export type Encoder<E> = { e: (writer: Writer, value: E) => void; E: E }
 /** Decodes a value. */
-export type Decoder<D> = { d: (reader: Reader) => D }
+export type Decoder<D> = { d: (reader: Reader) => D; D: D }
 
 /** Combined encoder/decoder. */
 export type Codec<D, E = D> = Decoder<D> & Encoder<E>
@@ -31,14 +31,20 @@ export type Schema<S, D, E = D> = DynamicSize<D, E> & { schema: S }
 export type BinCode<D, E = D> = FizedSize<number, D, E> | DynamicSize<D, E> | Optional<D, E>
 
 /** Extracts codec's decoded and encoded types. */
-export type Infer<T> = T extends Codec<infer D, infer E> ? { decode: D; encode: E } : never
+export type Infer<T extends Codec<any>> = { decode: T['D']; encode: T['E'] }
+
+export type InferLoose<T> = T extends Codec<any> ? { decode: T['D']; encode: T['E'] } : never
 
 /** Calculates the byte size of a value using its codec. */
 const size = <E, N extends number = number>(codec: FizedSize<N, any, E> | DynamicSize<any, E>, value: E) =>
   (typeof codec.s === 'function' ? codec.s(value) : codec.s) as N
 
+const mark = <T>(): T => undefined as any
+
 /** Codec for a fixed-size 8-bit unsigned integer. */
 export const Uint8: FizedSize<1, number> = {
+  D: mark<number>(),
+  E: mark<number>(),
   s: 1,
   e: (w, v) => w.write(Uint8.s, (b, o) => new DataView(b.buffer).setUint8(o, v)),
   d: (r) => r.read(Uint8.s, (b, o) => new DataView(b.buffer).getUint8(o)),
@@ -52,6 +58,8 @@ export const uint8: {
 
 /** Codec for a fixed-size 16-bit unsigned integer. */
 export const Uint16: FizedSize<2, number> = {
+  D: mark<number>(),
+  E: mark<number>(),
   s: 2,
   e: (w, v) => w.write(Uint16.s, (b, o) => new DataView(b.buffer).setUint16(o, v)),
   d: (r) => r.read(Uint16.s, (b, o) => new DataView(b.buffer).getUint16(o)),
@@ -64,6 +72,8 @@ export const uint16: {
 
 /** Codec for a fixed-size 32-bit unsigned integer. */
 export const Uint32: FizedSize<4, number> = {
+  D: mark<number>(),
+  E: mark<number>(),
   s: 4,
   e: (w, v) => w.write(Uint32.s, (b, o) => new DataView(b.buffer).setUint32(o, v)),
   d: (r) => r.read(Uint32.s, (b, o) => new DataView(b.buffer).getUint32(o)),
@@ -76,6 +86,8 @@ export const uint32: {
 
 /** Codec for a fixed-size 8-bit signed integer. */
 export const Int8: FizedSize<1, number> = {
+  D: mark<number>(),
+  E: mark<number>(),
   s: 1,
   e: (w, v) => w.write(Int8.s, (b, o) => new DataView(b.buffer).setInt8(o, v)),
   d: (r) => r.read(Int8.s, (b, o) => new DataView(b.buffer).getInt8(o)),
@@ -88,6 +100,8 @@ export const int8: {
 
 /** Codec for a fixed-size 16-bit signed integer. */
 export const Int16: FizedSize<2, number> = {
+  D: mark<number>(),
+  E: mark<number>(),
   s: 2,
   e: (w, v) => w.write(Int16.s, (b, o) => new DataView(b.buffer).setInt16(o, v)),
   d: (r) => r.read(Int16.s, (b, o) => new DataView(b.buffer).getInt16(o)),
@@ -100,6 +114,8 @@ export const int16: {
 
 /** Codec for a fixed-size 32-bit signed integer. */
 export const Int32: FizedSize<4, number> = {
+  D: mark<number>(),
+  E: mark<number>(),
   s: 4,
   e: (w, v) => w.write(Int32.s, (b, o) => new DataView(b.buffer).setInt32(o, v)),
   d: (r) => r.read(Int32.s, (b, o) => new DataView(b.buffer).getInt32(o)),
@@ -112,6 +128,8 @@ export const int32: {
 
 /** Codec for a fixed-size 32-bit float. */
 export const Float32: FizedSize<4, number> = {
+  D: mark<number>(),
+  E: mark<number>(),
   s: 4,
   e: (w, v) => w.write(Float32.s, (b, o) => new DataView(b.buffer).setFloat32(o, v)),
   d: (r) => r.read(Float32.s, (b, o) => new DataView(b.buffer).getFloat32(o)),
@@ -124,6 +142,8 @@ export const float32: {
 
 /** Codec for a fixed-size 64-bit float. */
 export const Float64: FizedSize<8, number> = {
+  D: mark<number>(),
+  E: mark<number>(),
   s: 8,
   e: (w, v) => w.write(Float64.s, (b, o) => new DataView(b.buffer).setFloat64(o, v)),
   d: (r) => r.read(Float64.s, (b, o) => new DataView(b.buffer).getFloat64(o)),
@@ -136,6 +156,8 @@ export const float64: {
 
 /** Codec for a fixed-size 64-bit signed BigInt. */
 export const BigInt64: FizedSize<8, bigint> = {
+  D: mark<bigint>(),
+  E: mark<bigint>(),
   s: 8,
   e: (w, v) => w.write(BigInt64.s, (b, o) => new DataView(b.buffer).setBigInt64(o, v)),
   d: (r) => r.read(BigInt64.s, (b, o) => new DataView(b.buffer).getBigInt64(o)),
@@ -149,6 +171,8 @@ export const bigInt64: {
 } = (p?: { cast?: 'number' }) => {
   if (p?.cast === 'number') {
     const tp: FizedSize<8, number> = {
+      D: mark<number>(),
+      E: mark<number>(),
       s: 8,
       e: (w, v) => w.write(BigInt64.s, (b, o) => new DataView(b.buffer).setBigInt64(o, BigInt(v))),
       d: (r) => r.read(BigInt64.s, (b, o) => Number(new DataView(b.buffer).getBigInt64(o))),
@@ -160,6 +184,8 @@ export const bigInt64: {
 
 /** Codec for a fixed-size 64-bit unsigned BigInt. */
 export const BigUint64: FizedSize<8, bigint> = {
+  D: mark<bigint>(),
+  E: mark<bigint>(),
   s: 8,
   e: (w, v) => w.write(BigUint64.s, (b, o) => new DataView(b.buffer).setBigUint64(o, v)),
   d: (r) => r.read(BigUint64.s, (b, o) => new DataView(b.buffer).getBigUint64(o)),
@@ -173,6 +199,8 @@ export const bigUint64: {
 } = (p?: { cast?: 'number' }) => {
   if (p?.cast === 'number') {
     const tp: FizedSize<8, number> = {
+      D: mark<number>(),
+      E: mark<number>(),
       s: 8,
       e: (w, v) => w.write(BigUint64.s, (b, o) => new DataView(b.buffer).setBigUint64(o, BigInt(v))),
       d: (r) => r.read(BigUint64.s, (b, o) => Number(new DataView(b.buffer).getBigUint64(o))),
@@ -184,6 +212,8 @@ export const bigUint64: {
 
 /** Codec for a boolean value, encoded as a single byte. */
 export const Bool: FizedSize<1, boolean> = {
+  D: mark<boolean>(),
+  E: mark<boolean>(),
   s: Uint8.s,
   e: (w, v) => Uint8.e(w, v ? 1 : 0),
   d: (r) => Uint8.d(r) === 1,
@@ -193,6 +223,8 @@ export const bool = (): FizedSize<1, boolean> => Bool
 
 /** Codec for a dynamic-sized UTF-8 encoded string with max length of 2^32-1. */
 export const Utf8: DynamicSize<string> = {
+  D: mark<string>(),
+  E: mark<string>(),
   s: (v) => new TextEncoder().encode(v).length + Uint32.s,
   e: (w, v) => {
     Uint32.e(w, v.length)
@@ -210,6 +242,8 @@ export const utf8: {
 } = (p?: { fixed?: number }) => {
   if (typeof p?.fixed === 'number') {
     const tp: FizedSize<number, string> = {
+      D: mark<string>(),
+      E: mark<string>(),
       s: p.fixed,
       e: (w, v) => w.write(p.fixed!, (b, o) => b.set(new TextEncoder().encode(v), o)),
       d: (r) => r.read(p.fixed!, (b, o) => new TextDecoder().decode(b.slice(o, o + p.fixed!)).replace(/\0+$/, '')),
@@ -221,6 +255,8 @@ export const utf8: {
 
 /** Creates a codec for a dynamic-sized JSON encoded string. */
 export const json = <T>(): DynamicSize<T, T> => ({
+  D: mark<T>(),
+  E: mark<T>(),
   s: (v) => new TextEncoder().encode(JSON.stringify(v)).length + Uint32.s,
   e: (w, v) => {
     const str = JSON.stringify(v)
@@ -232,6 +268,8 @@ export const json = <T>(): DynamicSize<T, T> => ({
 
 /** Codec for a dynamic or fixed-size byte array. */
 export const Bytes: DynamicSize<Uint8Array> = {
+  D: mark<Uint8Array>(),
+  E: mark<Uint8Array>(),
   s: (v) => v.length + Uint32.s,
   e: (w, v) => (Uint32.e(w, v.length), w.write(v.length, (b, o) => b.set(v, o))),
   d: (r) => r.read(Uint32.d(r), (b, o, e) => b.slice(o, e)),
@@ -244,6 +282,8 @@ export const bytes: {
 } = (p?: { fixed?: number }) => {
   if (typeof p?.fixed === 'number') {
     const tp: FizedSize<number, Uint8Array> = {
+      D: mark<Uint8Array>(),
+      E: mark<Uint8Array>(),
       s: p.fixed!,
       e: (w, v) => w.write(p.fixed!, (b, o) => b.set(v, o)),
       d: (r) => r.read(p.fixed!, (b, o, e) => b.slice(o, e)),
@@ -255,6 +295,8 @@ export const bytes: {
 
 /** Creates a zero-sized codec for a literal value that is not stored in the buffer. */
 export const literal = <const O>(value: O): Literal<O> => ({
+  D: mark<O>(),
+  E: mark<O>(),
   s: 0,
   e: () => {},
   d: () => value,
@@ -263,6 +305,8 @@ export const literal = <const O>(value: O): Literal<O> => ({
 
 /** Wraps a codec to make its value optional, prefixed by a byte indicating presence. */
 export const optional = <D, E = D>(inner: BinCode<D, E>): Optional<D, E> => ({
+  D: mark<D | undefined>(),
+  E: mark<E | undefined>(),
   optional: true,
   e: (w, v) => {
     if (typeof v === 'undefined') return Uint8.e(w, 0)
@@ -270,23 +314,27 @@ export const optional = <D, E = D>(inner: BinCode<D, E>): Optional<D, E> => ({
     return inner.e(w, v)
   },
   d: (r) => (Uint8.d(r) === 0 ? undefined : inner.d(r)),
-  s: (v) => Uint8.s + (typeof v === 'undefined' ? 0 : size(inner, v)),
+  s: (v) => Uint8.s + (typeof v === 'undefined' ? 0 : size(inner as any, v)),
 })
 
 /** Wraps a codec to make its value nullable, prefixed by a byte indicating presence. */
 export const nullable = <D, E = D>(inner: BinCode<D, E>): DynamicSize<D | null, E | null> => ({
+  D: mark<D | null>(),
+  E: mark<E | null>(),
   e: (w, v) => {
     if (v === null) return Uint8.e(w, 0)
     Uint8.e(w, 1)
     return inner.e(w, v)
   },
   d: (r) => (Uint8.d(r) === 0 ? null : inner.d(r)!),
-  s: (v) => Uint8.s + (v === null ? 0 : size(inner, v)),
+  s: (v) => Uint8.s + (v === null ? 0 : size(inner as any, v)),
 })
 
 /** Creates a codec for an array of items, prefixed by the array's length. */
 export const array = <D, E = D>(inner: BinCode<D, E>): DynamicSize<D[], E[]> => ({
-  s: (v) => Uint32.s + v.reduce((acc, item) => acc + size(inner, item), 0),
+  D: mark<D[]>(),
+  E: mark<E[]>(),
+  s: (v) => Uint32.s + v.reduce((acc, item) => acc + size(inner as any, item), 0),
   e: (w, v) => {
     Uint32.e(w, v.length)
     for (const item of v) inner.e(w, item)
@@ -300,18 +348,20 @@ export const array = <D, E = D>(inner: BinCode<D, E>): DynamicSize<D[], E[]> => 
 
 type StructDecode<O> = Compute<
   {
-    -readonly [K in keyof O as O[K] extends Optional<any> ? K : never]?: Infer<O[K]>['decode']
-  } & { -readonly [K in keyof O as O[K] extends Optional<any> ? never : K]: Infer<O[K]>['decode'] }
+    -readonly [K in keyof O as O[K] extends Optional<any> ? K : never]?: InferLoose<O[K]>['decode']
+  } & { -readonly [K in keyof O as O[K] extends Optional<any> ? never : K]: InferLoose<O[K]>['decode'] }
 >
 type StructEncode<O> = Compute<
   {
-    -readonly [K in keyof O as O[K] extends Optional<any> ? K : never]?: Infer<O[K]>['encode']
-  } & { -readonly [K in keyof O as O[K] extends Optional<any> ? never : K]: Infer<O[K]>['encode'] }
+    -readonly [K in keyof O as O[K] extends Optional<any> ? K : never]?: InferLoose<O[K]>['encode']
+  } & { -readonly [K in keyof O as O[K] extends Optional<any> ? never : K]: InferLoose<O[K]>['encode'] }
 >
 /** Creates a codec for an object from a shape of codecs. */
 export const struct = <const T extends Record<string, BinCode<any>>>(
   shape: T,
 ): Schema<T, StructDecode<T>, StructEncode<T>> => ({
+  D: mark<StructDecode<T>>(),
+  E: mark<StructEncode<T>>(),
   schema: shape,
   s: (v) => Object.keys(shape).reduce((acc, key) => acc + size(shape[key as keyof T]!, (v as any)[key]), 0),
   e: (w, v) => {
@@ -347,6 +397,8 @@ export const intersection = <T extends Schema<Record<string, any>, any, any>[]>(
 export const tuple = <const T extends BinCode<any>[]>(
   ...shape: T
 ): Schema<T, { [K in keyof T]: Infer<T[K]>['decode'] }, { [K in keyof T]: Infer<T[K]>['encode'] }> => ({
+  D: mark<{ [K in keyof T]: Infer<T[K]>['decode'] }>(),
+  E: mark<{ [K in keyof T]: Infer<T[K]>['encode'] }>(),
   schema: shape,
   s: (v) => v.reduce((acc, item, i) => acc + size(shape[i]!, item), 0),
   e: (w, v) => {
@@ -369,6 +421,8 @@ export function taggedUnion<const T extends Record<string, BinCode<any>>>(
 > {
   const keys = Object.keys(shape) as (keyof T)[]
   return {
+    D: mark<{ [K in keyof T]: [K, Infer<T[K]>['decode']] }[keyof T]>(),
+    E: mark<{ [K in keyof T]: [K, Infer<T[K]>['encode']] }[keyof T]>(),
     schema: shape,
     s: (v) => Uint8.s + size(shape[v[0] as keyof T]!, v[1]),
     e: (w, [tag, value]) => {
@@ -389,6 +443,8 @@ export const descriminatedUnion = <T extends string, S extends Schema<{ [K in T]
 ): Schema<S, Infer<S[number]>['decode'], Infer<S[number]>['encode']> => {
   const keys = schema.map((s) => s.schema[tag].value)
   return {
+    D: mark<Infer<S[number]>['decode']>(),
+    E: mark<Infer<S[number]>['encode']>(),
     schema,
     s: (v) => {
       const idx = keys.indexOf((v as any)[tag])

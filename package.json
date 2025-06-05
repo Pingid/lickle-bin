@@ -43,6 +43,7 @@
     "test": "vitest"
   },
   "devDependencies": {
+    "@typescript/analyze-trace": "^0.10.1",
     "esbuild": "^0.25.5",
     "jsr": "^0.13.4",
     "prettier": "^3.3.3",
