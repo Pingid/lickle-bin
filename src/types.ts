@@ -3,16 +3,16 @@
 // ==========================================
 
 /** A buffer with a position pointer. */
-export type Cursor = { buf: Uint8Array; pos: number }
+export type Cursor = { buf: Uint8Array; pos: number; view: DataView }
 
 /** Writes bytes to a buffer. */
 export type Writer = {
-  write: (size: number, fn: (buffer: Uint8Array, offset: number) => void) => void
+  write: (size: number, fn: (view: Cursor) => void) => void
 }
 
 /** Reads bytes from a buffer. */
 export type Reader = {
-  read: <R>(size: number, fn: (buffer: Uint8Array, offset: number, end: number) => R) => R
+  read: <R>(size: number, fn: (view: Cursor) => R) => R
 }
 
 // ==========================================

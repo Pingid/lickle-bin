@@ -13,7 +13,6 @@ import {
 } from './types.js'
 
 type Endian = 'le' | 'be'
-const dv = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength)
 
 /** Generic factory for fixed-size endian-aware number codecs (number) */
 const numCodec =
@@ -24,8 +23,8 @@ const numCodec =
   ): FixedCodecGetter<N, number> =>
   (endian: Endian = 'be'): FixedSize<N, number> => ({
     s: bytes,
-    e: (w, v) => w.write(bytes, (b, o) => setter(dv(b), o, v, endian === 'le')),
-    d: (r) => r.read(bytes, (b, o) => getter(dv(b), o, endian === 'le')),
+    e: (w, v) => w.write(bytes, (c) => setter(c.view, c.pos, v, endian === 'le')),
+    d: (r) => r.read(bytes, (c) => getter(c.view, c.pos, endian === 'le')),
   })
 
 type FixedCodecGetter<N extends number, V> = {
@@ -43,8 +42,8 @@ const bigNumCodec =
   ): FixedCodecGetter<N, bigint> =>
   (endian?: Endian): FixedSize<N, bigint> => ({
     s: bytes,
-    e: (w, v) => w.write(bytes, (b, o) => setter(dv(b), o, v, endian === 'le')),
-    d: (r) => r.read(bytes, (b, o) => getter(dv(b), o, endian === 'le')),
+    e: (w, v) => w.write(bytes, (c) => setter(c.view, c.pos, v, endian === 'le')),
+    d: (r) => r.read(bytes, (c) => getter(c.view, c.pos, endian === 'le')),
   })
 
 /** Creates a codec for an 8-bit unsigned integer. */
@@ -167,9 +166,12 @@ export const Utf8: DynamicSize<string> = {
   e: (w, v) => {
     const enc = ENC.encode(v)
     Uint32.e(w, enc.length)
-    w.write(enc.length, (b, o) => b.set(enc, o))
+    w.write(enc.length, (c) => c.buf.set(enc, c.pos))
   },
-  d: (r) => r.read(Uint32.d(r), (b, o, e) => DEC.decode(b.slice(o, e))),
+  d: (r) => {
+    const n = Uint32.d(r)
+    return r.read(n, (c) => DEC.decode(c.buf.slice(c.pos, c.pos + n)))
+  },
 }
 
 /** Creates a codec for a dynamic-sized UTF-8 encoded string with max length of 2^32-1. */
@@ -182,8 +184,8 @@ export const utf8: {
   if (typeof p?.fixed === 'number') {
     const tp: FixedSize<number, string> = {
       s: p.fixed,
-      e: (w, v) => w.write(p.fixed!, (b, o) => b.set(ENC.encode(v), o)),
-      d: (r) => r.read(p.fixed!, (b, o) => DEC.decode(b.slice(o, o + p.fixed!)).replace(/\0+$/, '')),
+      e: (w, v) => w.write(p.fixed!, (c) => c.buf.set(ENC.encode(v), c.pos)),
+      d: (r) => r.read(p.fixed!, (c) => DEC.decode(c.buf.slice(c.pos, c.pos + p.fixed!)).replace(/\0+$/, '')),
     }
     return tp as any
   }
@@ -197,12 +199,12 @@ export const utf8: {
       const enc = ENC.encode(v)
       if (p?.maxBytes != null && enc.length > p.maxBytes) throw new Error(`utf8 too long: ${enc.length}`)
       Uint32.e(w, enc.length)
-      w.write(enc.length, (b, o) => b.set(enc, o))
+      w.write(enc.length, (c) => c.buf.set(enc, c.pos))
     },
     d: (r) => {
       const n = Uint32.d(r)
       if (p?.maxBytes != null && n > p.maxBytes) throw new Error(`utf8 length ${n} > max ${p.maxBytes}`)
-      return r.read(n, (b, o, e) => new TextDecoder('utf-8', { fatal: true }).decode(b.slice(o, e)))
+      return r.read(n, (c) => new TextDecoder('utf-8', { fatal: true }).decode(c.buf.slice(c.pos, c.pos + n)))
     },
   }
   return codec
@@ -218,8 +220,11 @@ export const json = <T>(): DynamicSize<T, T> => ({
 /** Codec for a dynamic or fixed-size byte array. */
 export const Bytes: DynamicSize<Uint8Array> = {
   s: (v) => v.length + Uint32.s,
-  e: (w, v) => (Uint32.e(w, v.length), w.write(v.length, (b, o) => b.set(v, o))),
-  d: (r) => r.read(Uint32.d(r), (b, o, e) => b.slice(o, e)),
+  e: (w, v) => (Uint32.e(w, v.length), w.write(v.length, (c) => c.buf.set(v, c.pos))),
+  d: (r) => {
+    const n = Uint32.d(r)
+    return r.read(n, (c) => c.buf.slice(c.pos, c.pos + n))
+  },
 }
 
 /** Creates a codec for a dynamic or fixed-size byte array. */
@@ -230,8 +235,8 @@ export const bytes: {
   if (typeof p?.fixed === 'number') {
     const tp: FixedSize<number, Uint8Array> = {
       s: p.fixed!,
-      e: (w, v) => w.write(p.fixed!, (b, o) => b.set(v, o)),
-      d: (r) => r.read(p.fixed!, (b, o, e) => b.slice(o, e)),
+      e: (w, v) => w.write(p.fixed!, (c) => c.buf.set(v, c.pos)),
+      d: (r) => r.read(p.fixed!, (c) => c.buf.slice(c.pos, c.pos + p.fixed!)),
     }
     return tp as any
   }
@@ -245,12 +250,12 @@ export const bytes: {
     e: (w, v) => {
       if (v.length > max) throw new Error(`bytes too long`)
       Uint32.e(w, v.length)
-      w.write(v.length, (b, o) => b.set(v, o))
+      w.write(v.length, (c) => c.buf.set(v, c.pos))
     },
     d: (r) => {
       const n = Uint32.d(r)
       if (n > max!) throw new Error(`bytes length ${n} > max ${max!}`)
-      return r.read(n, (b, o, e) => b.slice(o, e))
+      return r.read(n, (c) => c.buf.slice(c.pos, c.pos + n))
     },
   }
   return codec

@@ -55,7 +55,7 @@ export const envelope = <T>(inner: DynamicSize<T>) => {
       Uint16.e(w, VERSION)
       const payload = encode(inner, v)
       Uint32.e(w, payload.length)
-      w.write(payload.length, (b, o) => b.set(payload, o))
+      w.write(payload.length, (c) => c.buf.set(payload, c.pos))
     },
     d: (r: Reader) => {
       if (Uint32.d(r) !== HEADER) throw new Error('Missing header')
@@ -63,7 +63,7 @@ export const envelope = <T>(inner: DynamicSize<T>) => {
       if (ver !== 1) throw new Error(`unsupported version ${ver}`)
       const n = Uint32.d(r)
       // We must use a new reader window for the payload to ensure safety
-      return inner.d(reader(r.read(n, (b, o, e) => b.subarray(o, e))))
+      return inner.d(reader(r.read(n, (c) => c.buf.subarray(c.pos, c.pos + n))))
     },
   } satisfies DynamicSize<T>
 }
