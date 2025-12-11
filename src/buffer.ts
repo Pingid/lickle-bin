@@ -1,4 +1,4 @@
-import { Reader, Writer, Cursor } from './core.js'
+import { Reader, Writer, Cursor } from './types.js'
 
 /** * Creates a fast reader.
  * WARNING: Does not perform bounds checking for performance.

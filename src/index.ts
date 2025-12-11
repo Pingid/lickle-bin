@@ -1,9 +1,9 @@
-import { Writer, Reader, BinCode, Decoder, Encoder, Infer, Result, DynamicSize, size } from './core.js'
-import { reader, checkedReader, writer } from './io.js'
+import { Writer, Reader, BinCode, Decoder, Encoder, Infer, Result, DynamicSize, size } from './types.js'
+import { reader, checkedReader, writer } from './buffer.js'
 import { Uint32, Uint16 } from './codecs.js'
 
-export * from './core.js'
-export * from './io.js'
+export * from './types.js'
+export * from './buffer.js'
 export * from './codecs.js'
 
 /** Writes a value to a writer using the provided codec. */

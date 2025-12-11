@@ -10,7 +10,7 @@ import {
   Infer,
   Compute,
   size,
-} from './core.js'
+} from './types.js'
 
 type Endian = 'le' | 'be'
 const dv = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength)
