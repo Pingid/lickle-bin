@@ -1,61 +1,75 @@
-import { run, bench, group } from "mitata";
+import { run, bench, group } from 'mitata'
 
-import { compileEncoder, compileDecoder } from "../src/jit/index.js";
-import { encode, decode } from "../src/index.js";
-import * as c from "../src/jit/codec.js";
+import * as Runtime from '../src/runtime/index.js'
+import * as Jit from '../src/jitt/index.js'
+import * as c from '../src/schema/index.js'
 
 // 1. Define a realistic schema
 const UserSchema = c.struct({
-  id: c.uint32(),
-  username: c.utf8(),
-  email: c.utf8(),
-  age: c.uint8(),
+  id: c.u32(),
+  username: c.str(),
+  email: c.str(),
+  age: c.u8(),
   isActive: c.bool(),
-  roles: c.array(c.utf8()),
-  scores: c.array(c.uint16()),
+  roles: c.list(c.str()),
+  scores: c.list(c.u16()),
   meta: c.struct({
-    created: c.float64(),
-    loginCount: c.uint32(),
+    created: c.f64(),
+    loginCount: c.u32(),
   }),
-});
+})
 
 // 2. Create the data object
 const DATA = {
   id: 123456,
-  username: "super_developer_2024",
-  email: "dev@example.com",
+  username: 'super_developer_2024',
+  email: 'dev@example.com',
   age: 28,
   isActive: true,
-  roles: ["admin", "editor", "contributor"],
+  roles: ['admin', 'editor', 'contributor'],
   scores: [100, 2550, 300, 42],
   meta: {
     created: Date.now(),
     loginCount: 4200,
   },
-};
+}
+
+const decoderOpts = {
+  boundsCheck: true,
+  // maxStringLength: Infinity, // Important: Disables the 'if > max' check
+  // maxListLength: Infinity, // Important: Disables the 'if > max' check
+}
+const encoderOpts = {
+  boundsCheck: true,
+  strictRange: true,
+  // initialBufferSize: 111,
+}
 
 // 3. Prepare buffers for decode tests
-const JSON_ENCODED = JSON.stringify(DATA);
-const BINARY_ENCODED = encode(UserSchema, DATA);
-const jitEncode = compileEncoder(UserSchema);
-const jitDecode = compileDecoder(UserSchema);
+const JSON_ENCODED = JSON.stringify(DATA)
+const BINARY_ENCODED = Runtime.createEncoder(UserSchema)(DATA)
+
+const runtimeEncode = Runtime.createEncoder(UserSchema, encoderOpts)
+const runtimeDecode = Runtime.createDecoder(UserSchema, decoderOpts)
+const jitEncode = Jit.createEncoder(UserSchema, encoderOpts)
+const jitDecode = Jit.createDecoder(UserSchema, decoderOpts)
 
 // 4. Run Benchmarks
-group("Encode (Serialization)", () => {
-  bench("JSON.stringify", () => JSON.stringify(DATA)).baseline();
-  bench("Bin Encode", () => encode(UserSchema, DATA));
-  bench("JIT Encode", () => jitEncode(DATA));
-});
+group('Encode (Serialization)', () => {
+  bench('JSON.stringify', () => JSON.stringify(DATA)).baseline()
+  bench('Runtime Encode', () => runtimeEncode(DATA))
+  bench('JIT Encode', () => jitEncode(DATA))
+})
 
-group("Decode (Deserialization)", () => {
-  bench("JSON.parse", () => JSON.parse(JSON_ENCODED)).baseline();
-  bench("Bin Decode", () => decode(UserSchema, BINARY_ENCODED));
-  bench("JIT Decode", () => jitDecode(BINARY_ENCODED));
-});
+group('Decode (Deserialization)', () => {
+  bench('JSON.parse', () => JSON.parse(JSON_ENCODED)).baseline()
+  bench('Runtime Decode', () => runtimeDecode(BINARY_ENCODED))
+  bench('JIT Decode', () => jitDecode(BINARY_ENCODED))
+})
 
 const format =
-  process.env["BENCH_FORMAT"] === "json"
+  process.env['BENCH_FORMAT'] === 'json'
     ? { json: { samples: false, debug: false } }
-    : (process.env["BENCH_FORMAT"] as any);
+    : (process.env['BENCH_FORMAT'] as any)
 
-await run({ format });
+await run({ format })

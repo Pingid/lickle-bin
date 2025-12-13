@@ -1,44 +1,55 @@
 export const enum ErrorCode {
   EOF = 'EOF',
-  INVALID_TAG = 'INVALID_TAG',
-  INVALID_UTF8 = 'INVALID_UTF8',
-  SIZE_LIMIT = 'SIZE_LIMIT',
-  ASSERTION = 'ASSERTION',
-  UNKNOWN = 'UNKNOWN',
+  TRAILING_DATA = 'TRAILING_DATA',
+  OVERFLOW = 'OVERFLOW', // Integers too big for target type
+  BANNED_TYPE = 'BANNED_TYPE', // e.g. NaN or Infinity when not allowed
 }
 
 export class BinError extends Error {
+  public readonly path: (string | number)[] = []
+
   constructor(
-    public code: ErrorCode,
+    public readonly code: ErrorCode,
     message: string,
-    public offset?: number,
-    public context?: string,
+    public readonly offset?: number,
   ) {
-    super(`[${code}] ${message}${offset != null ? ` at offset ${offset}` : ''}`)
+    super(message)
     this.name = 'BinError'
   }
-}
 
-/** Throws a BincodeError and cleans the stack trace so it points to the caller. */
-export const fail = (code: ErrorCode, msg: string, offset?: number, fn?: Function): never => {
-  const e = new BinError(code, msg, offset)
-  if ('captureStackTrace' in Error) {
-    ;(Error as any).captureStackTrace(e, fn ?? fail)
+  pushPath(key: string | number) {
+    this.path.unshift(key)
+    this.recomputeMessage()
   }
-  throw e
+
+  private recomputeMessage() {
+    const p = this.path.map((k) => (typeof k === 'number' ? `[${k}]` : `.${k}`)).join('')
+    const at = this.offset != null ? ` at byte ${this.offset}` : ''
+    this.message = `[${this.code}] ${this.originalMessage} (in ${p || 'root'})${at}`
+  }
+
+  // Store original message so we don't duplicate text when recomputing
+  private originalMessage = this.message
 }
 
-/** Wraps a codec execution to add context if it fails. */
-const DEBUG = process.env['NODE_ENV'] !== 'production'
-export const withContext = <T>(context: string, fn: () => T): T => {
+export const fail = (code: ErrorCode, msg: string, offset?: number): never => {
+  throw new BinError(code, msg, offset)
+}
+
+/** * Context Wrapper:
+ * Catches errors from inner codecs and prepends the current key/index.
+ * This is zero-overhead in happy paths if implemented inside the compiler/runtime properly.
+ */
+export const ctx = <T>(key: string | number, fn: () => T): T => {
   if (!DEBUG) return fn()
   try {
     return fn()
   } catch (e) {
     if (e instanceof BinError) {
-      e.context = e.context ? `${context}.${e.context}` : context
-      e.message = `[${e.code}] ${e.message.split(' (in')[0]} (in ${e.context})`
+      e.pushPath(key)
     }
     throw e
   }
 }
+
+const DEBUG = process.env['NODE_ENV'] !== 'production'
