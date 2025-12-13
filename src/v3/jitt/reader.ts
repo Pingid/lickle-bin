@@ -45,14 +45,42 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitReadContext,
     u64: u64(check),
     f64: f64(check),
     str: str(check, opts.maxStringLength),
-
     struct: (shape) => (c) => {
-      const result = c.var('obj')
-      c.write(`const ${result} = {};`)
-      for (const key in shape) {
-        const val = shape[key]!(c)
-        c.write(`${result}.${key} = ${val};`)
+      const keys = Object.keys(shape)
+
+      // OPTIMIZATION: Register Pressure Heuristic
+      // If we have too many fields, keeping all variables alive causes stack spilling.
+      // We switch to incremental assignment for large structs.
+      if (keys.length > 5) {
+        const result = c.var('struct')
+        c.write(`const ${result} = {};`)
+
+        for (const key of keys) {
+          // 1. Run the inner decoder
+          const val = shape[key]!(c)
+
+          // 2. Assign immediately so 'val' can be garbage collected from registers
+          const safeKey = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `'${key}'`
+          c.write(`${result}.${safeKey} = ${val};`)
+        }
+        return result
       }
+
+      // Fast Path: Object Literal for small structs
+      const vars: string[] = []
+      for (let i = 0; i < keys.length; i++) {
+        vars.push(shape[keys[i]!]!(c))
+      }
+
+      const result = c.var('struct')
+      const fields = keys
+        .map((key, i) => {
+          const safeKey = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `'${key}'`
+          return `${safeKey}: ${vars[i]}`
+        })
+        .join(', ')
+
+      c.write(`const ${result} = { ${fields} };`)
       return result
     },
 
@@ -66,7 +94,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitReadContext,
       c.write(`${c.pos} += 4;`)
 
       // Security check (optional, but good for JIT to respect options)
-      if (opts.maxListLength < Infinity) {
+      if (check && opts.maxListLength < Infinity) {
         c.write(`if (${len} > ${opts.maxListLength}) throw new Error("Max list length exceeded");`)
       }
 
@@ -82,22 +110,34 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitReadContext,
 
     wrap: (internal) => {
       const c = createCtx()
+
+      // OPTIMIZATION: Use a local variable for position
+      // Mutating arguments ('pos') is bad for optimization.
+      // We accept 'argPos', assign it to local 'pos', and use 'pos' internally.
+      const argPos = 'argPos'
+      c.write(`let ${c.pos} = ${argPos};`)
+
+      c.write(`const ${c.view} = new DataView(${c.buf}.buffer, ${c.buf}.byteOffset, ${c.buf}.byteLength);`)
+
       const resultVar = internal(c)
-      c.write(`return ${resultVar};`)
 
-      // Compile
-      const argNames = ['buf', 'view', 'pos', ...c.imports.keys()]
+      c.write(`return ${resultVar};`) // Return ONLY the result, we don't need pos for decode usually
+
       const fnBody = c.body()
-
-      // Create the JIT function
-      // Signature: (buf, view, pos, ...imports) => Result
-      const fn = new Function(...argNames, fnBody)
+      const importKeys = Array.from(c.imports.keys())
       const importValues = Array.from(c.imports.values())
 
+      const factory = new Function(
+        ...importKeys,
+        `return function JitDecode(${c.buf}, ${argPos}) { 
+          ${fnBody} 
+        }`,
+      )
+
+      const fn = factory(...importValues)
+
       return (buf: Uint8Array) => {
-        // We recreate the view here to pass into the JIT function
-        const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
-        return fn(buf, view, 0, ...importValues)
+        return fn(buf, 0)
       }
     },
   }
@@ -107,17 +147,24 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitReadContext,
 const createCtx = (): JitReadContext & { imports: Map<string, any>; body: () => string } => {
   let vCount = 0
   const lines: string[] = []
+
+  const valueToName = new Map<any, string>()
   const imports = new Map<string, any>()
 
   return {
     var: (p = 'v') => `${p}_${vCount++}`,
     write: (l) => lines.push(l),
     import: (name, val) => {
+      if (valueToName.has(val)) return valueToName.get(val)!
       const id = `__${name}_${imports.size}`
       imports.set(id, val)
+      valueToName.set(val, id)
       return id
     },
-    access: (v, k) => `${v}[${typeof k === 'string' ? `'${k}'` : k}]`,
+    access: (v, k) => {
+      if (typeof k === 'string' && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)) return `${v}.${k}`
+      return `${v}[${typeof k === 'string' ? `'${k}'` : k}]`
+    },
     view: 'view',
     pos: 'pos',
     buf: 'buf',
@@ -125,6 +172,8 @@ const createCtx = (): JitReadContext & { imports: Map<string, any>; body: () => 
     body: () => lines.join('\n'),
   }
 }
+
+// const
 
 const bool = (check: boolean) => () => (c: JitReadContext) => {
   if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('EOF');`)
@@ -249,7 +298,7 @@ const f64 =
     return v
   }
 
-const decoder = new TextDecoder()
+const decoder = new TextDecoder('utf-8', { fatal: true })
 const str = (check: boolean, maxLen: number) => () => (c: JitReadContext) => {
   const len = c.var('strLen')
   const v = c.var('strVal')
@@ -261,7 +310,7 @@ const str = (check: boolean, maxLen: number) => () => (c: JitReadContext) => {
   c.write(`${c.pos} += 4;`)
 
   // Security check
-  if (maxLen < Infinity) {
+  if (check && maxLen < Infinity) {
     c.write(`if (${len} > ${maxLen}) throw new Error("String length exceeds max");`)
   }
 
@@ -276,3 +325,35 @@ const str = (check: boolean, maxLen: number) => () => (c: JitReadContext) => {
 
   return v
 }
+
+// const genFastString = (c: JitReadContext, lenVar: string, resultVar: string) => {
+//   // Only use fast path for strings < 48 bytes (heuristic)
+//   c.write(`if (${lenVar} < 48) {`)
+//   c.write(`  let ${resultVar} = "";`)
+//   c.write(`  let i = 0;`)
+//   c.write(`  while (i < ${lenVar}) {`)
+//   c.write(`    let b = ${c.buf}[${c.pos} + i];`)
+//   c.write(`    if (b < 128) {`)
+//   c.write(`      ${resultVar} += String.fromCharCode(b);`)
+//   c.write(`      i++;`)
+//   c.write(`    } else if ((b & 0xe0) === 0xc0) {`)
+//   c.write(`      ${resultVar} += String.fromCharCode(((b & 0x1f) << 6) | (${c.buf}[${c.pos} + i + 1] & 0x3f));`)
+//   c.write(`      i += 2;`)
+//   c.write(`    } else if ((b & 0xf0) === 0xe0) {`)
+//   c.write(
+//     `      ${resultVar} += String.fromCharCode(((b & 0x0f) << 12) | ((${c.buf}[${c.pos} + i + 1] & 0x3f) << 6) | (${c.buf}[${c.pos} + i + 2] & 0x3f));`,
+//   )
+//   c.write(`      i += 3;`)
+//   c.write(`    } else {`)
+//   // Fallback for 4-byte chars (rare) or just let TextDecoder handle complex cases
+//   c.write(
+//     `      ${resultVar} = ${c.import('decoder', decoder)}.decode(${c.buf}.subarray(${c.pos}, ${c.pos} + ${lenVar}));`,
+//   )
+//   c.write(`      break;`)
+//   c.write(`    }`)
+//   c.write(`  }`)
+//   c.write(`} else {`)
+//   // Fallback for long strings
+//   c.write(`  ${resultVar} = ${c.import('decoder', decoder)}.decode(${c.buf}.subarray(${c.pos}, ${c.pos} + ${lenVar}));`)
+//   c.write(`}`)
+// }
