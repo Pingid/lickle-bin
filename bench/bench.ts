@@ -1,23 +1,23 @@
 import { run, bench, group } from 'mitata'
 
-import { compileEncoder, compileDecoder } from '../src/jit/index.js'
-import { encode, decode } from '../src/index.js'
 import { randomString } from '../dev/index.js'
-import * as c from '../src/jit/codec.js'
+import * as Runtime from '../src/runtime/index.js'
+import * as Jit from '../src/jitt/index.js'
+import * as c from '../src/schema/index.js'
 
 // 1. Define a realistic schema
 const UserSchema = c.struct({
-  id: c.uint32(),
-  username: c.utf8(),
-  email: c.utf8(),
-  bio: c.utf8(),
-  age: c.uint8(),
+  id: c.u32(),
+  username: c.str(),
+  email: c.str(),
+  bio: c.str(),
+  age: c.u8(),
   isActive: c.bool(),
-  roles: c.array(c.utf8()),
-  scores: c.array(c.uint16()),
+  roles: c.list(c.str()),
+  scores: c.list(c.u16()),
   meta: c.struct({
-    created: c.float64(),
-    loginCount: c.uint32(),
+    created: c.f64(),
+    loginCount: c.u32(),
   }),
 })
 
@@ -37,22 +37,36 @@ const DATA = {
   },
 }
 
+const decoderOpts = {
+  boundsCheck: true,
+  // maxStringLength: Infinity, // Important: Disables the 'if > max' check
+  // maxListLength: Infinity, // Important: Disables the 'if > max' check
+}
+const encoderOpts = {
+  boundsCheck: true,
+  strictRange: true,
+  // initialBufferSize: 111,
+}
+
 // 3. Prepare buffers for decode tests
 const JSON_ENCODED = JSON.stringify(DATA)
-const BINARY_ENCODED = encode(UserSchema, DATA)
-const jitEncode = compileEncoder(UserSchema)
-const jitDecode = compileDecoder(UserSchema)
+const BINARY_ENCODED = Runtime.createEncoder(UserSchema)(DATA)
+
+const runtimeEncode = Runtime.createEncoder(UserSchema, encoderOpts)
+const runtimeDecode = Runtime.createDecoder(UserSchema, decoderOpts)
+const jitEncode = Jit.createEncoder(UserSchema, encoderOpts)
+const jitDecode = Jit.createDecoder(UserSchema, decoderOpts)
 
 // 4. Run Benchmarks
 group('Encode (Serialization)', () => {
   bench('JSON.stringify', () => JSON.stringify(DATA)).baseline()
-  bench('Bin Encode', () => encode(UserSchema, DATA))
+  bench('Runtime Encode', () => runtimeEncode(DATA))
   bench('JIT Encode', () => jitEncode(DATA))
 })
 
 group('Decode (Deserialization)', () => {
   bench('JSON.parse', () => JSON.parse(JSON_ENCODED)).baseline()
-  bench('Bin Decode', () => decode(UserSchema, BINARY_ENCODED))
+  bench('Runtime Decode', () => runtimeDecode(BINARY_ENCODED))
   bench('JIT Decode', () => jitDecode(BINARY_ENCODED))
 })
 
