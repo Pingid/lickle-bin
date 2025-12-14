@@ -1,10 +1,10 @@
-import { Backend, Kernel, Mode } from './backend.js'
+import { Backend, Kernel, Mode, Op } from './backend.js'
 import { Schema } from './schema/index.js'
 
 export const compile = <Ctx, M extends Mode, K extends Kernel>(
   schema: Schema<any>,
   backend: Backend<Ctx, M, K>,
-): any => {
+): Op<M, Ctx, any> => {
   switch (schema.tag) {
     case 'bool':
       return backend.bool()

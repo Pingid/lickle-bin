@@ -12,7 +12,7 @@ interface RuntimeKernel extends Kernel {
   Buffer: Uint8Array<ArrayBufferLike>
 }
 
-export const createWriter = (options?: EncoderOptions, size?: number): Backend<WriteCursor, 'write', RuntimeKernel> => {
+export const createWriter = (options?: EncoderOptions): Backend<WriteCursor, 'write', RuntimeKernel> => {
   const opts = { ...DEFAULT_ENCODER_OPTIONS, ...options }
   const check = opts.boundsCheck
   const ENC = new TextEncoder()
@@ -57,39 +57,21 @@ export const createWriter = (options?: EncoderOptions, size?: number): Backend<W
         }
       }
     },
-    wrap: <T>(internal: (c: WriteCursor, v: T) => void) => {
-      return (val: T) => {
-        const cursor = createCursor(opts, size)
-        internal(cursor, val)
-        return cursor.buf.subarray(0, cursor.pos)
-      }
-    },
+    wrap:
+      (fn) =>
+      (val: any, buf: Uint8Array, offset = 0) => {
+        const ctx = {
+          buf,
+          view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
+          pos: offset,
+          maxBufferSize: opts.maxBufferSize,
+          boundsCheck: !!opts.boundsCheck,
+          fixed: true,
+        }
+        fn(ctx, val)
+        return ctx.pos
+      },
   }
-}
-
-const createCursor = (opts: EncoderOptions, size?: number): WriteCursor => {
-  if (typeof size === 'number') {
-    const buf = new Uint8Array(size)
-    return {
-      buf,
-      view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
-      pos: 0,
-      maxBufferSize: opts.maxBufferSize,
-      boundsCheck: !!opts.boundsCheck,
-      fixed: true,
-    }
-  }
-
-  const buf = new Uint8Array(opts?.initialBufferSize ?? 512)
-  const c: WriteCursor = {
-    buf,
-    view: new DataView(buf.buffer),
-    pos: 0,
-    fixed: false,
-    maxBufferSize: opts.maxBufferSize,
-    boundsCheck: !!opts.boundsCheck,
-  }
-  return c
 }
 
 // ==========================================

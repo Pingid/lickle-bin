@@ -11,38 +11,57 @@ export interface Kernel {
 
 export interface Backend<Ctx, M extends Mode, K extends Kernel> {
   readonly mode: M
-  // Booleans
-  bool(): (c: Ctx, v: K['Bool']) => void
 
-  // Numbers
-  i8(): (c: Ctx, v: K['Num']) => void
-  u8(): (c: Ctx, v: K['Num']) => void
+  bool(): Op<M, Ctx, K['Bool']>
 
-  i16(endian?: Endian): (c: Ctx, v: K['Num']) => void
-  u16(endian?: Endian): (c: Ctx, v: K['Num']) => void
-  f16(endian?: Endian): (c: Ctx, v: K['Num']) => void
+  i8(): Op<M, Ctx, K['Num']>
+  u8(): Op<M, Ctx, K['Num']>
 
-  i32(endian?: Endian): (c: Ctx, v: K['Num']) => void
-  u32(endian?: Endian): (c: Ctx, v: K['Num']) => void
-  f32(endian?: Endian): (c: Ctx, v: K['Num']) => void
+  i16(endian?: Endian): Op<M, Ctx, K['Num']>
+  u16(endian?: Endian): Op<M, Ctx, K['Num']>
+  f16(endian?: Endian): Op<M, Ctx, K['Num']>
 
-  i64(endian?: Endian): (c: Ctx, v: K['BigNum']) => void
-  u64(endian?: Endian): (c: Ctx, v: K['BigNum']) => void
-  f64(endian?: Endian): (c: Ctx, v: K['Num']) => void
+  i32(endian?: Endian): Op<M, Ctx, K['Num']>
+  u32(endian?: Endian): Op<M, Ctx, K['Num']>
+  f32(endian?: Endian): Op<M, Ctx, K['Num']>
 
-  str(): (c: Ctx, v: K['Str']) => void
+  i64(endian?: Endian): Op<M, Ctx, K['BigNum']>
+  u64(endian?: Endian): Op<M, Ctx, K['BigNum']>
+  f64(endian?: Endian): Op<M, Ctx, K['Num']>
+
+  str(): Op<M, Ctx, K['Str']>
 
   struct(shape: Record<string, Op<M, Ctx, any>>): Op<M, Ctx, any>
-  list(inner: Op<M, Ctx, any>): Op<M, Ctx, any>
+  list(inner: Op<M, Ctx, any>): Op<M, Ctx, any[]>
 
-  wrap<T>(internal: Op<M, Ctx, T>): Wrap<M, T>
+  wrap: WrappedFn<Ctx, M, any>
 }
 
-export type Mode = 'read' | 'write'
+export type Mode = 'read' | 'write' | 'size'
 
-export type Op<M extends Mode, Ctx, T> = M extends 'read' ? (c: Ctx) => T : (c: Ctx, v: T) => void
+type WrappedFn<Ctx, M extends Mode, T> = M extends 'write'
+  ? (cb: Op<M, Ctx, T>) => (val: T, buf: Uint8Array, offset: number) => number
+  : M extends 'read'
+    ? (cb: Op<M, Ctx, T>) => (buf: Uint8Array, offset: number) => T
+    : M extends 'size'
+      ? (cb: Op<M, Ctx, T>) => (val: T) => number
+      : never
 
-export type Wrap<M extends Mode, T> = M extends 'read' ? (buf: Uint8Array) => T : (val: T) => Uint8Array
+export type Op<M extends Mode, Ctx, T> = M extends 'read'
+  ? (c: Ctx) => T
+  : M extends 'write'
+    ? (c: Ctx, v: T) => void
+    : M extends 'size'
+      ? (c: Ctx, v: T) => Ctx extends void ? number : void
+      : never
+
+export type Wrap<M extends Mode, T> = M extends 'read'
+  ? (buf: Uint8Array) => T
+  : M extends 'write'
+    ? (val: T) => Uint8Array
+    : M extends 'size'
+      ? (val: T) => number
+      : never
 
 export type DecoderOptions = {
   /**
@@ -116,4 +135,11 @@ export const DEFAULT_ENCODER_OPTIONS: Required<EncoderOptions> = {
   maxBufferSize: 10 * 1024 * 1024,
   boundsCheck: true,
   strictRange: false,
+}
+
+export interface BackendFamily {
+  name: string
+  sizer: () => Backend<any, 'size', any>
+  writer: (opts?: EncoderOptions) => Backend<any, 'write', any>
+  reader: (opts?: DecoderOptions) => Backend<any, 'read', any>
 }

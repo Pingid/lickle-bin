@@ -1,32 +1,7 @@
-import { Backend, Kernel, Endian, DEFAULT_DECODER_OPTIONS, DecoderOptions } from '../backend.js'
+import { Backend, Endian, DEFAULT_DECODER_OPTIONS, DecoderOptions } from '../backend.js'
+import { createCtx, JitContext, JitKernel } from './context.js'
 
-interface JitKernel extends Kernel {
-  Num: string
-  BigNum: string
-  Str: string
-  Bytes: string
-  Bool: string
-  Buffer: string
-}
-
-export type JitReadContext = {
-  // Generate a unique variable name
-  var: (prefix?: string) => string
-  // Add a line of code
-  write: (code: string) => void
-  // Register an external value (like TextDecoder) and get its var name
-  import: (name: string, value: any) => string
-  // Access a property of an object
-  access: (value: any, key: string | number) => string
-  // The variable name of the DataView
-  view: string
-  // The variable name of the position cursor
-  pos: string
-  // The variable name of the buffer (Uint8Array)
-  buf: string
-}
-
-export const createReader = (userOpts?: DecoderOptions): Backend<JitReadContext, 'read', JitKernel> => {
+export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 'read', JitKernel> => {
   const opts = { ...DEFAULT_DECODER_OPTIONS, ...userOpts }
   const check = opts.boundsCheck
 
@@ -105,7 +80,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitReadContext,
       c.write(`${arr}[${i}] = ${item};`)
 
       c.write(`}`)
-      return arr
+      return arr as any
     },
 
     wrap: (internal) => {
@@ -143,39 +118,9 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitReadContext,
   }
 }
 
-// Helper to manage JIT state
-const createCtx = (): JitReadContext & { imports: Map<string, any>; body: () => string } => {
-  let vCount = 0
-  const lines: string[] = []
-
-  const valueToName = new Map<any, string>()
-  const imports = new Map<string, any>()
-
-  return {
-    var: (p = 'v') => `${p}_${vCount++}`,
-    write: (l) => lines.push(l),
-    import: (name, val) => {
-      if (valueToName.has(val)) return valueToName.get(val)!
-      const id = `__${name}_${imports.size}`
-      imports.set(id, val)
-      valueToName.set(val, id)
-      return id
-    },
-    access: (v, k) => {
-      if (typeof k === 'string' && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)) return `${v}.${k}`
-      return `${v}[${typeof k === 'string' ? `'${k}'` : k}]`
-    },
-    view: 'view',
-    pos: 'pos',
-    buf: 'buf',
-    imports,
-    body: () => lines.join('\n'),
-  }
-}
-
 // const
 
-const bool = (check: boolean) => () => (c: JitReadContext) => {
+const bool = (check: boolean) => () => (c: JitContext) => {
   if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('EOF');`)
   const v = c.var('bool')
   c.write(`const ${v} = ${c.view}.getUint8(${c.pos}) !== 0;`)
@@ -183,7 +128,7 @@ const bool = (check: boolean) => () => (c: JitReadContext) => {
   return v
 }
 
-const i8 = (check: boolean) => () => (c: JitReadContext) => {
+const i8 = (check: boolean) => () => (c: JitContext) => {
   if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('EOF');`)
   const v = c.var('i8')
   c.write(`const ${v} = ${c.view}.getInt8(${c.pos});`)
@@ -191,7 +136,7 @@ const i8 = (check: boolean) => () => (c: JitReadContext) => {
   return v
 }
 
-const u8 = (check: boolean) => () => (c: JitReadContext) => {
+const u8 = (check: boolean) => () => (c: JitContext) => {
   if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('EOF');`)
   const v = c.var('u8')
   c.write(`const ${v} = ${c.view}.getUint8(${c.pos});`)
@@ -202,7 +147,7 @@ const u8 = (check: boolean) => () => (c: JitReadContext) => {
 const i16 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('i16')
     c.write(`const ${v} = ${c.view}.getInt16(${c.pos}, ${endian === 'le'});`)
@@ -213,7 +158,7 @@ const i16 =
 const u16 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('u16')
     c.write(`const ${v} = ${c.view}.getUint16(${c.pos}, ${endian === 'le'});`)
@@ -224,7 +169,7 @@ const u16 =
 const f16 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('f16')
     c.write(`const ${v} = ${c.view}.getFloat16(${c.pos}, ${endian === 'le'});`)
@@ -235,7 +180,7 @@ const f16 =
 const i32 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('i32')
     c.write(`const ${v} = ${c.view}.getInt32(${c.pos}, ${endian === 'le'});`)
@@ -246,7 +191,7 @@ const i32 =
 const u32 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('u32')
     c.write(`const ${v} = ${c.view}.getUint32(${c.pos}, ${endian === 'le'});`)
@@ -257,7 +202,7 @@ const u32 =
 const f32 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('f32')
     c.write(`const ${v} = ${c.view}.getFloat32(${c.pos}, ${endian === 'le'});`)
@@ -268,7 +213,7 @@ const f32 =
 const i64 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('i64')
     c.write(`const ${v} = ${c.view}.getBigInt64(${c.pos}, ${endian === 'le'});`)
@@ -279,7 +224,7 @@ const i64 =
 const u64 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('u64')
     c.write(`const ${v} = ${c.view}.getBigUint64(${c.pos}, ${endian === 'le'});`)
@@ -290,7 +235,7 @@ const u64 =
 const f64 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitReadContext) => {
+  (c: JitContext) => {
     if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('EOF');`)
     const v = c.var('f64')
     c.write(`const ${v} = ${c.view}.getFloat64(${c.pos}, ${endian === 'le'});`)
@@ -299,7 +244,7 @@ const f64 =
   }
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
-const str = (check: boolean, maxLen: number) => () => (c: JitReadContext) => {
+const str = (check: boolean, maxLen: number) => () => (c: JitContext) => {
   const len = c.var('strLen')
   const v = c.var('strVal')
   const dec = c.import('decoder', decoder)
@@ -326,7 +271,7 @@ const str = (check: boolean, maxLen: number) => () => (c: JitReadContext) => {
   return v
 }
 
-// const genFastString = (c: JitReadContext, lenVar: string, resultVar: string) => {
+// const genFastString = (c: JitContext, lenVar: string, resultVar: string) => {
 //   // Only use fast path for strings < 48 bytes (heuristic)
 //   c.write(`if (${lenVar} < 48) {`)
 //   c.write(`  let ${resultVar} = "";`)

@@ -1,35 +1,7 @@
-import { Backend, Kernel, Endian, DEFAULT_ENCODER_OPTIONS, EncoderOptions } from '../backend.js'
+import { Backend, Endian, DEFAULT_ENCODER_OPTIONS, EncoderOptions } from '../backend.js'
+import { createCtx, JitContext, JitKernel } from './context.js'
 
-interface JitKernel extends Kernel {
-  Num: string
-  BigNum: string
-  Str: string
-  Bytes: string
-  Bool: string
-  Buffer: string
-}
-
-export type JitWriteContext = {
-  // Generate a unique variable name (e.g., "v1", "i2")
-  var: (prefix?: string) => string
-  // Add a line of code to the function body
-  write: (code: string) => void
-  // Register an external value (like TextEncoder) and get its variable name
-  import: (name: string, value: any) => string
-  // Access a property of an object
-  access: (value: any, key: string | number) => string
-  // The variable name of the DataView
-  view: string
-  // The variable name of the position cursor
-  pos: string
-  // (Encode only) The variable name of the buffer (Uint8Array)
-  buf: string
-}
-
-export const createWriter = (
-  userOpts?: EncoderOptions,
-  size?: number,
-): Backend<JitWriteContext, 'write', JitKernel> => {
+export const createWriter = (userOpts?: EncoderOptions, _size?: number): Backend<JitContext, 'write', JitKernel> => {
   const opts = { ...DEFAULT_ENCODER_OPTIONS, ...userOpts }
   const check = opts.boundsCheck
 
@@ -88,58 +60,26 @@ export const createWriter = (
         }`,
       )
       const fn = factory(...importValues)
-      return (val: any) => {
-        const bufLen = size ?? opts.initialBufferSize
-        const buf = new Uint8Array(bufLen)
-        const finalPos = fn(val, buf, 0)
-        return buf.subarray(0, finalPos)
+      return (val: any, buf: Uint8Array, offset: number) => {
+        return fn(val, buf, offset)
       }
     },
   }
 }
 
-// Helper to manage JIT state (Identical to Reader, can be shared)
-const createCtx = (): JitWriteContext & { imports: Map<string, any>; body: () => string } => {
-  let vCount = 0
-  const lines: string[] = []
-  const imports = new Map<string, any>()
-
-  return {
-    var: (p = 'v') => `${p}_${vCount++}`,
-    write: (l) => lines.push(l),
-    import: (name, val) => {
-      const id = `__${name}_${imports.size}`
-      imports.set(id, val)
-      return id
-    },
-    access: (v, k) => {
-      // Use dot notation if k is a valid simple identifier
-      if (typeof k === 'string' && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)) {
-        return `${v}.${k}`
-      }
-      return `${v}[${typeof k === 'string' ? `'${k}'` : k}]`
-    },
-    view: 'view',
-    pos: 'pos',
-    buf: 'buf',
-    imports,
-    body: () => lines.join('\n'),
-  }
-}
-
-const bool = (check: boolean) => () => (c: JitWriteContext, v: JitKernel['Bool']) => {
+const bool = (check: boolean) => () => (c: JitContext, v: JitKernel['Bool']) => {
   if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
   c.write(`${c.view}.setUint8(${c.pos}, ${v} ? 1 : 0);`)
   c.write(`${c.pos}++;`)
 }
 
-const i8 = (check: boolean) => () => (c: JitWriteContext, v: JitKernel['Num']) => {
+const i8 = (check: boolean) => () => (c: JitContext, v: JitKernel['Num']) => {
   if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
   c.write(`${c.view}.setInt8(${c.pos}, ${v});`)
   c.write(`${c.pos}++;`)
 }
 
-const u8 = (check: boolean) => () => (c: JitWriteContext, v: JitKernel['Num']) => {
+const u8 = (check: boolean) => () => (c: JitContext, v: JitKernel['Num']) => {
   if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
   c.write(`${c.view}.setUint8(${c.pos}, ${v});`)
   c.write(`${c.pos}++;`)
@@ -148,7 +88,7 @@ const u8 = (check: boolean) => () => (c: JitWriteContext, v: JitKernel['Num']) =
 const i16 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['Num']) => {
+  (c: JitContext, v: JitKernel['Num']) => {
     if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setInt16(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 2;`)
@@ -157,7 +97,7 @@ const i16 =
 const u16 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['Num']) => {
+  (c: JitContext, v: JitKernel['Num']) => {
     if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setUint16(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 2;`)
@@ -166,7 +106,7 @@ const u16 =
 const f16 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['Num']) => {
+  (c: JitContext, v: JitKernel['Num']) => {
     if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setFloat16(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 2;`)
@@ -175,7 +115,7 @@ const f16 =
 const i32 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['Num']) => {
+  (c: JitContext, v: JitKernel['Num']) => {
     if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setInt32(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 4;`)
@@ -184,7 +124,7 @@ const i32 =
 const u32 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['Num']) => {
+  (c: JitContext, v: JitKernel['Num']) => {
     if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setUint32(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 4;`)
@@ -193,7 +133,7 @@ const u32 =
 const f32 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['Num']) => {
+  (c: JitContext, v: JitKernel['Num']) => {
     if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setFloat32(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 4;`)
@@ -202,7 +142,7 @@ const f32 =
 const i64 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['BigNum']) => {
+  (c: JitContext, v: JitKernel['BigNum']) => {
     if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setBigInt64(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 8;`)
@@ -211,7 +151,7 @@ const i64 =
 const u64 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['BigNum']) => {
+  (c: JitContext, v: JitKernel['BigNum']) => {
     if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setBigUint64(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 8;`)
@@ -220,14 +160,14 @@ const u64 =
 const f64 =
   (check: boolean) =>
   (endian: Endian = 'be') =>
-  (c: JitWriteContext, v: JitKernel['Num']) => {
+  (c: JitContext, v: JitKernel['Num']) => {
     if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('Buffer overflow');`)
     c.write(`${c.view}.setFloat64(${c.pos}, ${v}, ${endian === 'le'});`)
     c.write(`${c.pos} += 8;`)
   }
 
 const encoder = new TextEncoder()
-const str = (check: boolean) => () => (c: JitWriteContext, v: string) => {
+const str = (check: boolean) => () => (c: JitContext, v: string) => {
   const enc = c.import('encoder', encoder)
 
   // Use a fixed reservation for the length prefix (4 bytes)
