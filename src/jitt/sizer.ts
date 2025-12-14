@@ -7,31 +7,31 @@ export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
 
   return {
     mode: 'size',
-    bool: () => (c) => c.write(`${result} += 1;`),
-    i8: () => (c) => c.write(`${result} += 1;`),
-    u8: () => (c) => c.write(`${result} += 1;`),
-    i16: () => (c) => c.write(`${result} += 2;`),
-    u16: () => (c) => c.write(`${result} += 2;`),
-    f16: () => (c) => c.write(`${result} += 2;`),
-    i32: () => (c) => c.write(`${result} += 4;`),
-    u32: () => (c) => c.write(`${result} += 4;`),
-    f32: () => (c) => c.write(`${result} += 4;`),
-    i64: () => (c) => c.write(`${result} += 8;`),
-    u64: () => (c) => c.write(`${result} += 8;`),
-    f64: () => (c) => c.write(`${result} += 8;`),
+    bool: () => (c) => c.stmt`${result} += 1`,
+    i8: () => (c) => c.stmt`${result} += 1`,
+    u8: () => (c) => c.stmt`${result} += 1`,
+    i16: () => (c) => c.stmt`${result} += 2`,
+    u16: () => (c) => c.stmt`${result} += 2`,
+    f16: () => (c) => c.stmt`${result} += 2`,
+    i32: () => (c) => c.stmt`${result} += 4`,
+    u32: () => (c) => c.stmt`${result} += 4`,
+    f32: () => (c) => c.stmt`${result} += 4`,
+    i64: () => (c) => c.stmt`${result} += 8`,
+    u64: () => (c) => c.stmt`${result} += 8`,
+    f64: () => (c) => c.stmt`${result} += 8`,
 
     varint: () => (c, v) => {
       const measure = c.import('varintLength', varintLength)
-      c.write(`${result} += ${measure}(${v});`)
+      c.stmt`${result} += ${measure}(${v})`
     },
 
     str: () => (c, v) => {
       const measure = c.import('utf8Length', utf8Length)
-      c.write(`${result} += 4 + ${measure}(${v});`)
+      c.stmt`${result} += 4 + ${measure}(${v})`
     },
 
     bytes: () => (c, v) => {
-      c.write(`${result} += 4 + ${v}.byteLength;`)
+      c.stmt`${result} += 4 + ${v}.byteLength`
     },
 
     struct: (shape) => (c, v) => {
@@ -43,30 +43,28 @@ export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
 
     list: (inner, opts) => (c, v) => {
       const len = c.access(v, 'length')
-      const i = c.var('i')
 
       if (opts?.varint) {
         const measure = c.import('varintLength', varintLength)
-        c.write(`${result} += ${measure}(${len});`)
+        c.stmt`${result} += ${measure}(${len})`
       } else {
-        c.write(`${result} += 4;`) // Length prefix
+        c.stmt`${result} += 4`
       }
 
-      // Loop
-      c.write(`for (let ${i} = 0; ${i} < ${len}; ${i}++) {`)
-      inner(c, `${v}[${i}]`)
-      c.write(`}`)
+      c.loop(len, (i) => {
+        inner(c, `${v}[${i}]`)
+      })
     },
 
     wrap: (internal) => {
       const c = createCtx()
       const inputVar = 'input'
 
-      c.write(`let ${result} = 0;`)
+      c.stmt`let ${result} = 0`
 
       internal(c, inputVar as any)
 
-      c.write(`return ${result};`)
+      c.stmt`return ${result}`
 
       const code = c.body()
       const importKeys = Array.from(c.imports.keys())
