@@ -25,7 +25,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
     list: list(opts),
 
     wrap: (internal) => {
-      const fn = compile('JitDecode', ['buf', 'argPos'], (c) => {
+      const fn = compile('JitDecode', 'buf', ['buf', 'argPos'], (c) => {
         const argPos = 'argPos'
         c.stmt`let ${c.pos} = ${argPos}`
         const resultVar = internal(c)
@@ -85,8 +85,6 @@ const varint = () => (c: JitContext) => {
 }
 
 const str = (opts: DecoderOptions) => () => (c: JitContext) => {
-  const dec = c.use('decoder')
-
   const len = c.def`((${c.buf}[${c.pos}] << 24) | (${c.buf}[${c.pos}+1] << 16) | (${c.buf}[${c.pos}+2] << 8) | ${c.buf}[${c.pos}+3]) >>> 0`
   c.skip(4)
 
@@ -94,7 +92,7 @@ const str = (opts: DecoderOptions) => () => (c: JitContext) => {
     c.check(`${len} > ${opts.maxBytesLength}`, `String length exceeds max ${opts.maxBytesLength}`)
   }
 
-  const v = c.def`${dec}.decode(${c.buf}.subarray(${c.pos}, ${c.pos} + ${len}))`
+  const v = c.readString(len)
   c.assign(c.pos, `${c.pos} + ${len}`)
 
   return v

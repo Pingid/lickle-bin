@@ -13,8 +13,13 @@ const run_benchmark = async (p?: { cwd?: string }) => {
   const env = { ...process.env, BENCH_FORMAT: 'json' }
   const result = is_sudo() ? await $({ env, ...p })`sudo -E pnpm bench` : await $({ env, ...p })`pnpm bench`
   const json = result.stdout.trim().replace(/^[^{]*\{/, '{')
-  const data = JSON.parse(json) as BenchmarkResult
-  return data
+  try {
+    const data = JSON.parse(json) as BenchmarkResult
+    return data
+  } catch (e) {
+    console.error(json)
+    throw e
+  }
 }
 
 const run = async () => {

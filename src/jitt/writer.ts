@@ -24,7 +24,7 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'wr
     struct: struct(opts),
     list: list(opts),
     wrap: (internal) => {
-      const fn = compile('JitEncode', ['input', 'buf', 'pos'], (c) => {
+      const fn = compile('JitEncode', 'buf', ['input', 'buf', 'pos'], (c) => {
         internal(c, 'input')
         c.stmt`return ${c.pos}`
       })
@@ -118,20 +118,22 @@ const varint = (opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Num
   c.skip(1)
 }
 
-const str = () => (c: JitContext, v: string) => {
-  const enc = c.use('encoder')
+// @ts-ignore
+const IS_BUN = typeof Bun !== 'undefined'
+const IS_NODE = !IS_BUN && typeof Buffer !== 'undefined'
 
+const str = () => (c: JitContext, v: string) => {
   const startPos = c.def`${c.pos}`
   c.skip(4)
 
-  const res = c.def`${enc}.encodeInto(${v}, ${c.buf}.subarray(${c.pos}))`
+  const written = c.writeString(v)
 
-  c.stmt`${c.buf}[${startPos}] = (${res}.written >>> 24)`
-  c.stmt`${c.buf}[${startPos}+1] = (${res}.written >>> 16)`
-  c.stmt`${c.buf}[${startPos}+2] = (${res}.written >>> 8)`
-  c.stmt`${c.buf}[${startPos}+3] = ${res}.written`
+  c.stmt`${c.buf}[${startPos}] = (${written} >>> 24)`
+  c.stmt`${c.buf}[${startPos}+1] = (${written} >>> 16)`
+  c.stmt`${c.buf}[${startPos}+2] = (${written} >>> 8)`
+  c.stmt`${c.buf}[${startPos}+3] = ${written}`
 
-  c.stmt`${c.pos} += ${res}.written`
+  c.stmt`${c.pos} += ${written}`
 }
 
 const bytes = () => (c: JitContext, v: JitKernel['Bytes']) => {
@@ -172,7 +174,7 @@ const list =
   (_opts: EncoderOptions) =>
   (inner: (c: JitContext, v: any) => void, listOpts?: ListOptions) =>
   (c: JitContext, v: any[]) => {
-    const len = c.access(v, 'length')
+    const len = c.def`${v}.length`
 
     if (listOpts?.varint) {
       const tempLen = c.let`${len}`
@@ -191,7 +193,5 @@ const list =
       c.skip(4)
     }
 
-    c.loop(len, (i) => {
-      inner(c, `${v}[${i}]`)
-    })
+    c.loop(len, (i) => inner(c, `${v}[${i}]`))
   }

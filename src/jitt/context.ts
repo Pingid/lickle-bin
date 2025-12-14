@@ -1,5 +1,10 @@
 import { Kernel } from '../backend.js'
 
+// 1. Detect Environment Once
+// @ts-ignore
+const IS_BUN = typeof Bun !== 'undefined'
+const IS_NODE = !IS_BUN && typeof Buffer !== 'undefined'
+
 export interface JitKernel extends Kernel {
   Num: string
   BigNum: string
@@ -17,6 +22,7 @@ type Dependencies = {
 }
 
 export type JitContext = {
+  // ... [Standard methods] ...
   var: (prefix?: string) => string
   write: (code: string) => void
   import: (name: string, value: any) => string
@@ -25,43 +31,38 @@ export type JitContext = {
   view: string
   pos: string
   buf: string
-
   assign: (target: string, value: string | TemplateStringsArray, ...args: any[]) => void
-  /** Defines a 'const' and returns the variable name */
   def: (strings: TemplateStringsArray | string, ...values: any[]) => string
-  /** Defines a 'let' and returns the variable name */
   let: (strings: TemplateStringsArray | string, ...values: any[]) => string
-  /** Writes a statement, handling semicolons and indentation */
   stmt: (strings: TemplateStringsArray | string, ...values: any[]) => void
-  /** Creates a scoped block { ... } with auto-indentation */
   block: (header: string, body: () => void) => void
-  /** Throws an error if condition is true */
   check: (condition: string, message: string) => void
-  /** Creates a for loop abstraction */
   loop: (count: string, body: (i: string) => void) => void
-  /** Skips n bytes by incrementing pos */
   skip: (n: number) => void
+
+  // Helper abstractions (Public API)
+  readString: (byteLength: string) => string
+  writeString: (stringVar: string) => string
 }
 
-export const createCtx = (): JitContext & {
+export const createCtx = (
+  bufVarName: string,
+): JitContext & {
   imports: Map<string, any>
   body: () => string
   isViewUsed: () => boolean
+  init: () => string // New: Code to run at start of function
 } => {
   let viewUsed = false
   let vCount = 0
-  let indentLevel = 0
+  let indentLevel = 2
   const lines: string[] = []
 
   const valueToName = new Map<any, string>()
   const imports = new Map<string, any>()
 
   const push = (str: string) => lines.push('  '.repeat(indentLevel) + str)
-
-  const raw = (s: TemplateStringsArray | string, v: any[]) => {
-    if (typeof s === 'string') return s
-    return String.raw({ raw: s }, ...v)
-  }
+  const raw = (s: TemplateStringsArray | string, v: any[]) => (typeof s === 'string' ? s : String.raw({ raw: s }, ...v))
 
   const importFn = (name: string, val: any) => {
     if (valueToName.has(val)) return valueToName.get(val)!
@@ -71,11 +72,21 @@ export const createCtx = (): JitContext & {
     return id
   }
 
+  // Define const helper
+  const def = (s: TemplateStringsArray | string, ...v: any[]) => {
+    const name = `v_${vCount++}`
+    push(`const ${name} = ${raw(s, v)};`)
+    return name
+  }
+
+  // Dependencies
   const scratchBuf = new Uint8Array(8)
   const scratchView = new DataView(scratchBuf.buffer)
   const decoder = new TextDecoder()
   const encoder = new TextEncoder()
+
   return {
+    // ... [Standard methods implementation] ...
     var: (p = 'v') => `${p}_${vCount++}`,
     import: importFn,
     use: (key) => {
@@ -85,10 +96,10 @@ export const createCtx = (): JitContext & {
       if (key === 'encoder') return importFn('encoder', encoder)
       throw new Error(`Unknown dependency: ${key}`)
     },
-    access: (v, k) => {
-      if (typeof k === 'string' && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)) return `${v}.${k}`
-      return `${v}[${typeof k === 'string' ? `'${k}'` : k}]`
-    },
+    access: (v, k) =>
+      typeof k === 'string' && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)
+        ? `${v}.${k}`
+        : `${v}[${typeof k === 'string' ? `'${k}'` : k}]`,
     write: (l) => push(l),
     get view() {
       viewUsed = true
@@ -96,62 +107,84 @@ export const createCtx = (): JitContext & {
     },
     isViewUsed: () => viewUsed,
     pos: 'pos',
-    buf: 'buf',
+    buf: bufVarName, // Use the actual argument name passed to createCtx
 
     stmt: (s, ...v) => {
-      const code = raw(s, v)
-      const suffix = code.endsWith(';') || code.endsWith('}') ? '' : ';'
-      push(`${code}${suffix}`)
+      const c = raw(s, v)
+      push(`${c}${c.endsWith(';') || c.endsWith('}') ? '' : ';'}`)
     },
-
-    def: (s, ...v) => {
-      const name = `v_${vCount++}`
-      push(`const ${name} = ${raw(s, v)};`)
-      return name
-    },
-
+    def,
     let: (s, ...v) => {
-      const name = `i_${vCount++}`
-      push(`let ${name} = ${raw(s, v)};`)
-      return name
+      const n = `i_${vCount++}`
+      push(`let ${n} = ${raw(s, v)};`)
+      return n
     },
-
-    block: (header, body) => {
-      push(`${header} {`)
+    block: (h, b) => {
+      push(`${h} {`)
       indentLevel++
-      body()
+      b()
       indentLevel--
       push(`}`)
     },
-
-    check: (condition, message) => {
-      push(`if (${condition}) throw new Error(${JSON.stringify(message)});`)
-    },
-
-    loop: (count, body) => {
+    check: (c, m) => push(`if (${c}) throw new Error(${JSON.stringify(m)});`),
+    loop: (cnt, b) => {
       const i = `i_${vCount++}`
-      push(`for (let ${i} = 0; ${i} < ${count}; ${i}++) {`)
+      push(`for (let ${i} = 0; ${i} < ${cnt}; ${i}++) {`)
       indentLevel++
-      body(i)
+      b(i)
       indentLevel--
       push(`}`)
     },
+    skip: (n) => push(`${n === 1 ? 'pos++;' : `pos += ${n};`}`),
+    assign: (t, s, ...v) => push(`${t} = ${raw(s, v)};`),
 
-    skip: (n) => {
-      push(`${n === 1 ? 'pos++;' : `pos += ${n};`}`)
+    // Environment-Specific String Helpers
+    readString: (byteLength) => {
+      if (IS_NODE || IS_BUN) return def`${bufVarName}.toString('utf8', pos, pos + ${byteLength})`
+      const dec = importFn('decoder', decoder)
+      return def`${dec}.decode(${bufVarName}.subarray(pos, pos + ${byteLength}))`
     },
 
-    assign: (target, s, ...v) => push(`${target} = ${raw(s, v)};`),
+    writeString: (stringVar) => {
+      if (IS_BUN) {
+        // @ts-ignore
+        return def`${bufVarName}.utf8Write ? ${bufVarName}.utf8Write(${stringVar}, pos) : ${bufVarName}.write(${stringVar}, pos)`
+      } else if (IS_NODE) {
+        return def`${bufVarName}.write(${stringVar}, pos)`
+      }
+      const enc = importFn('encoder', encoder)
+      const res = def`${enc}.encodeInto(${stringVar}, ${bufVarName}.subarray(pos))`
+      return `${res}.written`
+    },
+
+    // INTERNAL: Generates the initialization code block
+    init: () => {
+      if (typeof Buffer !== 'undefined') {
+        const BufClass = importFn('Buffer', Buffer)
+        // Return code string, don't push() directly
+        return `if (!${bufVarName}.write) { ${bufVarName} = ${BufClass}.from(${bufVarName}.buffer, ${bufVarName}.byteOffset, ${bufVarName}.byteLength); }`
+      }
+      return ''
+    },
+
     imports,
     body: () => lines.join('\n'),
   }
 }
 
-export const compile = (name: string, args: string[], body: (c: JitContext) => void): Function => {
-  const c = createCtx()
+export const compile = (name: string, bufArgName: string, args: string[], body: (c: JitContext) => void): Function => {
+  const c = createCtx(bufArgName)
   body(c)
 
   let code = c.body()
+
+  // 1. Inject Buffer Upgrade (Automatic)
+  const initCode = c.init()
+  if (initCode) {
+    code = initCode + '\n' + code
+  }
+
+  // 2. Inject DataView (Only if used)
   if (c.isViewUsed()) {
     code = `const ${c.view} = new DataView(${c.buf}.buffer, ${c.buf}.byteOffset, ${c.buf}.byteLength);\n` + code
   }
@@ -159,11 +192,9 @@ export const compile = (name: string, args: string[], body: (c: JitContext) => v
   const importKeys = Array.from(c.imports.keys())
   const importValues = Array.from(c.imports.values())
 
-  const factory = new Function(
-    ...importKeys,
-    `return function ${name}(${args.join(', ')}) {
-      ${code}
-    }`,
-  )
+  const def = `function ${name}(${args.join(', ')}) {
+    ${code}
+  }`
+  const factory = new Function(...importKeys, `return ${def}`)
   return factory(...importValues)
 }
