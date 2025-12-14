@@ -30,6 +30,7 @@ export interface Backend<Ctx, M extends Mode, K extends Kernel> {
   varint(): Op<M, Ctx, K['Num']>
 
   str(): Op<M, Ctx, K['Str']>
+  bytes(): Op<M, Ctx, K['Bytes']>
 
   struct(shape: Record<string, Op<M, Ctx, any>>): Op<M, Ctx, any>
   list(inner: Op<M, Ctx, any>, opts?: ListOptions): Op<M, Ctx, any[]>
@@ -37,9 +38,7 @@ export interface Backend<Ctx, M extends Mode, K extends Kernel> {
   wrap: WrappedFn<Ctx, M, any>
 }
 
-export type ListOptions = {
-  varint?: boolean
-}
+export type ListOptions = { varint?: boolean }
 
 export type Mode = 'read' | 'write' | 'size'
 
@@ -98,12 +97,19 @@ export type DecoderOptions = {
    * Prevents "Allocation failed" crashes.
    * @default 10GB
    */
-  maxStringLength?: number
+  maxBytesLength?: number
+  /**
+   * If true, enables detailed error paths (e.g. ".users[4].age").
+   * heavily impacts performance.
+   * @default false
+   */
+  debug?: boolean
 }
 
 export const DEFAULT_DECODER_OPTIONS: DecoderOptions = {
   maxListLength: 1_000_000,
-  maxStringLength: 10 * 1024 * 1024 * 1024,
+  maxBytesLength: 10 * 1024 * 1024 * 1024,
+  debug: false,
 }
 
 export interface BackendFamily {

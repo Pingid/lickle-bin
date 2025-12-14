@@ -30,6 +30,10 @@ export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
       c.write(`${result} += 4 + ${measure}(${v});`)
     },
 
+    bytes: () => (c, v) => {
+      c.write(`${result} += 4 + ${v}.byteLength;`)
+    },
+
     struct: (shape) => (c, v) => {
       for (const key in shape) {
         const prop = c.access(v, key)

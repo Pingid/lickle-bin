@@ -27,6 +27,7 @@ export const createSizer = (): Backend<void, 'size', RuntimeKernel> => {
     f64: () => () => 8,
     varint: () => (_c, val) => varintLength(val),
     str: () => (_c, val) => 4 + utf8Length(val),
+    bytes: () => (_c, val) => 4 + val.byteLength,
     struct: (shape) => {
       const fields = Object.entries(shape)
       return (_c, val) => {

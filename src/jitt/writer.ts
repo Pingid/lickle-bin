@@ -20,6 +20,7 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'wr
     f64: (le) => f64(opts, le),
     varint: varint(opts),
     str,
+    bytes,
 
     struct: (shape) => (c, v) => {
       for (const key in shape) {
@@ -200,4 +201,14 @@ const str = () => (c: JitContext, v: string) => {
 
   // Advance position by bytes written
   c.write(`${c.pos} += ${res}.written;`)
+}
+
+const bytes = () => (c: JitContext, v: Uint8Array) => {
+  // Write length
+  c.write(`${c.view}.setUint32(${c.pos}, ${v}.length, false);`)
+  c.write(`${c.pos} += 4;`)
+
+  // Write bytes
+  c.write(`${c.buf}.set(${v}, ${c.pos});`)
+  c.write(`${c.pos} += ${v}.length;`)
 }

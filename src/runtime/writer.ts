@@ -36,6 +36,7 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<WriteCursor, 'w
     varint: varint(opts),
 
     str: str(ENC),
+    bytes: bytes(),
 
     struct: (shape) => {
       const fields = Object.keys(shape).map((key) => [key, shape[key]] as const)
@@ -196,4 +197,15 @@ const str = (encoder: TextEncoder) => () => (c: WriteCursor, v: string) => {
   c.pos += 4
   c.buf.set(encoded, c.pos)
   c.pos += encoded.length
+}
+
+// ==========================================
+// Bytes
+// ==========================================
+
+const bytes = () => () => (c: WriteCursor, v: Uint8Array) => {
+  c.view.setUint32(c.pos, v.byteLength, false) // BE
+  c.pos += 4
+  c.buf.set(v, c.pos)
+  c.pos += v.byteLength
 }

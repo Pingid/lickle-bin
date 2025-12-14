@@ -174,6 +174,7 @@ export type Schema<T> =
   | F32
   | F64
   | Str
+  | Bytes
   | VarInt
   | Struct<T>
   | List<T>

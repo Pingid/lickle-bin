@@ -37,6 +37,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<ReadCursor, 're
     varint,
 
     str: str(DEC, opts),
+    bytes: bytes(opts),
     struct: optimizedStruct,
     list: (inner, listOpts) => {
       const readLen = listOpts?.varint ? varint() : u32()
@@ -203,14 +204,33 @@ const str = (dec: TextDecoder, opts: DecoderOptions) => () => (c: ReadCursor) =>
   const len = c.view.getUint32(c.pos, false) // BE
   c.pos += 4
 
-  if (opts.maxStringLength !== undefined && len > opts.maxStringLength) {
-    fail(ErrorCode.OVERFLOW, `String length ${len} exceeds max ${opts.maxStringLength}`, c.pos)
+  if (opts.maxBytesLength !== undefined && len > opts.maxBytesLength) {
+    fail(ErrorCode.OVERFLOW, `String length ${len} exceeds max ${opts.maxBytesLength}`, c.pos)
   }
 
   // Bounds Check: Payload
   if (c.pos + len > c.buf.byteLength) return eof(c, len)
 
   const v = dec.decode(c.buf.subarray(c.pos, c.pos + len))
+  c.pos += len
+  return v
+}
+
+// ==========================================
+// Bytes
+// ==========================================
+
+const bytes = (opts: DecoderOptions) => () => (c: ReadCursor) => {
+  const len = c.view.getUint32(c.pos, false) // BE
+  c.pos += 4
+
+  if (opts.maxBytesLength !== undefined && len > opts.maxBytesLength) {
+    fail(ErrorCode.OVERFLOW, `Bytes length ${len} exceeds max ${opts.maxBytesLength}`, c.pos)
+  }
+
+  if (c.pos + len > c.buf.byteLength) return eof(c, len)
+
+  const v = c.buf.slice(c.pos, c.pos + len)
   c.pos += len
   return v
 }

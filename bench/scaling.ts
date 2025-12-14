@@ -26,6 +26,9 @@ const UserArrayModel = b.compile(UserArray)
 const Uint8ArraySchema = b.array(b.u8())
 const Uint8ArrayModel = b.compile(Uint8ArraySchema)
 
+const BytesSchema = b.bytes()
+const BytesModel = b.compile(BytesSchema)
+
 // Data Generators
 const genInts = (n: number) => new Array(n).fill(0).map((_, i) => i)
 const genUsers = (n: number) =>
@@ -71,9 +74,13 @@ group('Optimization: 50kb Buffer', () => {
 
   // unoptimized array(uint8()) codec
   const encodedArray = Uint8ArrayModel.encode(dataAsArray)
+  const encodedBytes = BytesModel.encode(data)
 
   bench('Encode: b.array(b.u8()) (Slow)', () => Uint8ArrayModel.encode(dataAsArray))
   bench('Decode: b.array(b.u8()) (Slow)', () => Uint8ArrayModel.decode(encodedArray))
+
+  bench('Encode: b.bytes() (Fast)', () => BytesModel.encode(data))
+  bench('Decode: b.bytes() (Fast)', () => BytesModel.decode(encodedBytes))
 
   // Baseline: Native Copy
   // This represents what a specialized `bytes` codec could achieve
