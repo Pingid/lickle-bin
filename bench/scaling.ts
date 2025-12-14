@@ -8,20 +8,20 @@ import * as b from '../src/index.js'
 const sizes = [100, 1_000, 10_000, 100_000]
 
 // 1. Integer Array Schema
-const IntArray = b.array(b.uint32())
+const IntArray = b.array(b.u32())
 
 // 2. Complex Object Array Schema
 const UserSchema = b.struct({
-  id: b.uint32(),
+  id: b.u32(),
   username: b.utf8(),
   isActive: b.bool(),
-  scores: b.array(b.uint16()),
+  scores: b.array(b.u16()),
 })
 const UserArray = b.array(UserSchema)
 
 // 3. Raw Bytes Schema (for throughput comparison)
-const BytesSchema = b.bytes()
-const Uint8ArraySchema = b.array(b.uint8()) // The unoptimized way to do bytes
+// const BytesSchema = b.bytes()
+const Uint8ArraySchema = b.array(b.u8()) // The unoptimized way to do bytes
 
 // Data Generators
 const genInts = (n: number) => new Array(n).fill(0).map((_, i) => i)
@@ -67,15 +67,15 @@ group('Optimization: 50kb Buffer', () => {
   const dataAsArray = Array.from(data) // Convert to standard JS array for the array codec
 
   // optimized bytes() codec
-  const encodedBytes = b.encode(BytesSchema, data)
+  // const encodedBytes = b.encode(BytesSchema, data)
 
   // unoptimized array(uint8()) codec
   const encodedArray = b.encode(Uint8ArraySchema, dataAsArray)
 
-  bench('Encode: b.bytes() (Fast)', () => b.encode(BytesSchema, data))
-  bench('Encode: b.array(b.uint8()) (Slow)', () => b.encode(Uint8ArraySchema, dataAsArray))
-  bench('Decode: b.bytes() (Fast)', () => b.decode(BytesSchema, encodedBytes))
-  bench('Decode: b.array(b.uint8()) (Slow)', () => b.decode(Uint8ArraySchema, encodedArray))
+  // bench('Encode: b.bytes() (Fast)', () => b.encode(BytesSchema, data))
+  bench('Encode: b.array(b.u8()) (Slow)', () => b.encode(Uint8ArraySchema, dataAsArray))
+  // bench('Decode: b.bytes() (Fast)', () => b.decode(BytesSchema, encodedBytes))
+  bench('Decode: b.array(b.u8()) (Slow)', () => b.decode(Uint8ArraySchema, encodedArray))
 })
 
 const format =

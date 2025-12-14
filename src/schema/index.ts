@@ -72,6 +72,7 @@ export const f64 = (): F64 => sized('f64', 8)
 
 export type Str = BaseType<string, 'str'>
 export const str = (): Str => type('str')<string>()
+export const utf8 = str
 
 // ==========================================
 // Composite Types
@@ -125,5 +126,42 @@ export const list = <T extends Schema<any>>(item: T) =>
     item: item,
     tag: 'list',
   }) as List<T>
+export const array = list
 
-export type Schema<T> = Bool | I8 | U8 | I16 | U16 | I32 | U32 | I64 | U64 | F16 | F32 | F64 | Str | Struct<T> | List<T>
+// Tuple implementation reusing struct
+export type Tuple<T extends unknown[]> = {
+  $infer: T
+  shape: Record<string, Schema<any>>
+  tag: 'struct'
+  size?: number
+}
+
+export const tuple = <T extends Schema<any>[]>(...items: T) => {
+  const shape: Record<string, Schema<any>> = {}
+  items.forEach((item, i) => (shape[i] = item))
+  // We reuse struct logic which handles Sized check
+  return struct(shape) as unknown as Tuple<{ [K in keyof T]: T[K]['$infer'] }>
+}
+
+export type Schema<T> =
+  | Bool
+  | I8
+  | U8
+  | I16
+  | U16
+  | I32
+  | U32
+  | I64
+  | U64
+  | F16
+  | F32
+  | F64
+  | Str
+  | Struct<T>
+  | List<T>
+  | Tuple<any>
+
+export type Infer<T extends Schema<any>> = {
+  encode: T['$infer']
+  decode: T['$infer']
+}

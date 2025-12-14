@@ -1,6 +1,9 @@
 import { it, expect } from 'vitest'
 
-import { createDecoder, createEncoder } from './runtime/index.js'
+import { composeEncoder, composeDecoder } from './index.js'
+import { BackendFamily } from './backend.js'
+import { runtime } from './runtime/index.js'
+import { jitt } from './jitt/index.js'
 import * as b from './schema/index.js'
 
 const Sized = b.struct({
@@ -16,8 +19,6 @@ const Sized = b.struct({
 })
 
 it('should encode and decode a simple struct', () => {
-  const encode = createEncoder(Sized)
-  const decode = createDecoder(Sized)
   const value: typeof Sized.$infer = {
     bool: false,
     i8: -1,
@@ -30,9 +31,9 @@ it('should encode and decode a simple struct', () => {
     u64: 10n,
   }
   expect(Sized.size).toBeDefined()
-  const encoded = encode(value)
-  const decoded = decode(encoded)
-  expect(decoded).toEqual(value)
+
+  expect(encodeDecode(Sized, runtime, value)).toEqual(value)
+  expect(encodeDecode(Sized, jitt, value)).toEqual(value)
 })
 
 const Floats = b.struct({
@@ -41,14 +42,14 @@ const Floats = b.struct({
   f64: b.f64(),
 })
 it('should encode and decode a struct with floats', () => {
-  const encode = createEncoder(Floats)
-  const decode = createDecoder(Floats)
   const value: typeof Floats.$infer = { f16: 5.1, f32: 8.1, f64: 11.1 }
   expect(Floats.size).toBeDefined()
-  const encoded = encode(value)
-  const decoded = decode(encoded)
-  expect(decoded.f16).toBeCloseTo(value.f16)
-  expect(decoded.f32).toBeCloseTo(value.f32)
+  const decr = encodeDecode(Floats, runtime, value)
+  expect(decr.f16).toBeCloseTo(value.f16)
+  expect(decr.f32).toBeCloseTo(value.f32)
+  const decr2 = encodeDecode(Floats, jitt, value)
+  expect(decr2.f16).toBeCloseTo(value.f16)
+  expect(decr2.f32).toBeCloseTo(value.f32)
 })
 
 const Unsized = b.struct({
@@ -56,10 +57,17 @@ const Unsized = b.struct({
   list: b.list(b.str()),
 })
 it('should encode and decode a struct with unsized fields', () => {
-  const encode = createEncoder(Unsized)
-  const decode = createDecoder(Unsized)
   const value: typeof Unsized.$infer = { str: 'hello', list: ['world'] }
-  const encoded = encode(value)
-  const decoded = decode(encoded)
-  expect(decoded).toEqual(value)
+  expect(encodeDecode(Unsized, runtime, value)).toEqual(value)
+  expect(encodeDecode(Unsized, jitt, value)).toEqual(value)
 })
+
+const encodeDecode = (schema: b.Schema<any>, family: BackendFamily, value: any) => {
+  const encoder = composeEncoder(schema, family)
+  const decoder = composeDecoder(schema, family)
+  const size = encoder.measure(value)
+  const buffer = new Uint8Array(size)
+  encoder.encode(value, buffer, 0)
+  const decoded = decoder.decode(buffer)
+  return decoded
+}

@@ -53,20 +53,14 @@ export const createReader = (userOpts?: DecoderOptions): Backend<ReadCursor, 're
     },
 
     wrap: <T>(internal: (c: ReadCursor) => T) => {
-      return (input: Uint8Array) => {
+      return (input: Uint8Array, offset = 0) => {
         const c: ReadCursor = {
           buf: input,
           view: new DataView(input.buffer, input.byteOffset, input.byteLength),
-          pos: 0,
+          pos: offset,
           boundsCheck: opts.boundsCheck,
         }
-        const result = internal(c)
-
-        if (opts.strictEOF && c.pos !== input.byteLength) {
-          fail(ErrorCode.TRAILING_DATA, `Trailing data: ${input.byteLength - c.pos} bytes left`, c.pos)
-        }
-
-        return result
+        return internal(c)
       }
     },
   }
