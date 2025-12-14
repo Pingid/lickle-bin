@@ -9,33 +9,48 @@ export interface JitKernel extends Kernel {
   Buffer: string
 }
 
+// Extend the interface to include new methods
 export type JitContext = {
-  // Generate a unique variable name
   var: (prefix?: string) => string
-  // Add a line of code
   write: (code: string) => void
-  // Register an external value (like TextDecoder) and get its var name
   import: (name: string, value: any) => string
-  // Access a property of an object
   access: (value: any, key: string | number) => string
-  // The variable name of the DataView
   view: string
-  // The variable name of the position cursor
   pos: string
-  // The variable name of the buffer (Uint8Array)
   buf: string
+
+  /** Defines a 'const' and returns the variable name */
+  def: (strings: TemplateStringsArray | string, ...values: any[]) => string
+  /** Defines a 'let' and returns the variable name */
+  let: (strings: TemplateStringsArray | string, ...values: any[]) => string
+  /** Writes a statement, handling semicolons and indentation */
+  stmt: (strings: TemplateStringsArray | string, ...values: any[]) => void
+  /** Creates a scoped block { ... } with auto-indentation */
+  block: (header: string, body: () => void) => void
 }
 
-export const createCtx = (): JitContext & { imports: Map<string, any>; body: () => string } => {
+export const createCtx = (): JitContext & {
+  imports: Map<string, any>
+  body: () => string
+  isViewUsed: () => boolean
+} => {
+  let viewUsed = false
   let vCount = 0
+  let indentLevel = 0
   const lines: string[] = []
 
   const valueToName = new Map<any, string>()
   const imports = new Map<string, any>()
 
+  const push = (str: string) => lines.push('  '.repeat(indentLevel) + str)
+
+  const raw = (s: TemplateStringsArray | string, v: any[]) => {
+    if (typeof s === 'string') return s
+    return String.raw({ raw: s }, ...v)
+  }
+
   return {
     var: (p = 'v') => `${p}_${vCount++}`,
-    write: (l) => lines.push(l),
     import: (name, val) => {
       if (valueToName.has(val)) return valueToName.get(val)!
       const id = `__${name}_${imports.size}`
@@ -47,9 +62,42 @@ export const createCtx = (): JitContext & { imports: Map<string, any>; body: () 
       if (typeof k === 'string' && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)) return `${v}.${k}`
       return `${v}[${typeof k === 'string' ? `'${k}'` : k}]`
     },
-    view: 'view',
+    // Modified 'write' to respect indentation for legacy calls
+    write: (l) => push(l),
+    get view() {
+      viewUsed = true
+      return 'view'
+    },
+    isViewUsed: () => viewUsed,
     pos: 'pos',
     buf: 'buf',
+
+    stmt: (s, ...v) => {
+      const code = raw(s, v)
+      const suffix = code.endsWith(';') || code.endsWith('}') ? '' : ';'
+      push(`${code}${suffix}`)
+    },
+
+    def: (s, ...v) => {
+      const name = `v_${vCount++}`
+      push(`const ${name} = ${raw(s, v)};`)
+      return name
+    },
+
+    let: (s, ...v) => {
+      const name = `i_${vCount++}`
+      push(`let ${name} = ${raw(s, v)};`)
+      return name
+    },
+
+    block: (header, body) => {
+      push(`${header} {`)
+      indentLevel++
+      body()
+      indentLevel--
+      push(`}`)
+    },
+
     imports,
     body: () => lines.join('\n'),
   }

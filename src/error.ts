@@ -44,6 +44,10 @@ export const ctx = <T>(key: string | number, fn: () => T): T => {
   } catch (e) {
     if (e instanceof BinError) {
       e.pushPath(key)
+    } else if (e instanceof RangeError) {
+      const err = new BinError(ErrorCode.EOF, 'Unexpected end of buffer')
+      err.pushPath(key)
+      throw err
     }
     throw e
   }
