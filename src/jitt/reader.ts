@@ -18,6 +18,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
     i64,
     u64,
     f64,
+    varint,
     str: str(opts),
     struct: (shape) => (c) => {
       const keys = Object.keys(shape)
@@ -58,14 +59,26 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
       return result
     },
 
-    list: (inner) => (c) => {
+    list: (inner, listOpts) => (c) => {
       const len = c.var('len')
       const arr = c.var('arr')
       const i = c.var('i')
 
       // Read length
-      c.write(`const ${len} = ${c.view}.getUint32(${c.pos}, false);`)
-      c.write(`${c.pos} += 4;`)
+      if (listOpts?.varint) {
+        c.write(`let ${len} = 0;`)
+        c.write(`let ${len}_shift = 0;`)
+        c.write(`while(true) {`)
+        c.write(`  const b = ${c.view}.getUint8(${c.pos});`)
+        c.write(`  ${c.pos}++;`)
+        c.write(`  ${len} += (b & 0x7f) * (2 ** ${len}_shift);`)
+        c.write(`  if ((b & 0x80) === 0) break;`)
+        c.write(`  ${len}_shift += 7;`)
+        c.write(`}`)
+      } else {
+        c.write(`const ${len} = ${c.view}.getUint32(${c.pos}, false);`)
+        c.write(`${c.pos} += 4;`)
+      }
 
       // Security check (optional, but good for JIT to respect options)
       if (opts.maxListLength !== undefined && opts.maxListLength < Infinity) {
@@ -203,6 +216,27 @@ const f64 = (le?: boolean) => (c: JitContext) => {
   return v
 }
 
+// ==========================================
+// VarInt
+// ==========================================
+const varint = () => (c: JitContext) => {
+  const v = c.var('v')
+  const shift = c.var('shift')
+  const b = c.var('b')
+
+  c.write(`let ${v} = 0;`)
+  c.write(`let ${shift} = 0;`)
+  c.write(`while(true) {`)
+  c.write(`  const ${b} = ${c.view}.getUint8(${c.pos});`)
+  c.write(`  ${c.pos}++;`)
+  c.write(`  ${v} += (${b} & 0x7f) * (2 ** ${shift});`)
+  c.write(`  if ((${b} & 0x80) === 0) break;`)
+  c.write(`  ${shift} += 7;`)
+  c.write(`}`)
+
+  return v
+}
+
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const str = (opts: DecoderOptions) => () => (c: JitContext) => {
   const len = c.var('strLen')
@@ -224,35 +258,3 @@ const str = (opts: DecoderOptions) => () => (c: JitContext) => {
 
   return v
 }
-
-// const genFastString = (c: JitContext, lenVar: string, resultVar: string) => {
-//   // Only use fast path for strings < 48 bytes (heuristic)
-//   c.write(`if (${lenVar} < 48) {`)
-//   c.write(`  let ${resultVar} = "";`)
-//   c.write(`  let i = 0;`)
-//   c.write(`  while (i < ${lenVar}) {`)
-//   c.write(`    let b = ${c.buf}[${c.pos} + i];`)
-//   c.write(`    if (b < 128) {`)
-//   c.write(`      ${resultVar} += String.fromCharCode(b);`)
-//   c.write(`      i++;`)
-//   c.write(`    } else if ((b & 0xe0) === 0xc0) {`)
-//   c.write(`      ${resultVar} += String.fromCharCode(((b & 0x1f) << 6) | (${c.buf}[${c.pos} + i + 1] & 0x3f));`)
-//   c.write(`      i += 2;`)
-//   c.write(`    } else if ((b & 0xf0) === 0xe0) {`)
-//   c.write(
-//     `      ${resultVar} += String.fromCharCode(((b & 0x0f) << 12) | ((${c.buf}[${c.pos} + i + 1] & 0x3f) << 6) | (${c.buf}[${c.pos} + i + 2] & 0x3f));`,
-//   )
-//   c.write(`      i += 3;`)
-//   c.write(`    } else {`)
-//   // Fallback for 4-byte chars (rare) or just let TextDecoder handle complex cases
-//   c.write(
-//     `      ${resultVar} = ${c.import('decoder', decoder)}.decode(${c.buf}.subarray(${c.pos}, ${c.pos} + ${lenVar}));`,
-//   )
-//   c.write(`      break;`)
-//   c.write(`    }`)
-//   c.write(`  }`)
-//   c.write(`} else {`)
-//   // Fallback for long strings
-//   c.write(`  ${resultVar} = ${c.import('decoder', decoder)}.decode(${c.buf}.subarray(${c.pos}, ${c.pos} + ${lenVar}));`)
-//   c.write(`}`)
-// }

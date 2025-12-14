@@ -32,6 +32,8 @@ export const compile = <Ctx, M extends Mode, K extends Kernel>(
       return backend.f64(schema.le)
     case 'str':
       return backend.str()
+    case 'varint':
+      return backend.varint()
     case 'struct': {
       const compiledShape: Record<string, any> = {}
       for (const key in schema.shape) {
@@ -40,7 +42,7 @@ export const compile = <Ctx, M extends Mode, K extends Kernel>(
       return backend.struct(compiledShape)
     }
     case 'list':
-      return backend.list(compile(schema.item, backend))
+      return backend.list(compile(schema.item, backend), schema)
     default:
       throw new Error(`Unsupported schema type: ${(schema as Schema<any>).tag}`)
   }

@@ -27,12 +27,18 @@ export interface Backend<Ctx, M extends Mode, K extends Kernel> {
   u64(le?: boolean): Op<M, Ctx, K['BigNum']>
   f64(le?: boolean): Op<M, Ctx, K['Num']>
 
+  varint(): Op<M, Ctx, K['Num']>
+
   str(): Op<M, Ctx, K['Str']>
 
   struct(shape: Record<string, Op<M, Ctx, any>>): Op<M, Ctx, any>
-  list(inner: Op<M, Ctx, any>): Op<M, Ctx, any[]>
+  list(inner: Op<M, Ctx, any>, opts?: ListOptions): Op<M, Ctx, any[]>
 
   wrap: WrappedFn<Ctx, M, any>
+}
+
+export type ListOptions = {
+  varint?: boolean
 }
 
 export type Mode = 'read' | 'write' | 'size'
@@ -68,6 +74,12 @@ export type EncoderOptions = {
    * @default false
    */
   strictRange?: boolean
+  /**
+   * If true, enables detailed error paths (e.g. ".users[4].age").
+   * heavily impacts performance.
+   * @default false
+   */
+  debug?: boolean
 }
 
 export const DEFAULT_ENCODER_OPTIONS: EncoderOptions = {

@@ -1,3 +1,5 @@
+import { ListOptions } from '../backend.js'
+
 type BaseType<I, T extends string = string> = { $infer: I; tag: T }
 type Sized<I, S extends number = number, T extends string = string> = BaseType<I, T> & { size: S }
 
@@ -78,6 +80,16 @@ export const f64 = num<'f64', 8, number>('f64', 8)
 export type Str = BaseType<string, 'str'>
 export const str = (): Str => type('str')<string>()
 
+export type Bytes = BaseType<Uint8Array, 'bytes'>
+export const bytes = (): Bytes => type('bytes')<Uint8Array>()
+
+// ==========================================
+// VarInt
+// ==========================================
+
+export type VarInt = BaseType<number, 'varint'>
+export const varint = (): VarInt => type('varint')<number>()
+
 // ==========================================
 // Composite Types
 // ==========================================
@@ -122,13 +134,14 @@ export type List<T> = {
   $infer: T extends Schema<any> ? T['$infer'][] : never
   item: T
   tag: 'list'
-}
+} & ListOptions
 
-export const list = <T extends Schema<any>>(item: T) =>
+export const list = <T extends Schema<any>>(item: T, opts?: ListOptions) =>
   ({
     $infer: null as unknown as T['$infer'][],
     item: item,
     tag: 'list',
+    ...opts,
   }) as List<T>
 export const array = list
 
@@ -161,6 +174,7 @@ export type Schema<T> =
   | F32
   | F64
   | Str
+  | VarInt
   | Struct<T>
   | List<T>
   | Tuple<any>
