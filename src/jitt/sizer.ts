@@ -1,9 +1,9 @@
 import { createCtx, JitContext, JitKernel } from './context.js'
+import { utf8Length } from '../utils.js'
 import { Backend } from '../backend.js'
 
 export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
   const result = 'size_accum'
-  const encoder = new TextEncoder()
 
   return {
     mode: 'size',
@@ -21,8 +21,8 @@ export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
     f64: () => (c) => c.write(`${result} += 8;`),
 
     str: () => (c, v) => {
-      const enc = c.import('encoder', encoder)
-      c.write(`${result} += 4 + ${enc}.encode(${v}).length;`)
+      const measure = c.import('utf8Length', utf8Length)
+      c.write(`${result} += 4 + ${measure}(${v});`)
     },
 
     struct: (shape) => (c, v) => {

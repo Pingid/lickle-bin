@@ -11,6 +11,11 @@ const type =
 const sized = <T extends string, S extends number, I = number>(tag: T, size: S) =>
   ({ tag, $infer: null as unknown as number, size }) as Sized<I, S, T>
 
+const num =
+  <T extends string, S extends number, I = number>(tag: T, size: S) =>
+  (opts?: { le?: boolean }) =>
+    ({ tag, $infer: null as unknown as number, size, ...opts }) as Sized<I, S, T> & { le?: boolean }
+
 // ==========================================
 // Primitive Types
 // ==========================================
@@ -31,40 +36,40 @@ export const u8 = (): U8 => sized('u8', 1)
 // 16-Bit
 // ==========================================
 
-export type I16 = Sized<number, 2, 'i16'>
-export const i16 = (): I16 => sized('i16', 2)
+export type I16 = Sized<number, 2, 'i16'> & { le?: boolean }
+export const i16 = num<'i16', 2, number>('i16', 2)
 
-export type U16 = Sized<number, 2, 'u16'>
-export const u16 = (): U16 => sized('u16', 2)
+export type U16 = Sized<number, 2, 'u16'> & { le?: boolean }
+export const u16 = num<'u16', 2, number>('u16', 2)
 
-export type F16 = Sized<number, 2, 'f16'>
-export const f16 = (): F16 => sized('f16', 2)
+export type F16 = Sized<number, 2, 'f16'> & { le?: boolean }
+export const f16 = num<'f16', 2, number>('f16', 2)
 
 // ==========================================
 // 32-Bit
 // ==========================================
 
-export type I32 = Sized<number, 4, 'i32'>
-export const i32 = (): I32 => sized('i32', 4)
+export type I32 = Sized<number, 4, 'i32'> & { le?: boolean }
+export const i32 = num<'i32', 4, number>('i32', 4)
 
-export type U32 = Sized<number, 4, 'u32'>
-export const u32 = (): U32 => sized('u32', 4)
+export type U32 = Sized<number, 4, 'u32'> & { le?: boolean }
+export const u32 = num<'u32', 4, number>('u32', 4)
 
-export type F32 = Sized<number, 4, 'f32'>
-export const f32 = (): F32 => sized('f32', 4)
+export type F32 = Sized<number, 4, 'f32'> & { le?: boolean }
+export const f32 = num<'f32', 4, number>('f32', 4)
 
 // ==========================================
 // 64-Bit
 // ==========================================
 
-export type I64 = Sized<bigint, 8, 'i64'>
-export const i64 = (): I64 => sized('i64', 8)
+export type I64 = Sized<bigint, 8, 'i64'> & { le?: boolean }
+export const i64 = num<'i64', 8, bigint>('i64', 8)
 
-export type U64 = Sized<bigint, 8, 'u64'>
-export const u64 = (): U64 => sized('u64', 8)
+export type U64 = Sized<bigint, 8, 'u64'> & { le?: boolean }
+export const u64 = num<'u64', 8, bigint>('u64', 8)
 
-export type F64 = Sized<number, 8, 'f64'>
-export const f64 = (): F64 => sized('f64', 8)
+export type F64 = Sized<number, 8, 'f64'> & { le?: boolean }
+export const f64 = num<'f64', 8, number>('f64', 8)
 
 // ==========================================
 // String
@@ -161,7 +166,4 @@ export type Schema<T> =
   | List<T>
   | Tuple<any>
 
-export type Infer<T extends Schema<any>> = {
-  encode: T['$infer']
-  decode: T['$infer']
-}
+export type Infer<T extends Schema<any>> = T['$infer']

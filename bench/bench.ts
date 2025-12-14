@@ -1,9 +1,9 @@
 import { run, bench, group } from 'mitata'
 
+import { composeEncoder, composeDecoder, BackendFamily, DecoderOptions, EncoderOptions, Schema } from '../src/index.js'
 import * as Runtime from '../src/runtime/index.js'
 import * as Jit from '../src/jitt/index.js'
 import * as c from '../src/schema/index.js'
-import { composeEncoder, composeDecoder, BackendFamily, DecoderOptions, EncoderOptions, Schema } from '../src/index.js'
 
 // Helper functions to mimic the previous API for benchmarks
 const createEncoder = <S extends Schema<any>>(schema: S, family: BackendFamily, opts?: EncoderOptions) => {

@@ -2,10 +2,10 @@
 export type Cursor = { buf: Uint8Array; view: DataView; pos: number }
 
 /** Writes bytes to a buffer. */
-export type WriteCursor = Cursor & { maxBufferSize: number | undefined; boundsCheck: boolean; fixed: boolean }
+export type WriteCursor = Cursor
 
 /** Reads bytes from a buffer. */
-export type ReadCursor = Cursor & { boundsCheck: boolean }
+export type ReadCursor = Cursor
 
 export interface Encoder<T> {
   encode(value: T, buffer: Uint8Array, byteOffset?: number): number

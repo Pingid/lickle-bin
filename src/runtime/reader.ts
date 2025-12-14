@@ -1,4 +1,4 @@
-import { Backend, DecoderOptions, Kernel, Endian } from '../backend.js'
+import { Backend, DecoderOptions, Kernel } from '../backend.js'
 import { DEFAULT_DECODER_OPTIONS } from '../backend.js'
 import { ErrorCode, fail } from '../error.js'
 import { ReadCursor } from '../types.js'
@@ -123,8 +123,7 @@ const u8Safe = () => (c: ReadCursor) => {
 // 16-Bit
 // ==========================================
 
-const i16Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i16Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getInt16(c.pos, le)
     c.pos += 2
@@ -132,8 +131,7 @@ const i16Unsafe = (endian?: Endian) => {
   }
 }
 
-const i16Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i16Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 2)
     const v = c.view.getInt16(c.pos, le)
@@ -142,8 +140,7 @@ const i16Safe = (endian?: Endian) => {
   }
 }
 
-const u16Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u16Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getUint16(c.pos, le)
     c.pos += 2
@@ -151,8 +148,7 @@ const u16Unsafe = (endian?: Endian) => {
   }
 }
 
-const u16Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u16Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 2)
     const v = c.view.getUint16(c.pos, le)
@@ -161,8 +157,7 @@ const u16Safe = (endian?: Endian) => {
   }
 }
 
-const f16Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f16Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getFloat16(c.pos, le)
     c.pos += 2
@@ -170,8 +165,7 @@ const f16Unsafe = (endian?: Endian) => {
   }
 }
 
-const f16Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f16Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 2)
     const v = c.view.getFloat16(c.pos, le)
@@ -184,8 +178,7 @@ const f16Safe = (endian?: Endian) => {
 // 32-Bit
 // ==========================================
 
-const i32Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i32Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getInt32(c.pos, le)
     c.pos += 4
@@ -193,8 +186,7 @@ const i32Unsafe = (endian?: Endian) => {
   }
 }
 
-const i32Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i32Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 4)
     const v = c.view.getInt32(c.pos, le)
@@ -203,8 +195,7 @@ const i32Safe = (endian?: Endian) => {
   }
 }
 
-const u32Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u32Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getUint32(c.pos, le)
     c.pos += 4
@@ -212,8 +203,7 @@ const u32Unsafe = (endian?: Endian) => {
   }
 }
 
-const u32Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u32Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 4)
     const v = c.view.getUint32(c.pos, le)
@@ -222,8 +212,7 @@ const u32Safe = (endian?: Endian) => {
   }
 }
 
-const f32Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f32Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getFloat32(c.pos, le)
     c.pos += 4
@@ -231,8 +220,7 @@ const f32Unsafe = (endian?: Endian) => {
   }
 }
 
-const f32Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f32Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 4)
     const v = c.view.getFloat32(c.pos, le)
@@ -245,8 +233,7 @@ const f32Safe = (endian?: Endian) => {
 // 64-Bit
 // ==========================================
 
-const i64Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i64Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getBigInt64(c.pos, le)
     c.pos += 8
@@ -254,8 +241,7 @@ const i64Unsafe = (endian?: Endian) => {
   }
 }
 
-const i64Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i64Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 8)
     const v = c.view.getBigInt64(c.pos, le)
@@ -264,8 +250,7 @@ const i64Safe = (endian?: Endian) => {
   }
 }
 
-const u64Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u64Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getBigUint64(c.pos, le)
     c.pos += 8
@@ -273,8 +258,7 @@ const u64Unsafe = (endian?: Endian) => {
   }
 }
 
-const u64Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u64Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 8)
     const v = c.view.getBigUint64(c.pos, le)
@@ -283,8 +267,7 @@ const u64Safe = (endian?: Endian) => {
   }
 }
 
-const f64Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f64Unsafe = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getFloat64(c.pos, le)
     c.pos += 8
@@ -292,8 +275,7 @@ const f64Unsafe = (endian?: Endian) => {
   }
 }
 
-const f64Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f64Safe = (le?: boolean) => {
   return (c: ReadCursor) => {
     ensure(c, 8)
     const v = c.view.getFloat64(c.pos, le)

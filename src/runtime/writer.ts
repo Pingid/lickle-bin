@@ -1,6 +1,5 @@
-import { Backend, EncoderOptions, Kernel, Endian } from '../backend.js'
+import { Backend, EncoderOptions, Kernel } from '../backend.js'
 import { DEFAULT_ENCODER_OPTIONS } from '../backend.js'
-import { ErrorCode, fail } from '../error.js'
 import { WriteCursor } from '../types.js'
 
 interface RuntimeKernel extends Kernel {
@@ -14,28 +13,27 @@ interface RuntimeKernel extends Kernel {
 
 export const createWriter = (options?: EncoderOptions): Backend<WriteCursor, 'write', RuntimeKernel> => {
   const opts = { ...DEFAULT_ENCODER_OPTIONS, ...options }
-  const check = opts.boundsCheck
   const ENC = new TextEncoder()
 
   return {
     mode: 'write',
-    bool: check ? boolSafe : boolUnsafe,
-    i8: check ? i8Safe : i8Unsafe,
-    u8: check ? u8Safe : u8Unsafe,
+    bool: bool,
+    i8: i8,
+    u8: u8,
 
-    i16: check ? i16Safe : i16Unsafe,
-    u16: check ? u16Safe : u16Unsafe,
-    f16: check ? f16Safe : f16Unsafe,
+    i16: i16,
+    u16: u16,
+    f16: f16,
 
-    i32: check ? i32Safe : i32Unsafe,
-    u32: check ? u32Safe : u32Unsafe,
-    f32: check ? f32Safe : f32Unsafe,
+    i32: i32,
+    u32: u32,
+    f32: f32,
 
-    i64: check ? i64Safe : i64Unsafe,
-    u64: check ? u64Safe : u64Unsafe,
-    f64: check ? f64Safe : f64Unsafe,
+    i64: i64,
+    u64: u64,
+    f64: f64,
 
-    str: check ? strSafe(ENC) : strUnsafe(ENC),
+    str: str(ENC),
 
     struct: (shape) => {
       const fields = Object.keys(shape).map((key) => [key, shape[key]] as const)
@@ -48,7 +46,7 @@ export const createWriter = (options?: EncoderOptions): Backend<WriteCursor, 'wr
     },
 
     list: (inner) => {
-      const writeLength = u32Safe()
+      const writeLength = u32()
       return (c, value: any[]) => {
         const len = value.length
         writeLength(c, len)
@@ -64,9 +62,6 @@ export const createWriter = (options?: EncoderOptions): Backend<WriteCursor, 'wr
           buf,
           view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
           pos: offset,
-          maxBufferSize: opts.maxBufferSize,
-          boundsCheck: !!opts.boundsCheck,
-          fixed: true,
         }
         fn(ctx, val)
         return ctx.pos
@@ -77,14 +72,7 @@ export const createWriter = (options?: EncoderOptions): Backend<WriteCursor, 'wr
 // ==========================================
 // Boolean
 // ==========================================
-
-const boolUnsafe = () => (c: WriteCursor, v: boolean) => {
-  c.view.setUint8(c.pos, v ? 1 : 0)
-  c.pos += 1
-}
-
-const boolSafe = () => (c: WriteCursor, v: boolean) => {
-  ensure(c, 1)
+const bool = () => (c: WriteCursor, v: boolean) => {
   c.view.setUint8(c.pos, v ? 1 : 0)
   c.pos += 1
 }
@@ -92,25 +80,12 @@ const boolSafe = () => (c: WriteCursor, v: boolean) => {
 // ==========================================
 // 8-Bit
 // ==========================================
-
-const i8Unsafe = () => (c: WriteCursor, v: number) => {
+const i8 = () => (c: WriteCursor, v: number) => {
   c.view.setInt8(c.pos, v)
   c.pos += 1
 }
 
-const i8Safe = () => (c: WriteCursor, v: number) => {
-  ensure(c, 2)
-  c.view.setInt8(c.pos, v)
-  c.pos += 1
-}
-
-const u8Unsafe = () => (c: WriteCursor, v: number) => {
-  c.view.setUint8(c.pos, v)
-  c.pos += 1
-}
-
-const u8Safe = () => (c: WriteCursor, v: number) => {
-  ensure(c, 2)
+const u8 = () => (c: WriteCursor, v: number) => {
   c.view.setUint8(c.pos, v)
   c.pos += 1
 }
@@ -119,52 +94,22 @@ const u8Safe = () => (c: WriteCursor, v: number) => {
 // 16-Bit
 // ==========================================
 
-const i16Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i16 = (le?: boolean) => {
   return (c: WriteCursor, v: number) => {
     c.view.setInt16(c.pos, v, le)
     c.pos += 2
   }
 }
 
-const i16Safe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: number) => {
-    ensure(c, 2)
-    c.view.setInt16(c.pos, v, le)
-    c.pos += 2
-  }
-}
-
-const u16Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u16 = (le?: boolean) => {
   return (c: WriteCursor, v: number) => {
     c.view.setUint16(c.pos, v, le)
     c.pos += 2
   }
 }
 
-const u16Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f16 = (le?: boolean) => {
   return (c: WriteCursor, v: number) => {
-    ensure(c, 2)
-    c.view.setUint16(c.pos, v, le)
-    c.pos += 2
-  }
-}
-
-const f16Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: number) => {
-    c.view.setFloat16(c.pos, v, le)
-    c.pos += 2
-  }
-}
-
-const f16Safe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: number) => {
-    ensure(c, 2)
     c.view.setFloat16(c.pos, v, le)
     c.pos += 2
   }
@@ -174,52 +119,22 @@ const f16Safe = (endian?: Endian) => {
 // 32-Bit
 // ==========================================
 
-const i32Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i32 = (le?: boolean) => {
   return (c: WriteCursor, v: number) => {
     c.view.setInt32(c.pos, v, le)
     c.pos += 4
   }
 }
 
-const i32Safe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: number) => {
-    ensure(c, 4)
-    c.view.setInt32(c.pos, v, le)
-    c.pos += 4
-  }
-}
-
-const u32Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u32 = (le?: boolean) => {
   return (c: WriteCursor, v: number) => {
     c.view.setUint32(c.pos, v, le)
     c.pos += 4
   }
 }
 
-const u32Safe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f32 = (le?: boolean) => {
   return (c: WriteCursor, v: number) => {
-    ensure(c, 4)
-    c.view.setUint32(c.pos, v, le)
-    c.pos += 4
-  }
-}
-
-const f32Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: number) => {
-    c.view.setFloat32(c.pos, v, le)
-    c.pos += 4
-  }
-}
-
-const f32Safe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: number) => {
-    ensure(c, 4)
     c.view.setFloat32(c.pos, v, le)
     c.pos += 4
   }
@@ -229,52 +144,22 @@ const f32Safe = (endian?: Endian) => {
 // 64-Bit
 // ==========================================
 
-const i64Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const i64 = (le?: boolean) => {
   return (c: WriteCursor, v: bigint) => {
     c.view.setBigInt64(c.pos, v, le)
     c.pos += 8
   }
 }
 
-const i64Safe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: bigint) => {
-    ensure(c, 8)
-    c.view.setBigInt64(c.pos, v, le)
-    c.pos += 8
-  }
-}
-
-const u64Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const u64 = (le?: boolean) => {
   return (c: WriteCursor, v: bigint) => {
     c.view.setBigUint64(c.pos, v, le)
     c.pos += 8
   }
 }
 
-const u64Safe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: bigint) => {
-    ensure(c, 8)
-    c.view.setBigUint64(c.pos, v, le)
-    c.pos += 8
-  }
-}
-
-const f64Unsafe = (endian?: Endian) => {
-  const le = endian === 'le'
+const f64 = (le?: boolean) => {
   return (c: WriteCursor, v: number) => {
-    c.view.setFloat64(c.pos, v, le)
-    c.pos += 8
-  }
-}
-
-const f64Safe = (endian?: Endian) => {
-  const le = endian === 'le'
-  return (c: WriteCursor, v: number) => {
-    ensure(c, 8)
     c.view.setFloat64(c.pos, v, le)
     c.pos += 8
   }
@@ -283,48 +168,10 @@ const f64Safe = (endian?: Endian) => {
 // String
 // ==========================================
 
-const strUnsafe = (encoder: TextEncoder) => () => (c: WriteCursor, v: string) => {
-  const start = c.pos
-  c.pos += 4
-  const result = encoder.encodeInto(v, c.buf.subarray(c.pos))
-  c.view.setUint32(start, result.written, false) // BE
-  c.pos += result.written
-}
-
-const strSafe = (encoder: TextEncoder) => () => (c: WriteCursor, v: string) => {
+const str = (encoder: TextEncoder) => () => (c: WriteCursor, v: string) => {
   const encoded = encoder.encode(v)
-  const needed = 4 + encoded.length
-  ensure(c, needed)
   c.view.setUint32(c.pos, encoded.length, false) // BE
   c.pos += 4
   c.buf.set(encoded, c.pos)
   c.pos += encoded.length
-}
-
-const ensure = (c: WriteCursor, needed: number) => {
-  const required = c.pos + needed
-  if (c.fixed) {
-    if (required > c.buf.byteLength) {
-      return fail(ErrorCode.EOF, `Need ${needed} bytes, found ${c.buf.byteLength - c.pos}`, c.pos)
-    }
-    return
-  }
-  if (required > c.buf.byteLength) {
-    // Growth Logic: Double size until it fits
-    let newSize = c.buf.byteLength * 2
-    while (newSize < required) newSize *= 2
-
-    // Security Cap
-    if (c?.maxBufferSize && newSize > c.maxBufferSize) {
-      return fail(ErrorCode.OVERFLOW, 'Max buffer size exceeded', c.pos)
-    }
-
-    // Re-allocate and Copy
-    const newBuf = new Uint8Array(newSize)
-    newBuf.set(c.buf)
-
-    // Update Cursor References
-    c.buf = newBuf
-    c.view = new DataView(newBuf.buffer, newBuf.byteOffset, newBuf.byteLength)
-  }
 }
