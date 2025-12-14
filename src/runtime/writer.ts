@@ -1,4 +1,5 @@
 import { Backend, Kernel, EncoderOptions, DEFAULT_ENCODER_OPTIONS } from '../backend.js'
+import { ctx, ErrorCode, fail } from '../error.js'
 import { WriteCursor } from '../types.js'
 
 interface RuntimeKernel extends Kernel {
@@ -32,6 +33,8 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<WriteCursor, 'w
     u64: (le) => u64(opts, le),
     f64: (le) => f64(opts, le),
 
+    varint: varint(opts),
+
     str: str(ENC),
 
     struct: (shape) => {
@@ -39,17 +42,19 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<WriteCursor, 'w
       return (c, value: any) => {
         for (let i = 0; i < fields.length; i++) {
           const field = fields[i]!
+          if (opts.debug) ctx(field[0], () => field[1]!(c, value[field[0]!]))
           field[1]!(c, value[field[0]!])
         }
       }
     },
 
-    list: (inner) => {
-      const writeLength = u32(opts)
+    list: (inner, listOpts) => {
+      const writeLength = listOpts?.varint ? varint(opts)() : u32(opts)
       return (c, value: any[]) => {
         const len = value.length
         writeLength(c, len)
         for (let i = 0; i < len; i++) {
+          if (opts.debug) ctx(i, () => inner(c, value[i]))
           inner(c, value[i])
         }
       }
@@ -57,13 +62,10 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<WriteCursor, 'w
     wrap:
       (fn) =>
       (val: any, buf: Uint8Array, offset = 0) => {
-        const ctx = {
-          buf,
-          view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
-          pos: offset,
-        }
-        fn(ctx, val)
-        return ctx.pos
+        const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+        const cursor = { buf, view, pos: offset }
+        fn(cursor, val)
+        return cursor.pos
       },
   }
 }
@@ -80,13 +82,13 @@ const bool = (_opts: EncoderOptions) => () => (c: WriteCursor, v: boolean) => {
 // 8-Bit
 // ==========================================
 const i8 = (opts: EncoderOptions) => () => (c: WriteCursor, v: number) => {
-  if (opts.strictRange && (v < -128 || v > 127)) throw new Error(`Value ${v} out of range for i8`)
+  if (opts.strictRange && (v < -128 || v > 127)) fail(ErrorCode.OVERFLOW, `Value ${v} out of range for i8`)
   c.view.setInt8(c.pos, v)
   c.pos += 1
 }
 
 const u8 = (opts: EncoderOptions) => () => (c: WriteCursor, v: number) => {
-  if (opts.strictRange && (v < 0 || v > 255)) throw new Error(`Value ${v} out of range for u8`)
+  if (opts.strictRange && (v < 0 || v > 255)) fail(ErrorCode.OVERFLOW, `Value ${v} out of range for u8`)
   c.view.setUint8(c.pos, v)
   c.pos += 1
 }
@@ -169,6 +171,21 @@ const f64 = (_opts: EncoderOptions, le?: boolean) => {
     c.pos += 8
   }
 }
+// ==========================================
+// VarInt
+// ==========================================
+
+const varint = (_opts: EncoderOptions) => () => (c: WriteCursor, v: number) => {
+  if (v < 0) throw new Error(`VarInt must be non-negative, got ${v}`)
+  while (v > 127) {
+    c.view.setUint8(c.pos, (v & 127) | 128)
+    c.pos += 1
+    v = Math.floor(v / 128)
+  }
+  c.view.setUint8(c.pos, v)
+  c.pos += 1
+}
+
 // ==========================================
 // String
 // ==========================================

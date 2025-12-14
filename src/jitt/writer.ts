@@ -18,6 +18,7 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'wr
     i64: (le) => i64(opts, le),
     u64: (le) => u64(opts, le),
     f64: (le) => f64(opts, le),
+    varint: varint(opts),
     str,
 
     struct: (shape) => (c, v) => {
@@ -28,13 +29,26 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'wr
       }
     },
 
-    list: (inner) => (c, v) => {
+    list: (inner, listOpts) => (c, v) => {
       const len = c.access(v, 'length')
       const i = c.var('i')
 
       // Write Length
-      c.write(`${c.view}.setUint32(${c.pos}, ${len}, false);`)
-      c.write(`${c.pos} += 4;`)
+      if (listOpts?.varint) {
+        // Inline varint write for length
+        const tempLen = c.var('len')
+        c.write(`let ${tempLen} = ${len};`)
+        c.write(`while (${tempLen} > 127) {`)
+        c.write(`  ${c.view}.setUint8(${c.pos}, (${tempLen} & 127) | 128);`)
+        c.write(`  ${c.pos}++;`)
+        c.write(`  ${tempLen} = Math.floor(${tempLen} / 128);`)
+        c.write(`}`)
+        c.write(`${c.view}.setUint8(${c.pos}, ${tempLen});`)
+        c.write(`${c.pos}++;`)
+      } else {
+        c.write(`${c.view}.setUint32(${c.pos}, ${len}, false);`)
+        c.write(`${c.pos} += 4;`)
+      }
 
       // Loop
       c.write(`for (let ${i} = 0; ${i} < ${len}; ${i}++) {`)
@@ -142,6 +156,27 @@ const u64 = (_opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKerne
 const f64 = (_opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
   c.write(`${c.view}.setFloat64(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 8;`)
+}
+
+// ==========================================
+// VarInt
+// ==========================================
+const varint = (opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Num']) => {
+  if (opts.strictRange) {
+    c.write(`if (${v} < 0) throw new Error("VarInt must be non-negative");`)
+  }
+
+  // We need a local mutable variable for 'v' to modify it in loop
+  const val = c.var('val')
+  c.write(`let ${val} = ${v};`)
+
+  c.write(`while (${val} > 127) {`)
+  c.write(`  ${c.view}.setUint8(${c.pos}, (${val} & 127) | 128);`)
+  c.write(`  ${c.pos}++;`)
+  c.write(`  ${val} = Math.floor(${val} / 128);`)
+  c.write(`}`)
+  c.write(`${c.view}.setUint8(${c.pos}, ${val});`)
+  c.write(`${c.pos}++;`)
 }
 
 const encoder = new TextEncoder()

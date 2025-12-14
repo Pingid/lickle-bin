@@ -1,8 +1,6 @@
 export const enum ErrorCode {
   EOF = 'EOF',
-  TRAILING_DATA = 'TRAILING_DATA',
   OVERFLOW = 'OVERFLOW', // Integers too big for target type
-  BANNED_TYPE = 'BANNED_TYPE', // e.g. NaN or Infinity when not allowed
 }
 
 export class BinError extends Error {
@@ -41,7 +39,6 @@ export const fail = (code: ErrorCode, msg: string, offset?: number): never => {
  * This is zero-overhead in happy paths if implemented inside the compiler/runtime properly.
  */
 export const ctx = <T>(key: string | number, fn: () => T): T => {
-  if (!DEBUG) return fn()
   try {
     return fn()
   } catch (e) {
@@ -51,5 +48,3 @@ export const ctx = <T>(key: string | number, fn: () => T): T => {
     throw e
   }
 }
-
-const DEBUG = process.env['NODE_ENV'] !== 'production'

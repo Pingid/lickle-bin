@@ -1,4 +1,5 @@
 import { BackendFamily, DecoderOptions, EncoderOptions } from './backend.js'
+import { BinError, ErrorCode, fail } from './error.js'
 import { compile as compileOp } from './compiler.js'
 import { isSized, Schema } from './schema/index.js'
 import { Decoder, Encoder } from './types.js'
@@ -58,7 +59,13 @@ export const compile = <S extends Schema<any>>(schema: S, options: CompileOption
       return buf
     },
     decode: (buffer, offset = 0) => {
-      return decoder.decode(buffer, offset) as S['$infer']
+      try {
+        return decoder.decode(buffer, offset) as S['$infer']
+      } catch (e) {
+        if (e instanceof BinError) throw e
+        if (e instanceof RangeError) return fail(ErrorCode.EOF, 'Unexpected end of buffer', offset)
+        throw e
+      }
     },
   }
 }
@@ -87,6 +94,7 @@ export const t = {
   u64: s.u64,
   f64: s.f64,
   str: s.str,
+  varint: s.varint,
 
   struct: s.struct,
   list: s.list,

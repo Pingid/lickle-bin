@@ -1,5 +1,5 @@
 import { createCtx, JitContext, JitKernel } from './context.js'
-import { utf8Length } from '../utils.js'
+import { utf8Length, varintLength } from '../utils.js'
 import { Backend } from '../backend.js'
 
 export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
@@ -20,6 +20,11 @@ export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
     u64: () => (c) => c.write(`${result} += 8;`),
     f64: () => (c) => c.write(`${result} += 8;`),
 
+    varint: () => (c, v) => {
+      const measure = c.import('varintLength', varintLength)
+      c.write(`${result} += ${measure}(${v});`)
+    },
+
     str: () => (c, v) => {
       const measure = c.import('utf8Length', utf8Length)
       c.write(`${result} += 4 + ${measure}(${v});`)
@@ -32,11 +37,16 @@ export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
       }
     },
 
-    list: (inner) => (c, v) => {
+    list: (inner, opts) => (c, v) => {
       const len = c.access(v, 'length')
       const i = c.var('i')
 
-      c.write(`${result} += 4;`) // Length prefix
+      if (opts?.varint) {
+        const measure = c.import('varintLength', varintLength)
+        c.write(`${result} += ${measure}(${len});`)
+      } else {
+        c.write(`${result} += 4;`) // Length prefix
+      }
 
       // Loop
       c.write(`for (let ${i} = 0; ${i} < ${len}; ${i}++) {`)

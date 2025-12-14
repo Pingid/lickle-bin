@@ -34,10 +34,12 @@ export const createReader = (userOpts?: DecoderOptions): Backend<ReadCursor, 're
     u64,
     f64,
 
+    varint,
+
     str: str(DEC, opts),
     struct: optimizedStruct,
-    list: (inner) => {
-      const readLen = u32()
+    list: (inner, listOpts) => {
+      const readLen = listOpts?.varint ? varint() : u32()
       return (c) => {
         const len = readLen(c)
         if (opts.maxListLength !== undefined && len > opts.maxListLength) {
@@ -176,6 +178,23 @@ const f64 = (le?: boolean) => {
     return v
   }
 }
+// ==========================================
+// VarInt
+// ==========================================
+
+const varint = () => (c: ReadCursor) => {
+  let result = 0
+  let shift = 0
+  while (true) {
+    const byte = c.view.getUint8(c.pos)
+    c.pos += 1
+    result += (byte & 0x7f) * 2 ** shift
+    if ((byte & 0x80) === 0) break
+    shift += 7
+  }
+  return result
+}
+
 // ==========================================
 // String
 // ==========================================

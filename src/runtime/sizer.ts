@@ -1,5 +1,5 @@
 import { Backend, Kernel } from '../backend.js'
-import { utf8Length } from '../utils.js'
+import { utf8Length, varintLength } from '../utils.js'
 
 interface RuntimeKernel extends Kernel {
   Num: number
@@ -25,6 +25,7 @@ export const createSizer = (): Backend<void, 'size', RuntimeKernel> => {
     i64: () => () => 8,
     u64: () => () => 8,
     f64: () => () => 8,
+    varint: () => (_c, val) => varintLength(val),
     str: () => (_c, val) => 4 + utf8Length(val),
     struct: (shape) => {
       const fields = Object.entries(shape)
@@ -36,8 +37,8 @@ export const createSizer = (): Backend<void, 'size', RuntimeKernel> => {
         return sum
       }
     },
-    list: (inner) => (_c, val: unknown[]) => {
-      let sum = 4 // Length prefix
+    list: (inner, opts) => (_c, val: unknown[]) => {
+      let sum = opts?.varint ? varintLength(val.length) : 4 // Length prefix
       for (const item of val) {
         sum += inner(undefined, item)
       }
