@@ -3,6 +3,25 @@ import { run, bench, group } from 'mitata'
 import * as Runtime from '../src/runtime/index.js'
 import * as Jit from '../src/jitt/index.js'
 import * as c from '../src/schema/index.js'
+import { composeEncoder, composeDecoder, BackendFamily, DecoderOptions, EncoderOptions, Schema } from '../src/index.js'
+
+// Helper functions to mimic the previous API for benchmarks
+const createEncoder = <S extends Schema<any>>(schema: S, family: BackendFamily, opts?: EncoderOptions) => {
+  const encoder = composeEncoder(schema, family, opts)
+  return (val: S['$infer']) => {
+    const size = encoder.measure(val)
+    const buf = new Uint8Array(size)
+    encoder.encode(val, buf, 0)
+    return buf
+  }
+}
+
+const createDecoder = <S extends Schema<any>>(schema: S, family: BackendFamily, opts?: DecoderOptions) => {
+  const decoder = composeDecoder(schema, family, opts)
+  return (val: Uint8Array) => {
+    return decoder.decode(val) as S['$infer']
+  }
+}
 
 // 1. Define a realistic schema
 const UserSchema = c.struct({
@@ -20,7 +39,7 @@ const UserSchema = c.struct({
 })
 
 // 2. Create the data object
-const DATA = {
+const DATA: (typeof UserSchema)['$infer'] = {
   id: 123456,
   username: 'super_developer_2024',
   email: 'dev@example.com',
@@ -47,12 +66,13 @@ const encoderOpts = {
 
 // 3. Prepare buffers for decode tests
 const JSON_ENCODED = JSON.stringify(DATA)
-const BINARY_ENCODED = Runtime.createEncoder(UserSchema)(DATA)
+const encodeRuntime = createEncoder(UserSchema, Runtime.runtime)
+const BINARY_ENCODED = encodeRuntime(DATA)
 
-const runtimeEncode = Runtime.createEncoder(UserSchema, encoderOpts)
-const runtimeDecode = Runtime.createDecoder(UserSchema, decoderOpts)
-const jitEncode = Jit.createEncoder(UserSchema, encoderOpts)
-const jitDecode = Jit.createDecoder(UserSchema, decoderOpts)
+const runtimeEncode = createEncoder(UserSchema, Runtime.runtime, encoderOpts)
+const runtimeDecode = createDecoder(UserSchema, Runtime.runtime, decoderOpts)
+const jitEncode = createEncoder(UserSchema, Jit.jitt, encoderOpts)
+const jitDecode = createDecoder(UserSchema, Jit.jitt, decoderOpts)
 
 // 4. Run Benchmarks
 group('Encode (Serialization)', () => {
