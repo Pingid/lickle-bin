@@ -20,6 +20,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
     f64,
     varint,
     str: str(opts),
+    bytes: bytes(opts),
     struct: (shape) => (c) => {
       const keys = Object.keys(shape)
 
@@ -246,14 +247,34 @@ const str = (opts: DecoderOptions) => () => (c: JitContext) => {
   c.write(`const ${len} = ${c.view}.getUint32(${c.pos}, false);`)
   c.write(`${c.pos} += 4;`)
 
-  if (opts.maxStringLength !== undefined && opts.maxStringLength < Infinity) {
+  if (opts.maxBytesLength !== undefined && opts.maxBytesLength < Infinity) {
     c.write(
-      `if (${len} > ${opts.maxStringLength}) throw new Error("String length " + ${len} + " exceeds max ${opts.maxStringLength}");`,
+      `if (${len} > ${opts.maxBytesLength}) throw new Error("String length " + ${len} + " exceeds max ${opts.maxBytesLength}");`,
     )
   }
 
   // Decode
   c.write(`const ${v} = ${dec}.decode(${c.buf}.subarray(${c.pos}, ${c.pos} + ${len}));`)
+  c.write(`${c.pos} += ${len};`)
+
+  return v
+}
+
+const bytes = (opts: DecoderOptions) => () => (c: JitContext) => {
+  const len = c.var('bytesLen')
+  const v = c.var('bytesVal')
+
+  c.write(`const ${len} = ${c.view}.getUint32(${c.pos}, false);`)
+  c.write(`${c.pos} += 4;`)
+
+  if (opts.maxBytesLength !== undefined && opts.maxBytesLength < Infinity) {
+    c.write(
+      `if (${len} > ${opts.maxBytesLength}) throw new Error("Bytes length " + ${len} + " exceeds max ${opts.maxBytesLength}");`,
+    )
+  }
+
+  // Copy bytes
+  c.write(`const ${v} = ${c.buf}.slice(${c.pos}, ${c.pos} + ${len});`)
   c.write(`${c.pos} += ${len};`)
 
   return v

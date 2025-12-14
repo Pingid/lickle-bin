@@ -32,6 +32,8 @@ export const compile = <Ctx, M extends Mode, K extends Kernel>(
       return backend.f64(schema.le)
     case 'str':
       return backend.str()
+    case 'bytes':
+      return backend.bytes()
     case 'varint':
       return backend.varint()
     case 'struct': {

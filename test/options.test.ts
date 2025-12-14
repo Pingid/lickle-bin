@@ -20,7 +20,7 @@ describe('Options', () => {
         expect(model.decode(buf)).toBe(val)
 
         // Strict limit
-        const limitModel = t.compile(schema, { mode: family, maxStringLength: 3 })
+        const limitModel = t.compile(schema, { mode: family, maxBytesLength: 3 })
         expect(() => limitModel.decode(buf)).toThrow(/exceeds max 3/)
       })
 
