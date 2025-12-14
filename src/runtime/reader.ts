@@ -14,34 +14,33 @@ interface RuntimeKernel extends Kernel {
 
 export const createReader = (userOpts?: DecoderOptions): Backend<ReadCursor, 'read', RuntimeKernel> => {
   const opts = { ...DEFAULT_DECODER_OPTIONS, ...userOpts }
-  const check = opts.boundsCheck
   const DEC = new TextDecoder()
 
   return {
     mode: 'read',
-    bool: check ? boolSafe : boolUnsafe,
-    i8: check ? i8Safe : i8Unsafe,
-    u8: check ? u8Safe : u8Unsafe,
+    bool,
+    i8,
+    u8,
 
-    i16: check ? i16Safe : i16Unsafe,
-    u16: check ? u16Safe : u16Unsafe,
-    f16: check ? f16Safe : f16Unsafe,
+    i16,
+    u16,
+    f16,
 
-    i32: check ? i32Safe : i32Unsafe,
-    u32: check ? u32Safe : u32Unsafe,
-    f32: check ? f32Safe : f32Unsafe,
+    i32,
+    u32,
+    f32,
 
-    i64: check ? i64Safe : i64Unsafe,
-    u64: check ? u64Safe : u64Unsafe,
-    f64: check ? f64Safe : f64Unsafe,
+    i64,
+    u64,
+    f64,
 
-    str: check ? strSafe(DEC, opts.maxStringLength) : strUnsafe(DEC),
+    str: str(DEC, opts),
     struct: optimizedStruct,
     list: (inner) => {
-      const readLen = u32Safe()
+      const readLen = u32()
       return (c) => {
         const len = readLen(c)
-        if (len > opts.maxListLength) {
+        if (opts.maxListLength !== undefined && len > opts.maxListLength) {
           fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${opts.maxListLength}`, c.pos)
         }
         const arr = new Array(len)
@@ -58,16 +57,12 @@ export const createReader = (userOpts?: DecoderOptions): Backend<ReadCursor, 're
           buf: input,
           view: new DataView(input.buffer, input.byteOffset, input.byteLength),
           pos: offset,
-          boundsCheck: opts.boundsCheck,
         }
         return internal(c)
       }
     },
   }
 }
-
-export const createSafe = (opts?: DecoderOptions) => createReader({ ...opts, boundsCheck: true })
-export const createFast = (opts?: DecoderOptions) => createReader({ ...opts, boundsCheck: false })
 
 const eof = (c: ReadCursor, n: number) =>
   fail(ErrorCode.EOF, `Need ${n} bytes, found ${c.buf.byteLength - c.pos}`, c.pos)
@@ -76,14 +71,7 @@ const eof = (c: ReadCursor, n: number) =>
 // Boolean
 // ==========================================
 
-const boolUnsafe = () => (c: ReadCursor) => {
-  const v = c.view.getUint8(c.pos)
-  c.pos += 1
-  return v !== 0
-}
-
-const boolSafe = () => (c: ReadCursor) => {
-  ensure(c, 1)
+const bool = () => (c: ReadCursor) => {
   const v = c.view.getUint8(c.pos)
   c.pos += 1
   return v !== 0
@@ -93,27 +81,13 @@ const boolSafe = () => (c: ReadCursor) => {
 // 8-Bit
 // ==========================================
 
-const i8Unsafe = () => (c: ReadCursor) => {
+const i8 = () => (c: ReadCursor) => {
   const v = c.view.getInt8(c.pos)
   c.pos += 1
   return v
 }
 
-const i8Safe = () => (c: ReadCursor) => {
-  ensure(c, 1)
-  const v = c.view.getInt8(c.pos)
-  c.pos += 1
-  return v
-}
-
-const u8Unsafe = () => (c: ReadCursor) => {
-  const v = c.view.getUint8(c.pos)
-  c.pos += 1
-  return v
-}
-
-const u8Safe = () => (c: ReadCursor) => {
-  ensure(c, 1)
+const u8 = () => (c: ReadCursor) => {
   const v = c.view.getUint8(c.pos)
   c.pos += 1
   return v
@@ -123,7 +97,7 @@ const u8Safe = () => (c: ReadCursor) => {
 // 16-Bit
 // ==========================================
 
-const i16Unsafe = (le?: boolean) => {
+const i16 = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getInt16(c.pos, le)
     c.pos += 2
@@ -131,16 +105,7 @@ const i16Unsafe = (le?: boolean) => {
   }
 }
 
-const i16Safe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    ensure(c, 2)
-    const v = c.view.getInt16(c.pos, le)
-    c.pos += 2
-    return v
-  }
-}
-
-const u16Unsafe = (le?: boolean) => {
+const u16 = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getUint16(c.pos, le)
     c.pos += 2
@@ -148,26 +113,8 @@ const u16Unsafe = (le?: boolean) => {
   }
 }
 
-const u16Safe = (le?: boolean) => {
+const f16 = (le?: boolean) => {
   return (c: ReadCursor) => {
-    ensure(c, 2)
-    const v = c.view.getUint16(c.pos, le)
-    c.pos += 2
-    return v
-  }
-}
-
-const f16Unsafe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    const v = c.view.getFloat16(c.pos, le)
-    c.pos += 2
-    return v
-  }
-}
-
-const f16Safe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    ensure(c, 2)
     const v = c.view.getFloat16(c.pos, le)
     c.pos += 2
     return v
@@ -178,7 +125,7 @@ const f16Safe = (le?: boolean) => {
 // 32-Bit
 // ==========================================
 
-const i32Unsafe = (le?: boolean) => {
+const i32 = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getInt32(c.pos, le)
     c.pos += 4
@@ -186,16 +133,7 @@ const i32Unsafe = (le?: boolean) => {
   }
 }
 
-const i32Safe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    ensure(c, 4)
-    const v = c.view.getInt32(c.pos, le)
-    c.pos += 4
-    return v
-  }
-}
-
-const u32Unsafe = (le?: boolean) => {
+const u32 = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getUint32(c.pos, le)
     c.pos += 4
@@ -203,26 +141,8 @@ const u32Unsafe = (le?: boolean) => {
   }
 }
 
-const u32Safe = (le?: boolean) => {
+const f32 = (le?: boolean) => {
   return (c: ReadCursor) => {
-    ensure(c, 4)
-    const v = c.view.getUint32(c.pos, le)
-    c.pos += 4
-    return v
-  }
-}
-
-const f32Unsafe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    const v = c.view.getFloat32(c.pos, le)
-    c.pos += 4
-    return v
-  }
-}
-
-const f32Safe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    ensure(c, 4)
     const v = c.view.getFloat32(c.pos, le)
     c.pos += 4
     return v
@@ -233,7 +153,7 @@ const f32Safe = (le?: boolean) => {
 // 64-Bit
 // ==========================================
 
-const i64Unsafe = (le?: boolean) => {
+const i64 = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getBigInt64(c.pos, le)
     c.pos += 8
@@ -241,16 +161,7 @@ const i64Unsafe = (le?: boolean) => {
   }
 }
 
-const i64Safe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    ensure(c, 8)
-    const v = c.view.getBigInt64(c.pos, le)
-    c.pos += 8
-    return v
-  }
-}
-
-const u64Unsafe = (le?: boolean) => {
+const u64 = (le?: boolean) => {
   return (c: ReadCursor) => {
     const v = c.view.getBigUint64(c.pos, le)
     c.pos += 8
@@ -258,26 +169,8 @@ const u64Unsafe = (le?: boolean) => {
   }
 }
 
-const u64Safe = (le?: boolean) => {
+const f64 = (le?: boolean) => {
   return (c: ReadCursor) => {
-    ensure(c, 8)
-    const v = c.view.getBigUint64(c.pos, le)
-    c.pos += 8
-    return v
-  }
-}
-
-const f64Unsafe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    const v = c.view.getFloat64(c.pos, le)
-    c.pos += 8
-    return v
-  }
-}
-
-const f64Safe = (le?: boolean) => {
-  return (c: ReadCursor) => {
-    ensure(c, 8)
     const v = c.view.getFloat64(c.pos, le)
     c.pos += 8
     return v
@@ -287,22 +180,12 @@ const f64Safe = (le?: boolean) => {
 // String
 // ==========================================
 
-const strUnsafe = (dec: TextDecoder) => () => (c: ReadCursor) => {
-  const len = c.view.getUint32(c.pos, false) // BE
-  c.pos += 4
-  const v = dec.decode(c.buf.subarray(c.pos, c.pos + len))
-  c.pos += len
-  return v
-}
-
-const strSafe = (dec: TextDecoder, maxLen: number) => () => (c: ReadCursor) => {
-  ensure(c, 4)
+const str = (dec: TextDecoder, opts: DecoderOptions) => () => (c: ReadCursor) => {
   const len = c.view.getUint32(c.pos, false) // BE
   c.pos += 4
 
-  // Security Check: DoS Prevention
-  if (len > maxLen) {
-    fail(ErrorCode.OVERFLOW, `String length ${len} exceeds max ${maxLen}`, c.pos)
+  if (opts.maxStringLength !== undefined && len > opts.maxStringLength) {
+    fail(ErrorCode.OVERFLOW, `String length ${len} exceeds max ${opts.maxStringLength}`, c.pos)
   }
 
   // Bounds Check: Payload
@@ -447,8 +330,4 @@ const optimizedStruct = (shape: Record<string, (c: ReadCursor) => any>): ((c: Re
     }
     return result
   }
-}
-
-const ensure = (c: ReadCursor, bytes: number) => {
-  if (c.boundsCheck && c.pos + bytes > c.buf.byteLength) eof(c, bytes)
 }

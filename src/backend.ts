@@ -61,6 +61,19 @@ export type Wrap<M extends Mode, T> = M extends 'read'
       ? (val: T) => number
       : never
 
+export type EncoderOptions = {
+  /**
+   * False: 300 into a u8 silently wraps to 44. (Fast)
+   * True: 300 into a u8 throws an Error. (Safe)
+   * @default false
+   */
+  strictRange?: boolean
+}
+
+export const DEFAULT_ENCODER_OPTIONS: EncoderOptions = {
+  strictRange: false,
+}
+
 export type DecoderOptions = {
   /**
    * SECURITY: Max allowed elements in Arrays/Maps.
@@ -68,39 +81,18 @@ export type DecoderOptions = {
    * @default 1_000_000
    */
   maxListLength?: number
-
   /**
    * SECURITY: Max allowed bytes for a single String.
-   * @default 10 * 1024 * 1024 (10MB)
+   * Prevents "Allocation failed" crashes.
+   * @default 10GB
    */
   maxStringLength?: number
-
-  /**
-   * STRICTNESS: Throw if there are bytes left over after decoding?
-   * @default false
-   */
-  strictEOF?: boolean
 }
 
-export const DEFAULT_DECODER_OPTIONS: Required<DecoderOptions> = {
-  // boundsCheck: true,
+export const DEFAULT_DECODER_OPTIONS: DecoderOptions = {
   maxListLength: 1_000_000,
-  maxStringLength: 10 * 1024 * 1024,
-  strictEOF: false,
+  maxStringLength: 10 * 1024 * 1024 * 1024,
 }
-
-export type EncoderOptions = {
-  /**
-   * INTEGRITY: Throw if a number doesn't fit in the target type?
-   * e.g. writing 300 to a uint8.
-   * - false: Silently wraps (300 -> 44) (Fastest)
-   * - true: Throws Error (Safe)
-   * @default false
-   */
-  strictRange?: boolean
-}
-
-export const DEFAULT_ENCODER_OPTIONS: Required<EncoderOptions> = { strictRange: false }
 
 export interface BackendFamily {
   name: string
