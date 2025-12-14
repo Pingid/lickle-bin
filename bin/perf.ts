@@ -31,18 +31,17 @@ const run = async () => {
   const results: Entry[] = []
 
   for (const rev of revs) {
-    if (rev === 'CURRENT') continue
+    if (rev === 'CURRENT') {
+      console.log(`benchmarking [\x1b[1mCURRENT\x1b[0m]`)
+      const current = await run_benchmark()
+      results.push({ label: 'CURRENT', result: current })
+      continue
+    }
     const hash = await git.rev(rev)
     const info = await git.info(hash)
     console.log(`benchmarking [\x1b[1m${info}\x1b[0m]`)
     const data = await cache.with(hash + (is_sudo() ? '-sudo' : ''), () => git.worktree(hash, run_benchmark))()
     results.push({ label: info, result: data })
-  }
-
-  if ((changes && revs.length === 1) || revs.includes('CURRENT')) {
-    console.log(`benchmarking [\x1b[1mCURRENT\x1b[0m]`)
-    const current = await run_benchmark()
-    results.push({ label: 'CURRENT', result: current })
   }
 
   print_legend()
