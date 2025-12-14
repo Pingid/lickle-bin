@@ -1,4 +1,4 @@
-import { Backend, Kernel, EncoderOptions, DEFAULT_ENCODER_OPTIONS } from '../backend.js'
+import { Backend, Kernel, EncoderOptions, DEFAULT_ENCODER_OPTIONS, ListOptions } from '../backend.js'
 import { ctx, ErrorCode, fail } from '../error.js'
 import { WriteCursor } from '../types.js'
 
@@ -37,29 +37,9 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<WriteCursor, 'w
 
     str: str(ENC),
     bytes: bytes(),
+    struct: struct(opts),
+    list: list(opts),
 
-    struct: (shape) => {
-      const fields = Object.keys(shape).map((key) => [key, shape[key]] as const)
-      return (c, value: any) => {
-        for (let i = 0; i < fields.length; i++) {
-          const field = fields[i]!
-          if (opts.debug) ctx(field[0], () => field[1]!(c, value[field[0]!]))
-          field[1]!(c, value[field[0]!])
-        }
-      }
-    },
-
-    list: (inner, listOpts) => {
-      const writeLength = listOpts?.varint ? varint(opts)() : u32(opts)
-      return (c, value: any[]) => {
-        const len = value.length
-        writeLength(c, len)
-        for (let i = 0; i < len; i++) {
-          if (opts.debug) ctx(i, () => inner(c, value[i]))
-          inner(c, value[i])
-        }
-      }
-    },
     wrap:
       (fn) =>
       (val: any, buf: Uint8Array, offset = 0) => {
@@ -208,4 +188,47 @@ const bytes = () => () => (c: WriteCursor, v: Uint8Array) => {
   c.pos += 4
   c.buf.set(v, c.pos)
   c.pos += v.byteLength
+}
+
+// ==========================================
+// List
+// ==========================================
+
+const list = (opts: EncoderOptions) => (inner: (c: WriteCursor, v: any) => void, listOpts?: ListOptions) => {
+  const writeLength = listOpts?.varint ? varint(opts)() : u32(opts)
+  if (opts.debug) {
+    return (c: WriteCursor, value: any[]) => {
+      const len = value.length
+      writeLength(c, len)
+      for (let i = 0; i < len; i++) {
+        ctx(i, () => inner(c, value[i]))
+      }
+    }
+  }
+  return (c: WriteCursor, value: any[]) => {
+    const len = value.length
+    writeLength(c, len)
+    for (let i = 0; i < len; i++) inner(c, value[i])
+  }
+}
+
+// ==========================================
+// Struct
+// ==========================================
+const struct = (opts: EncoderOptions) => (shape: Record<string, (c: WriteCursor, v: any) => void>) => {
+  const fields = Object.keys(shape).map((key) => [key, shape[key]] as const)
+  if (opts.debug) {
+    return (c: WriteCursor, value: any) => {
+      for (let i = 0; i < fields.length; i++) {
+        const field = fields[i]!
+        ctx(field[0], () => field[1]!(c, value[field[0]!]))
+      }
+    }
+  }
+  return (c: WriteCursor, value: any) => {
+    for (let i = 0; i < fields.length; i++) {
+      const field = fields[i]!
+      field[1]!(c, value[field[0]!])
+    }
+  }
 }

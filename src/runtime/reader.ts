@@ -1,6 +1,6 @@
-import { Backend, DecoderOptions, Kernel } from '../backend.js'
+import { Backend, DecoderOptions, Kernel, ListOptions } from '../backend.js'
 import { DEFAULT_DECODER_OPTIONS } from '../backend.js'
-import { ErrorCode, fail } from '../error.js'
+import { ctx, ErrorCode, fail } from '../error.js'
 import { ReadCursor } from '../types.js'
 
 interface RuntimeKernel extends Kernel {
@@ -38,42 +38,23 @@ export const createReader = (userOpts?: DecoderOptions): Backend<ReadCursor, 're
 
     str: str(DEC, opts),
     bytes: bytes(opts),
-    struct: optimizedStruct,
-    list: (inner, listOpts) => {
-      const readLen = listOpts?.varint ? varint() : u32()
-      return (c) => {
-        const len = readLen(c)
-        if (opts.maxListLength !== undefined && len > opts.maxListLength) {
-          fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${opts.maxListLength}`, c.pos)
-        }
-        const arr = new Array(len)
-        for (let i = 0; i < len; i++) {
-          arr[i] = inner(c)
-        }
-        return arr
-      }
-    },
+    struct: opts.debug ? debugStruct : optimizedStruct,
+    list: list(opts),
 
-    wrap: <T>(internal: (c: ReadCursor) => T) => {
-      return (input: Uint8Array, offset = 0) => {
-        const c: ReadCursor = {
+    wrap:
+      <T>(internal: (c: ReadCursor) => T) =>
+      (input: Uint8Array, offset = 0) =>
+        internal({
           buf: input,
           view: new DataView(input.buffer, input.byteOffset, input.byteLength),
           pos: offset,
-        }
-        return internal(c)
-      }
-    },
+        }),
   }
 }
-
-const eof = (c: ReadCursor, n: number) =>
-  fail(ErrorCode.EOF, `Need ${n} bytes, found ${c.buf.byteLength - c.pos}`, c.pos)
 
 // ==========================================
 // Boolean
 // ==========================================
-
 const bool = () => (c: ReadCursor) => {
   const v = c.view.getUint8(c.pos)
   c.pos += 1
@@ -83,7 +64,6 @@ const bool = () => (c: ReadCursor) => {
 // ==========================================
 // 8-Bit
 // ==========================================
-
 const i8 = () => (c: ReadCursor) => {
   const v = c.view.getInt8(c.pos)
   c.pos += 1
@@ -209,7 +189,6 @@ const str = (dec: TextDecoder, opts: DecoderOptions) => () => (c: ReadCursor) =>
   }
 
   // Bounds Check: Payload
-  if (c.pos + len > c.buf.byteLength) return eof(c, len)
 
   const v = dec.decode(c.buf.subarray(c.pos, c.pos + len))
   c.pos += len
@@ -228,16 +207,61 @@ const bytes = (opts: DecoderOptions) => () => (c: ReadCursor) => {
     fail(ErrorCode.OVERFLOW, `Bytes length ${len} exceeds max ${opts.maxBytesLength}`, c.pos)
   }
 
-  if (c.pos + len > c.buf.byteLength) return eof(c, len)
-
   const v = c.buf.slice(c.pos, c.pos + len)
   c.pos += len
   return v
 }
 
 // ==========================================
+// List
+// ==========================================
+const list = (opts: DecoderOptions) => (inner: (c: ReadCursor) => any, listOpts: ListOptions) => {
+  const readLen = listOpts?.varint ? varint() : u32()
+  const innerFn = opts.debug ? listDebug(inner) : listInner(inner)
+  const maxLength = opts.maxListLength
+  if (maxLength !== undefined) {
+    return (c: ReadCursor) => {
+      const len = readLen(c)
+      if (len > maxLength) {
+        fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${opts.maxListLength}`, c.pos)
+      }
+      return innerFn(c, len)
+    }
+  }
+  return (c: ReadCursor) => innerFn(c, readLen(c))
+}
+
+const listInner = (inner: (c: ReadCursor) => any) => (c: ReadCursor, len: number) => {
+  const arr = new Array(len)
+  for (let i = 0; i < len; i++) {
+    arr[i] = inner(c)
+  }
+  return arr
+}
+
+const listDebug = (inner: (c: ReadCursor) => any) => (c: ReadCursor, len: number) => {
+  const arr = new Array(len)
+  for (let i = 0; i < len; i++) {
+    ctx(i, () => (arr[i] = inner(c)))
+  }
+  return arr
+}
+
+// ==========================================
 // Struct
 // ==========================================
+
+const debugStruct = (shape: Record<string, (c: ReadCursor) => any>): ((c: ReadCursor) => any) => {
+  return (c) => {
+    const result: any = {}
+    for (const key in shape) {
+      ctx(key, () => {
+        result[key] = shape[key]!(c)
+      })
+    }
+    return result
+  }
+}
 
 // This creates distinct code paths so V8 can inline the decoders.
 const optimizedStruct = (shape: Record<string, (c: ReadCursor) => any>): ((c: ReadCursor) => any) => {

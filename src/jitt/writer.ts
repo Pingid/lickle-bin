@@ -203,7 +203,7 @@ const str = () => (c: JitContext, v: string) => {
   c.write(`${c.pos} += ${res}.written;`)
 }
 
-const bytes = () => (c: JitContext, v: Uint8Array) => {
+const bytes = () => (c: JitContext, v: JitKernel['Bytes']) => {
   // Write length
   c.write(`${c.view}.setUint32(${c.pos}, ${v}.length, false);`)
   c.write(`${c.pos} += 4;`)

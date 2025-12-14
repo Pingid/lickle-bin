@@ -45,7 +45,7 @@ export const compile = <S extends Schema<any>>(schema: S, options: CompileOption
   const decoder = composeDecoder(schema, family, options)
 
   return {
-    schema,
+    schema: schema as Schema<S['$infer']>,
     measure: encoder.measure,
     encode: (value, target, offset = 0) => {
       if (target) {

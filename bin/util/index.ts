@@ -8,6 +8,19 @@ const ROOT = resolve(import.meta.dirname, '../../')
 
 export const is_sudo = () => process.getuid?.() === 0
 
+const sudo_uid = process.env.SUDO_UID ? parseInt(process.env.SUDO_UID, 10) : undefined
+const sudo_gid = process.env.SUDO_GID ? parseInt(process.env.SUDO_GID, 10) : undefined
+
+const fix_owner = async (path: string) => {
+  if (sudo_uid !== undefined && sudo_gid !== undefined) {
+    try {
+      await fs.chown(path, sudo_uid, sudo_gid)
+    } catch {}
+  }
+}
+
+const user_opts = sudo_uid !== undefined && sudo_gid !== undefined ? { uid: sudo_uid, gid: sudo_gid } : {}
+
 export const createFileCache = (p?: { root?: string; name?: string; key?: string }) => {
   const folder = p?.name ?? 'temp-cache-'
   const dir = p?.root ? resolve(ROOT, join(p.root, folder)) : resolve(tmpdir(), folder)
@@ -21,6 +34,7 @@ export const createFileCache = (p?: { root?: string; name?: string; key?: string
   const ensureDir = async () => {
     if (dir_exists) return
     await fs.mkdir(dir, { recursive: true })
+    await fix_owner(dir)
     dir_exists = true
   }
 
@@ -28,6 +42,7 @@ export const createFileCache = (p?: { root?: string; name?: string; key?: string
     await ensureDir()
     const path = resolve(dir, resolve_key(key))
     await fs.writeFile(path, JSON.stringify({ value }))
+    await fix_owner(path)
   }
 
   const get = (key: string) => {
@@ -63,12 +78,16 @@ export const git = {
     !(await $`git diff --quiet`.catch(() => false)) || !(await $`git diff --cached --quiet`.catch(() => false)),
   worktree: async <R>(hash: string, fn: (p: { cwd: string }) => Promise<R>) => {
     const path = resolve(ROOT, 'cache/worktree', hash)
+    const worktree_dir = resolve(ROOT, 'cache/worktree')
+    await fs.mkdir(worktree_dir, { recursive: true })
+    await fix_owner(worktree_dir)
+
     try {
-      await $`git worktree add --detach ${path} ${hash}`
-      await $({ cwd: path })`pnpm install`
+      await $({ ...user_opts })`git worktree add --detach ${path} ${hash}`
+      await $({ cwd: path, ...user_opts })`pnpm install`
       return await fn({ cwd: path })
     } finally {
-      await $`git worktree remove --force ${path}`.catch(() => null)
+      await $({ ...user_opts })`git worktree remove --force ${path}`.catch(() => null)
     }
   },
   info: async (hash: string) => {
