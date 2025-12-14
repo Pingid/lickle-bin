@@ -13,23 +13,23 @@ export const compile = <Ctx, M extends Mode, K extends Kernel>(
     case 'u8':
       return backend.u8()
     case 'i16':
-      return backend.i16()
+      return backend.i16(schema.le)
     case 'u16':
-      return backend.u16()
+      return backend.u16(schema.le)
     case 'f16':
-      return backend.f16()
+      return backend.f16(schema.le)
     case 'i32':
-      return backend.i32()
+      return backend.i32(schema.le)
     case 'u32':
-      return backend.u32()
+      return backend.u32(schema.le)
     case 'f32':
-      return backend.f32()
+      return backend.f32(schema.le)
     case 'i64':
-      return backend.i64()
+      return backend.i64(schema.le)
     case 'u64':
-      return backend.u64()
+      return backend.u64(schema.le)
     case 'f64':
-      return backend.f64()
+      return backend.f64(schema.le)
     case 'str':
       return backend.str()
     case 'struct': {

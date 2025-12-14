@@ -1,25 +1,24 @@
-import { Backend, Endian, DEFAULT_DECODER_OPTIONS, DecoderOptions } from '../backend.js'
+import { Backend, DEFAULT_DECODER_OPTIONS, DecoderOptions } from '../backend.js'
 import { createCtx, JitContext, JitKernel } from './context.js'
 
 export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 'read', JitKernel> => {
   const opts = { ...DEFAULT_DECODER_OPTIONS, ...userOpts }
-  const check = opts.boundsCheck
 
   return {
     mode: 'read',
-    bool: bool(check),
-    i8: i8(check),
-    u8: u8(check),
-    i16: i16(check),
-    u16: u16(check),
-    f16: f16(check),
-    i32: i32(check),
-    u32: u32(check),
-    f32: f32(check),
-    i64: i64(check),
-    u64: u64(check),
-    f64: f64(check),
-    str: str(check, opts.maxStringLength),
+    bool,
+    i8,
+    u8,
+    i16,
+    u16,
+    f16,
+    i32,
+    u32,
+    f32,
+    i64,
+    u64,
+    f64,
+    str: str(opts.maxStringLength),
     struct: (shape) => (c) => {
       const keys = Object.keys(shape)
 
@@ -69,7 +68,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
       c.write(`${c.pos} += 4;`)
 
       // Security check (optional, but good for JIT to respect options)
-      if (check && opts.maxListLength < Infinity) {
+      if (opts.maxListLength < Infinity) {
         c.write(`if (${len} > ${opts.maxListLength}) throw new Error("Max list length exceeded");`)
       }
 
@@ -120,148 +119,104 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
 
 // const
 
-const bool = (check: boolean) => () => (c: JitContext) => {
-  if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('EOF');`)
+const bool = () => (c: JitContext) => {
   const v = c.var('bool')
   c.write(`const ${v} = ${c.view}.getUint8(${c.pos}) !== 0;`)
   c.write(`${c.pos}++;`)
   return v
 }
 
-const i8 = (check: boolean) => () => (c: JitContext) => {
-  if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('EOF');`)
+const i8 = () => (c: JitContext) => {
   const v = c.var('i8')
   c.write(`const ${v} = ${c.view}.getInt8(${c.pos});`)
   c.write(`${c.pos}++;`)
   return v
 }
 
-const u8 = (check: boolean) => () => (c: JitContext) => {
-  if (check) c.write(`if (${c.pos} + 1 > ${c.buf}.byteLength) throw new Error('EOF');`)
+const u8 = () => (c: JitContext) => {
   const v = c.var('u8')
   c.write(`const ${v} = ${c.view}.getUint8(${c.pos});`)
   c.write(`${c.pos}++;`)
   return v
 }
 
-const i16 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('i16')
-    c.write(`const ${v} = ${c.view}.getInt16(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 2;`)
-    return v
-  }
+const i16 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('i16')
+  c.write(`const ${v} = ${c.view}.getInt16(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 2;`)
+  return v
+}
 
-const u16 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('u16')
-    c.write(`const ${v} = ${c.view}.getUint16(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 2;`)
-    return v
-  }
+const u16 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('u16')
+  c.write(`const ${v} = ${c.view}.getUint16(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 2;`)
+  return v
+}
 
-const f16 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 2 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('f16')
-    c.write(`const ${v} = ${c.view}.getFloat16(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 2;`)
-    return v
-  }
+const f16 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('f16')
+  c.write(`const ${v} = ${c.view}.getFloat16(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 2;`)
+  return v
+}
 
-const i32 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('i32')
-    c.write(`const ${v} = ${c.view}.getInt32(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 4;`)
-    return v
-  }
+const i32 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('i32')
+  c.write(`const ${v} = ${c.view}.getInt32(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 4;`)
+  return v
+}
 
-const u32 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('u32')
-    c.write(`const ${v} = ${c.view}.getUint32(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 4;`)
-    return v
-  }
+const u32 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('u32')
+  c.write(`const ${v} = ${c.view}.getUint32(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 4;`)
+  return v
+}
 
-const f32 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('f32')
-    c.write(`const ${v} = ${c.view}.getFloat32(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 4;`)
-    return v
-  }
+const f32 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('f32')
+  c.write(`const ${v} = ${c.view}.getFloat32(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 4;`)
+  return v
+}
 
-const i64 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('i64')
-    c.write(`const ${v} = ${c.view}.getBigInt64(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 8;`)
-    return v
-  }
+const i64 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('i64')
+  c.write(`const ${v} = ${c.view}.getBigInt64(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 8;`)
+  return v
+}
 
-const u64 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('u64')
-    c.write(`const ${v} = ${c.view}.getBigUint64(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 8;`)
-    return v
-  }
+const u64 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('u64')
+  c.write(`const ${v} = ${c.view}.getBigUint64(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 8;`)
+  return v
+}
 
-const f64 =
-  (check: boolean) =>
-  (endian: Endian = 'be') =>
-  (c: JitContext) => {
-    if (check) c.write(`if (${c.pos} + 8 > ${c.buf}.byteLength) throw new Error('EOF');`)
-    const v = c.var('f64')
-    c.write(`const ${v} = ${c.view}.getFloat64(${c.pos}, ${endian === 'le'});`)
-    c.write(`${c.pos} += 8;`)
-    return v
-  }
+const f64 = (le?: boolean) => (c: JitContext) => {
+  const v = c.var('f64')
+  c.write(`const ${v} = ${c.view}.getFloat64(${c.pos}, ${!!le});`)
+  c.write(`${c.pos} += 8;`)
+  return v
+}
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
-const str = (check: boolean, maxLen: number) => () => (c: JitContext) => {
+const str = (maxLen: number) => () => (c: JitContext) => {
   const len = c.var('strLen')
   const v = c.var('strVal')
   const dec = c.import('decoder', decoder)
 
   // Read length
-  if (check) c.write(`if (${c.pos} + 4 > ${c.buf}.byteLength) throw new Error('EOF');`)
+
   c.write(`const ${len} = ${c.view}.getUint32(${c.pos}, false);`)
   c.write(`${c.pos} += 4;`)
 
   // Security check
-  if (check && maxLen < Infinity) {
+  if (maxLen < Infinity) {
     c.write(`if (${len} > ${maxLen}) throw new Error("String length exceeds max");`)
-  }
-
-  // Bounds check for string payload
-  if (check) {
-    c.write(`if (${c.pos} + ${len} > ${c.buf}.byteLength) throw new Error('EOF');`)
   }
 
   // Decode

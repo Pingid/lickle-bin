@@ -1,4 +1,5 @@
 import { Backend, Kernel } from '../backend.js'
+import { utf8Length } from '../utils.js'
 
 interface RuntimeKernel extends Kernel {
   Num: number
@@ -10,7 +11,6 @@ interface RuntimeKernel extends Kernel {
 }
 
 export const createSizer = (): Backend<void, 'size', RuntimeKernel> => {
-  const ENC = new TextEncoder()
   return {
     mode: 'size',
     bool: () => () => 1,
@@ -25,7 +25,7 @@ export const createSizer = (): Backend<void, 'size', RuntimeKernel> => {
     i64: () => () => 8,
     u64: () => () => 8,
     f64: () => () => 8,
-    str: () => (_c, val) => 4 + ENC.encode(val).length,
+    str: () => (_c, val) => 4 + utf8Length(val),
     struct: (shape) => {
       const fields = Object.entries(shape)
       return (_c, val) => {

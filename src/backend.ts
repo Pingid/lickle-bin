@@ -1,5 +1,3 @@
-export type Endian = 'le' | 'be'
-
 export interface Kernel {
   Num: unknown
   BigNum: unknown
@@ -17,17 +15,17 @@ export interface Backend<Ctx, M extends Mode, K extends Kernel> {
   i8(): Op<M, Ctx, K['Num']>
   u8(): Op<M, Ctx, K['Num']>
 
-  i16(endian?: Endian): Op<M, Ctx, K['Num']>
-  u16(endian?: Endian): Op<M, Ctx, K['Num']>
-  f16(endian?: Endian): Op<M, Ctx, K['Num']>
+  i16(le?: boolean): Op<M, Ctx, K['Num']>
+  u16(le?: boolean): Op<M, Ctx, K['Num']>
+  f16(le?: boolean): Op<M, Ctx, K['Num']>
 
-  i32(endian?: Endian): Op<M, Ctx, K['Num']>
-  u32(endian?: Endian): Op<M, Ctx, K['Num']>
-  f32(endian?: Endian): Op<M, Ctx, K['Num']>
+  i32(le?: boolean): Op<M, Ctx, K['Num']>
+  u32(le?: boolean): Op<M, Ctx, K['Num']>
+  f32(le?: boolean): Op<M, Ctx, K['Num']>
 
-  i64(endian?: Endian): Op<M, Ctx, K['BigNum']>
-  u64(endian?: Endian): Op<M, Ctx, K['BigNum']>
-  f64(endian?: Endian): Op<M, Ctx, K['Num']>
+  i64(le?: boolean): Op<M, Ctx, K['BigNum']>
+  u64(le?: boolean): Op<M, Ctx, K['BigNum']>
+  f64(le?: boolean): Op<M, Ctx, K['Num']>
 
   str(): Op<M, Ctx, K['Str']>
 
@@ -65,13 +63,6 @@ export type Wrap<M extends Mode, T> = M extends 'read'
 
 export type DecoderOptions = {
   /**
-   * SAFETY: Check bounds before every read?
-   * Disable for ~15-20% speedup on trusted data.
-   * @default true
-   */
-  boundsCheck?: boolean
-
-  /**
    * SECURITY: Max allowed elements in Arrays/Maps.
    * Prevents "Allocation failed" crashes.
    * @default 1_000_000
@@ -92,26 +83,13 @@ export type DecoderOptions = {
 }
 
 export const DEFAULT_DECODER_OPTIONS: Required<DecoderOptions> = {
-  boundsCheck: true,
+  // boundsCheck: true,
   maxListLength: 1_000_000,
   maxStringLength: 10 * 1024 * 1024,
   strictEOF: false,
 }
 
 export type EncoderOptions = {
-  /**
-   * MEMORY: How many bytes to allocate initially?
-   * Setting this close to your average message size improves perf.
-   * @default 512
-   */
-  initialBufferSize?: number
-
-  /**
-   * SAFETY: Max bytes the buffer is allowed to grow to.
-   * @default 10 * 1024 * 1024 (10MB)
-   */
-  maxBufferSize?: number
-
   /**
    * INTEGRITY: Throw if a number doesn't fit in the target type?
    * e.g. writing 300 to a uint8.
@@ -120,22 +98,9 @@ export type EncoderOptions = {
    * @default false
    */
   strictRange?: boolean
-
-  /**
-   * EXECUTION: Check bounds before writing?
-   * - Fixed Buffer: Throws Error
-   * - Dynamic Buffer: Triggers Resize
-   * @default true
-   */
-  boundsCheck?: boolean
 }
 
-export const DEFAULT_ENCODER_OPTIONS: Required<EncoderOptions> = {
-  initialBufferSize: 512,
-  maxBufferSize: 10 * 1024 * 1024,
-  boundsCheck: true,
-  strictRange: false,
-}
+export const DEFAULT_ENCODER_OPTIONS: Required<EncoderOptions> = { strictRange: false }
 
 export interface BackendFamily {
   name: string
