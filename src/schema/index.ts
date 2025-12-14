@@ -77,7 +77,6 @@ export const f64 = num<'f64', 8, number>('f64', 8)
 
 export type Str = BaseType<string, 'str'>
 export const str = (): Str => type('str')<string>()
-export const utf8 = str
 
 // ==========================================
 // Composite Types
@@ -166,4 +165,4 @@ export type Schema<T> =
   | List<T>
   | Tuple<any>
 
-export type Infer<T extends Schema<any>> = T['$infer']
+export type TypeOf<T extends Schema<any>> = T['$infer']

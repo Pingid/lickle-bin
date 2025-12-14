@@ -1,5 +1,4 @@
-import { Backend, EncoderOptions, Kernel } from '../backend.js'
-import { DEFAULT_ENCODER_OPTIONS } from '../backend.js'
+import { Backend, Kernel, EncoderOptions, DEFAULT_ENCODER_OPTIONS } from '../backend.js'
 import { WriteCursor } from '../types.js'
 
 interface RuntimeKernel extends Kernel {
@@ -11,27 +10,27 @@ interface RuntimeKernel extends Kernel {
   Buffer: Uint8Array<ArrayBufferLike>
 }
 
-export const createWriter = (options?: EncoderOptions): Backend<WriteCursor, 'write', RuntimeKernel> => {
-  const opts = { ...DEFAULT_ENCODER_OPTIONS, ...options }
+export const createWriter = (userOpts?: EncoderOptions): Backend<WriteCursor, 'write', RuntimeKernel> => {
+  const opts = { ...DEFAULT_ENCODER_OPTIONS, ...userOpts }
   const ENC = new TextEncoder()
 
   return {
     mode: 'write',
-    bool: bool,
-    i8: i8,
-    u8: u8,
+    bool: bool(opts),
+    i8: i8(opts),
+    u8: u8(opts),
 
-    i16: i16,
-    u16: u16,
-    f16: f16,
+    i16: (le) => i16(opts, le),
+    u16: (le) => u16(opts, le),
+    f16: (le) => f16(opts, le),
 
-    i32: i32,
-    u32: u32,
-    f32: f32,
+    i32: (le) => i32(opts, le),
+    u32: (le) => u32(opts, le),
+    f32: (le) => f32(opts, le),
 
-    i64: i64,
-    u64: u64,
-    f64: f64,
+    i64: (le) => i64(opts, le),
+    u64: (le) => u64(opts, le),
+    f64: (le) => f64(opts, le),
 
     str: str(ENC),
 
@@ -46,7 +45,7 @@ export const createWriter = (options?: EncoderOptions): Backend<WriteCursor, 'wr
     },
 
     list: (inner) => {
-      const writeLength = u32()
+      const writeLength = u32(opts)
       return (c, value: any[]) => {
         const len = value.length
         writeLength(c, len)
@@ -72,7 +71,7 @@ export const createWriter = (options?: EncoderOptions): Backend<WriteCursor, 'wr
 // ==========================================
 // Boolean
 // ==========================================
-const bool = () => (c: WriteCursor, v: boolean) => {
+const bool = (_opts: EncoderOptions) => () => (c: WriteCursor, v: boolean) => {
   c.view.setUint8(c.pos, v ? 1 : 0)
   c.pos += 1
 }
@@ -80,12 +79,14 @@ const bool = () => (c: WriteCursor, v: boolean) => {
 // ==========================================
 // 8-Bit
 // ==========================================
-const i8 = () => (c: WriteCursor, v: number) => {
+const i8 = (opts: EncoderOptions) => () => (c: WriteCursor, v: number) => {
+  if (opts.strictRange && (v < -128 || v > 127)) throw new Error(`Value ${v} out of range for i8`)
   c.view.setInt8(c.pos, v)
   c.pos += 1
 }
 
-const u8 = () => (c: WriteCursor, v: number) => {
+const u8 = (opts: EncoderOptions) => () => (c: WriteCursor, v: number) => {
+  if (opts.strictRange && (v < 0 || v > 255)) throw new Error(`Value ${v} out of range for u8`)
   c.view.setUint8(c.pos, v)
   c.pos += 1
 }
@@ -94,21 +95,23 @@ const u8 = () => (c: WriteCursor, v: number) => {
 // 16-Bit
 // ==========================================
 
-const i16 = (le?: boolean) => {
+const i16 = (opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: number) => {
+    if (opts.strictRange && (v < -32768 || v > 32767)) throw new Error(`Value ${v} out of range for i16`)
     c.view.setInt16(c.pos, v, le)
     c.pos += 2
   }
 }
 
-const u16 = (le?: boolean) => {
+const u16 = (opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: number) => {
+    if (opts.strictRange && (v < 0 || v > 65535)) throw new Error(`Value ${v} out of range for u16`)
     c.view.setUint16(c.pos, v, le)
     c.pos += 2
   }
 }
 
-const f16 = (le?: boolean) => {
+const f16 = (_opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: number) => {
     c.view.setFloat16(c.pos, v, le)
     c.pos += 2
@@ -119,21 +122,23 @@ const f16 = (le?: boolean) => {
 // 32-Bit
 // ==========================================
 
-const i32 = (le?: boolean) => {
+const i32 = (opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: number) => {
+    if (opts.strictRange && (v < -2147483648 || v > 2147483647)) throw new Error(`Value ${v} out of range for i32`)
     c.view.setInt32(c.pos, v, le)
     c.pos += 4
   }
 }
 
-const u32 = (le?: boolean) => {
+const u32 = (opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: number) => {
+    if (opts.strictRange && (v < 0 || v > 4294967295)) throw new Error(`Value ${v} out of range for u32`)
     c.view.setUint32(c.pos, v, le)
     c.pos += 4
   }
 }
 
-const f32 = (le?: boolean) => {
+const f32 = (_opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: number) => {
     c.view.setFloat32(c.pos, v, le)
     c.pos += 4
@@ -144,21 +149,21 @@ const f32 = (le?: boolean) => {
 // 64-Bit
 // ==========================================
 
-const i64 = (le?: boolean) => {
+const i64 = (_opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: bigint) => {
     c.view.setBigInt64(c.pos, v, le)
     c.pos += 8
   }
 }
 
-const u64 = (le?: boolean) => {
+const u64 = (_opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: bigint) => {
     c.view.setBigUint64(c.pos, v, le)
     c.pos += 8
   }
 }
 
-const f64 = (le?: boolean) => {
+const f64 = (_opts: EncoderOptions, le?: boolean) => {
   return (c: WriteCursor, v: number) => {
     c.view.setFloat64(c.pos, v, le)
     c.pos += 8

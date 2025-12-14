@@ -147,8 +147,9 @@ const schemaKitchenSink = b.struct({
 // =========================================
 
 const assertSymmetric = (data: any) => {
-  const encoded = b.encode(schemaKitchenSink, data as any)
-  const decoded = b.decode(schemaKitchenSink, encoded)
+  const model = b.compile(schemaKitchenSink)
+  const encoded = model.encode(data as any)
+  const decoded = model.decode(encoded)
   expect(decoded).toEqual(data)
 }
 

@@ -18,7 +18,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
     i64,
     u64,
     f64,
-    str: str(opts.maxStringLength),
+    str: str(opts),
     struct: (shape) => (c) => {
       const keys = Object.keys(shape)
 
@@ -68,7 +68,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
       c.write(`${c.pos} += 4;`)
 
       // Security check (optional, but good for JIT to respect options)
-      if (opts.maxListLength < Infinity) {
+      if (opts.maxListLength !== undefined && opts.maxListLength < Infinity) {
         c.write(`if (${len} > ${opts.maxListLength}) throw new Error("Max list length exceeded");`)
       }
 
@@ -204,19 +204,18 @@ const f64 = (le?: boolean) => (c: JitContext) => {
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
-const str = (maxLen: number) => () => (c: JitContext) => {
+const str = (opts: DecoderOptions) => () => (c: JitContext) => {
   const len = c.var('strLen')
   const v = c.var('strVal')
   const dec = c.import('decoder', decoder)
 
-  // Read length
-
   c.write(`const ${len} = ${c.view}.getUint32(${c.pos}, false);`)
   c.write(`${c.pos} += 4;`)
 
-  // Security check
-  if (maxLen < Infinity) {
-    c.write(`if (${len} > ${maxLen}) throw new Error("String length exceeds max");`)
+  if (opts.maxStringLength !== undefined && opts.maxStringLength < Infinity) {
+    c.write(
+      `if (${len} > ${opts.maxStringLength}) throw new Error("String length " + ${len} + " exceeds max ${opts.maxStringLength}");`,
+    )
   }
 
   // Decode

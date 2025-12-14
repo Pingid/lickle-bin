@@ -1,25 +1,24 @@
 import { it, expect } from 'vitest'
 
-import { composeEncoder, composeDecoder } from './index.js'
 import { BackendFamily } from './backend.js'
 import { runtime } from './runtime/index.js'
 import { jitt } from './jitt/index.js'
-import * as b from './schema/index.js'
+import { Schema, t, TypeOf } from './index.js'
 
-const Sized = b.struct({
-  bool: b.bool(),
-  i8: b.i8(),
-  u8: b.u8(),
-  i16: b.i16(),
-  u16: b.u16(),
-  i32: b.i32(),
-  u32: b.u32(),
-  i64: b.i64(),
-  u64: b.u64(),
+const Sized = t.struct({
+  bool: t.bool(),
+  i8: t.i8(),
+  u8: t.u8(),
+  i16: t.i16(),
+  u16: t.u16(),
+  i32: t.i32(),
+  u32: t.u32(),
+  i64: t.i64(),
+  u64: t.u64(),
 })
 
 it('should encode and decode a simple struct', () => {
-  const value: typeof Sized.$infer = {
+  const value: TypeOf<typeof Sized> = {
     bool: false,
     i8: -1,
     u8: 2,
@@ -36,13 +35,13 @@ it('should encode and decode a simple struct', () => {
   expect(encodeDecode(Sized, jitt, value)).toEqual(value)
 })
 
-const Floats = b.struct({
-  f16: b.f16(),
-  f32: b.f32(),
-  f64: b.f64(),
+const Floats = t.struct({
+  f16: t.f16(),
+  f32: t.f32(),
+  f64: t.f64(),
 })
 it('should encode and decode a struct with floats', () => {
-  const value: typeof Floats.$infer = { f16: 5.1, f32: 8.1, f64: 11.1 }
+  const value: TypeOf<typeof Floats> = { f16: 5.1, f32: 8.1, f64: 11.1 }
   expect(Floats.size).toBeDefined()
   const decr = encodeDecode(Floats, runtime, value)
   expect(decr.f16).toBeCloseTo(value.f16)
@@ -52,22 +51,17 @@ it('should encode and decode a struct with floats', () => {
   expect(decr2.f32).toBeCloseTo(value.f32)
 })
 
-const Unsized = b.struct({
-  str: b.str(),
-  list: b.list(b.str()),
+const Unsized = t.struct({
+  str: t.str(),
+  list: t.list(t.str()),
 })
 it('should encode and decode a struct with unsized fields', () => {
-  const value: typeof Unsized.$infer = { str: 'hello', list: ['world'] }
+  const value: TypeOf<typeof Unsized> = { str: 'hello', list: ['world'] }
   expect(encodeDecode(Unsized, runtime, value)).toEqual(value)
   expect(encodeDecode(Unsized, jitt, value)).toEqual(value)
 })
 
-const encodeDecode = (schema: b.Schema<any>, family: BackendFamily, value: any) => {
-  const encoder = composeEncoder(schema, family)
-  const decoder = composeDecoder(schema, family)
-  const size = encoder.measure(value)
-  const buffer = new Uint8Array(size)
-  encoder.encode(value, buffer, 0)
-  const decoded = decoder.decode(buffer)
-  return decoded
+const encodeDecode = (schema: Schema<any>, mode: BackendFamily, value: any) => {
+  const model = t.compile(schema, { mode })
+  return model.decode(model.encode(value))
 }

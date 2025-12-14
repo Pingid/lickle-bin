@@ -1,21 +1,23 @@
-import { Backend, DEFAULT_ENCODER_OPTIONS, EncoderOptions } from '../backend.js'
 import { createCtx, JitContext, JitKernel } from './context.js'
+import { Backend, DEFAULT_ENCODER_OPTIONS, EncoderOptions } from '../backend.js'
 
-export const createWriter = (userOpts?: EncoderOptions, _size?: number): Backend<JitContext, 'write', JitKernel> => {
+export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'write', JitKernel> => {
+  const opts = { ...DEFAULT_ENCODER_OPTIONS, ...userOpts }
+
   return {
     mode: 'write',
-    bool,
-    i8,
-    u8,
-    i16,
-    u16,
-    f16,
-    i32,
-    u32,
-    f32,
-    i64,
-    u64,
-    f64,
+    bool: bool(opts),
+    i8: i8(opts),
+    u8: u8(opts),
+    i16: (le) => i16(opts, le),
+    u16: (le) => u16(opts, le),
+    f16: (le) => f16(opts, le),
+    i32: (le) => i32(opts, le),
+    u32: (le) => u32(opts, le),
+    f32: (le) => f32(opts, le),
+    i64: (le) => i64(opts, le),
+    u64: (le) => u64(opts, le),
+    f64: (le) => f64(opts, le),
     str,
 
     struct: (shape) => (c, v) => {
@@ -64,62 +66,80 @@ export const createWriter = (userOpts?: EncoderOptions, _size?: number): Backend
   }
 }
 
-const bool = () => (c: JitContext, v: JitKernel['Bool']) => {
+const bool = (_opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Bool']) => {
   c.write(`${c.view}.setUint8(${c.pos}, ${v} ? 1 : 0);`)
   c.write(`${c.pos}++;`)
 }
 
-const i8 = () => (c: JitContext, v: JitKernel['Num']) => {
+const i8 = (opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Num']) => {
+  if (opts.strictRange) {
+    c.write(`if (${v} < -128 || ${v} > 127) throw new Error("Value " + ${v} + " out of range for i8");`)
+  }
   c.write(`${c.view}.setInt8(${c.pos}, ${v});`)
   c.write(`${c.pos}++;`)
 }
 
-const u8 = () => (c: JitContext, v: JitKernel['Num']) => {
+const u8 = (opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Num']) => {
+  if (opts.strictRange) {
+    c.write(`if (${v} < 0 || ${v} > 255) throw new Error("Value " + ${v} + " out of range for u8");`)
+  }
   c.write(`${c.view}.setUint8(${c.pos}, ${v});`)
   c.write(`${c.pos}++;`)
 }
 
-const i16 = (le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+const i16 = (opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+  if (opts.strictRange) {
+    c.write(`if (${v} < -32768 || ${v} > 32767) throw new Error("Value " + ${v} + " out of range for i16");`)
+  }
   c.write(`${c.view}.setInt16(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 2;`)
 }
 
-const u16 = (le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+const u16 = (opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+  if (opts.strictRange) {
+    c.write(`if (${v} < 0 || ${v} > 65535) throw new Error("Value " + ${v} + " out of range for u16");`)
+  }
   c.write(`${c.view}.setUint16(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 2;`)
 }
 
-const f16 = (le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+const f16 = (_opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
   c.write(`${c.view}.setFloat16(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 2;`)
 }
 
-const i32 = (le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+const i32 = (opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+  if (opts.strictRange) {
+    c.write(`if (${v} < -2147483648 || ${v} > 2147483647) throw new Error("Value " + ${v} + " out of range for i32");`)
+  }
   c.write(`${c.view}.setInt32(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 4;`)
 }
 
-const u32 = (le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+const u32 = (opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+  if (opts.strictRange) {
+    c.write(`if (${v} < 0 || ${v} > 4294967295) throw new Error("Value " + ${v} + " out of range for u32");`)
+  }
   c.write(`${c.view}.setUint32(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 4;`)
 }
 
-const f32 = (le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+const f32 = (_opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
   c.write(`${c.view}.setFloat32(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 4;`)
 }
 
-const i64 = (le?: boolean) => (c: JitContext, v: JitKernel['BigNum']) => {
+const i64 = (_opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['BigNum']) => {
   c.write(`${c.view}.setBigInt64(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 8;`)
 }
 
-const u64 = (le?: boolean) => (c: JitContext, v: JitKernel['BigNum']) => {
+const u64 = (_opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['BigNum']) => {
   c.write(`${c.view}.setBigUint64(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 8;`)
 }
 
-const f64 = (le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
+const f64 = (_opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel['Num']) => {
   c.write(`${c.view}.setFloat64(${c.pos}, ${v}, ${!!le});`)
   c.write(`${c.pos} += 8;`)
 }
