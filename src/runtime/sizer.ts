@@ -38,6 +38,13 @@ export const createSizer = (): Backend<void, 'size', RuntimeKernel> => {
         return sum
       }
     },
+    tuple: (items) => (_c, val) => {
+      let sum = 0
+      for (let i = 0; i < items.length; i++) {
+        sum += items[i]!(undefined, val[i])
+      }
+      return sum
+    },
     list: (inner, opts) => (_c, val: unknown[]) => {
       let sum = opts?.varint ? varintLength(val.length) : 4 // Length prefix
       for (const item of val) {

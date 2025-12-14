@@ -7,37 +7,38 @@ export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
 
   return {
     mode: 'size',
-    bool: () => (c) => c.stmt`${result} += 1`,
-    i8: () => (c) => c.stmt`${result} += 1`,
-    u8: () => (c) => c.stmt`${result} += 1`,
-    i16: () => (c) => c.stmt`${result} += 2`,
-    u16: () => (c) => c.stmt`${result} += 2`,
-    f16: () => (c) => c.stmt`${result} += 2`,
-    i32: () => (c) => c.stmt`${result} += 4`,
-    u32: () => (c) => c.stmt`${result} += 4`,
-    f32: () => (c) => c.stmt`${result} += 4`,
-    i64: () => (c) => c.stmt`${result} += 8`,
-    u64: () => (c) => c.stmt`${result} += 8`,
-    f64: () => (c) => c.stmt`${result} += 8`,
+    bool: () => () => (c: JitContext) => c.stmt`${result} += 1`,
+    i8: () => () => (c: JitContext) => c.stmt`${result} += 1`,
+    u8: () => () => (c: JitContext) => c.stmt`${result} += 1`,
 
-    varint: () => (c, v) => {
-      const measure = c.import('varintLength', varintLength)
-      c.stmt`${result} += ${measure}(${v})`
-    },
+    i16: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 2`,
+    u16: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 2`,
+    f16: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 2`,
 
-    str: () => (c, v) => {
-      const measure = c.import('utf8Length', utf8Length)
-      c.stmt`${result} += 4 + ${measure}(${v})`
-    },
+    i32: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 4`,
+    u32: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 4`,
+    f32: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 4`,
 
-    bytes: () => (c, v) => {
-      c.stmt`${result} += 4 + ${v}.byteLength`
-    },
+    i64: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 8`,
+    u64: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 8`,
+    f64: (_le?: boolean) => (c: JitContext) => c.stmt`${result} += 8`,
+
+    varint: () => () => (c: JitContext, v: string) =>
+      c.stmt`${result} += ${c.import('varintLength', varintLength)}(${v})`,
+
+    str: () => (c, v) => c.stmt`${result} += 4 + ${c.import('utf8Length', utf8Length)}(${v})`,
+    bytes: () => (c, v) => c.stmt`${result} += 4 + ${v}.byteLength`,
 
     struct: (shape) => (c, v) => {
       for (const key in shape) {
         const prop = c.access(v, key)
         shape[key]!(c, prop)
+      }
+    },
+
+    tuple: (items: any[]) => (c: JitContext, v: string) => {
+      for (let i = 0; i < items.length; i++) {
+        items[i](c, `${v}[${i}]`)
       }
     },
 
@@ -57,7 +58,7 @@ export const createSizer = (): Backend<JitContext, 'size', JitKernel> => {
     },
 
     wrap: (internal) => {
-      const c = createCtx()
+      const c = createCtx('buf')
       const inputVar = 'input'
 
       c.stmt`let ${result} = 0`

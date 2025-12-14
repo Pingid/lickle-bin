@@ -39,6 +39,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<ReadCursor, 're
     str: str(DEC, opts),
     bytes: bytes(opts),
     struct: opts.debug ? debugStruct : optimizedStruct,
+    tuple: tuple(opts),
     list: list(opts),
 
     wrap:
@@ -245,6 +246,28 @@ const listDebug = (inner: (c: ReadCursor) => any) => (c: ReadCursor, len: number
     ctx(i, () => (arr[i] = inner(c)))
   }
   return arr
+}
+
+// ==========================================
+// Tuple
+// ==========================================
+const tuple = (opts: DecoderOptions) => (items: ((c: ReadCursor) => any)[]) => {
+  if (opts.debug) {
+    return (c: ReadCursor) => {
+      const arr = new Array(items.length)
+      for (let i = 0; i < items.length; i++) {
+        ctx(i, () => (arr[i] = items[i]!(c)))
+      }
+      return arr
+    }
+  }
+  return (c: ReadCursor) => {
+    const arr = new Array(items.length)
+    for (let i = 0; i < items.length; i++) {
+      arr[i] = items[i]!(c)
+    }
+    return arr
+  }
 }
 
 // ==========================================

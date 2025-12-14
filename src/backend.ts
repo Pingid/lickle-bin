@@ -33,6 +33,7 @@ export interface Backend<Ctx, M extends Mode, K extends Kernel> {
   bytes(): Op<M, Ctx, K['Bytes']>
 
   struct(shape: Record<string, Op<M, Ctx, any>>): Op<M, Ctx, any>
+  tuple(items: Op<M, Ctx, any>[]): Op<M, Ctx, any>
   list(inner: Op<M, Ctx, any>, opts?: ListOptions): Op<M, Ctx, any[]>
 
   wrap: WrappedFn<Ctx, M, any>
