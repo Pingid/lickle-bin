@@ -1,5 +1,5 @@
+import { Backend, DEFAULT_ENCODER_OPTIONS, EncoderOptions, ListOptions } from '../backend.js'
 import { createCtx, JitContext, JitKernel } from './context.js'
-import { Backend, DEFAULT_ENCODER_OPTIONS, EncoderOptions } from '../backend.js'
 
 export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'write', JitKernel> => {
   const opts = { ...DEFAULT_ENCODER_OPTIONS, ...userOpts }
@@ -21,49 +21,19 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'wr
     varint: varint(opts),
     str,
     bytes,
-
-    struct: (shape) => (c, v) => {
-      for (const key in shape) {
-        // v is the variable name of the struct instance
-        const prop = c.access(v, key)
-        shape[key]!(c, prop)
-      }
-    },
-
-    list: (inner, listOpts) => (c, v) => {
-      const len = c.access(v, 'length')
-      const i = c.var('i')
-
-      // Write Length
-      if (listOpts?.varint) {
-        // Inline varint write for length
-        const tempLen = c.var('len')
-        c.write(`let ${tempLen} = ${len};`)
-        c.write(`while (${tempLen} > 127) {`)
-        c.write(`  ${c.view}.setUint8(${c.pos}, (${tempLen} & 127) | 128);`)
-        c.write(`  ${c.pos}++;`)
-        c.write(`  ${tempLen} = Math.floor(${tempLen} / 128);`)
-        c.write(`}`)
-        c.write(`${c.view}.setUint8(${c.pos}, ${tempLen});`)
-        c.write(`${c.pos}++;`)
-      } else {
-        c.write(`${c.view}.setUint32(${c.pos}, ${len}, false);`)
-        c.write(`${c.pos} += 4;`)
-      }
-
-      // Loop
-      c.write(`for (let ${i} = 0; ${i} < ${len}; ${i}++) {`)
-      inner(c, `${v}[${i}]`)
-      c.write(`}`)
-    },
-
+    struct: struct(opts),
+    list: list(opts),
     wrap: (internal) => {
       const c = createCtx()
       const inputVar = 'input'
-      c.write(`const ${c.view} = new DataView(${c.buf}.buffer, ${c.buf}.byteOffset, ${c.buf}.byteLength);`)
       internal(c, inputVar as any)
       c.write(`return ${c.pos};`)
-      const code = c.body()
+      let code = c.body()
+
+      if (c.isViewUsed()) {
+        code = `const ${c.view} = new DataView(${c.buf}.buffer, ${c.buf}.byteOffset, ${c.buf}.byteLength);\n` + code
+      }
+
       const importKeys = Array.from(c.imports.keys())
       const importValues = Array.from(c.imports.values())
 
@@ -82,7 +52,7 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'wr
 }
 
 const bool = (_opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Bool']) => {
-  c.write(`${c.view}.setUint8(${c.pos}, ${v} ? 1 : 0);`)
+  c.write(`${c.buf}[${c.pos}] = ${v} ? 1 : 0;`)
   c.write(`${c.pos}++;`)
 }
 
@@ -90,7 +60,7 @@ const i8 = (opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Num']) 
   if (opts.strictRange) {
     c.write(`if (${v} < -128 || ${v} > 127) throw new Error("Value " + ${v} + " out of range for i8");`)
   }
-  c.write(`${c.view}.setInt8(${c.pos}, ${v});`)
+  c.write(`${c.buf}[${c.pos}] = ${v};`)
   c.write(`${c.pos}++;`)
 }
 
@@ -98,7 +68,7 @@ const u8 = (opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Num']) 
   if (opts.strictRange) {
     c.write(`if (${v} < 0 || ${v} > 255) throw new Error("Value " + ${v} + " out of range for u8");`)
   }
-  c.write(`${c.view}.setUint8(${c.pos}, ${v});`)
+  c.write(`${c.buf}[${c.pos}] = ${v};`)
   c.write(`${c.pos}++;`)
 }
 
@@ -106,7 +76,13 @@ const i16 = (opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel
   if (opts.strictRange) {
     c.write(`if (${v} < -32768 || ${v} > 32767) throw new Error("Value " + ${v} + " out of range for i16");`)
   }
-  c.write(`${c.view}.setInt16(${c.pos}, ${v}, ${!!le});`)
+  if (le) {
+    c.write(`${c.buf}[${c.pos}] = ${v};`)
+    c.write(`${c.buf}[${c.pos}+1] = (${v} >> 8);`)
+  } else {
+    c.write(`${c.buf}[${c.pos}] = (${v} >> 8);`)
+    c.write(`${c.buf}[${c.pos}+1] = ${v};`)
+  }
   c.write(`${c.pos} += 2;`)
 }
 
@@ -114,7 +90,13 @@ const u16 = (opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel
   if (opts.strictRange) {
     c.write(`if (${v} < 0 || ${v} > 65535) throw new Error("Value " + ${v} + " out of range for u16");`)
   }
-  c.write(`${c.view}.setUint16(${c.pos}, ${v}, ${!!le});`)
+  if (le) {
+    c.write(`${c.buf}[${c.pos}] = ${v};`)
+    c.write(`${c.buf}[${c.pos}+1] = (${v} >>> 8);`)
+  } else {
+    c.write(`${c.buf}[${c.pos}] = (${v} >>> 8);`)
+    c.write(`${c.buf}[${c.pos}+1] = ${v};`)
+  }
   c.write(`${c.pos} += 2;`)
 }
 
@@ -127,7 +109,17 @@ const i32 = (opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel
   if (opts.strictRange) {
     c.write(`if (${v} < -2147483648 || ${v} > 2147483647) throw new Error("Value " + ${v} + " out of range for i32");`)
   }
-  c.write(`${c.view}.setInt32(${c.pos}, ${v}, ${!!le});`)
+  if (le) {
+    c.write(`${c.buf}[${c.pos}] = ${v};`)
+    c.write(`${c.buf}[${c.pos}+1] = (${v} >> 8);`)
+    c.write(`${c.buf}[${c.pos}+2] = (${v} >> 16);`)
+    c.write(`${c.buf}[${c.pos}+3] = (${v} >> 24);`)
+  } else {
+    c.write(`${c.buf}[${c.pos}] = (${v} >> 24);`)
+    c.write(`${c.buf}[${c.pos}+1] = (${v} >> 16);`)
+    c.write(`${c.buf}[${c.pos}+2] = (${v} >> 8);`)
+    c.write(`${c.buf}[${c.pos}+3] = ${v};`)
+  }
   c.write(`${c.pos} += 4;`)
 }
 
@@ -135,7 +127,17 @@ const u32 = (opts: EncoderOptions, le?: boolean) => (c: JitContext, v: JitKernel
   if (opts.strictRange) {
     c.write(`if (${v} < 0 || ${v} > 4294967295) throw new Error("Value " + ${v} + " out of range for u32");`)
   }
-  c.write(`${c.view}.setUint32(${c.pos}, ${v}, ${!!le});`)
+  if (le) {
+    c.write(`${c.buf}[${c.pos}] = ${v};`)
+    c.write(`${c.buf}[${c.pos}+1] = (${v} >>> 8);`)
+    c.write(`${c.buf}[${c.pos}+2] = (${v} >>> 16);`)
+    c.write(`${c.buf}[${c.pos}+3] = (${v} >>> 24);`)
+  } else {
+    c.write(`${c.buf}[${c.pos}] = (${v} >>> 24);`)
+    c.write(`${c.buf}[${c.pos}+1] = (${v} >>> 16);`)
+    c.write(`${c.buf}[${c.pos}+2] = (${v} >>> 8);`)
+    c.write(`${c.buf}[${c.pos}+3] = ${v};`)
+  }
   c.write(`${c.pos} += 4;`)
 }
 
@@ -172,11 +174,11 @@ const varint = (opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Num
   c.write(`let ${val} = ${v};`)
 
   c.write(`while (${val} > 127) {`)
-  c.write(`  ${c.view}.setUint8(${c.pos}, (${val} & 127) | 128);`)
+  c.write(`  ${c.buf}[${c.pos}] = (${val} & 127) | 128;`)
   c.write(`  ${c.pos}++;`)
   c.write(`  ${val} = Math.floor(${val} / 128);`)
   c.write(`}`)
-  c.write(`${c.view}.setUint8(${c.pos}, ${val});`)
+  c.write(`${c.buf}[${c.pos}] = ${val};`)
   c.write(`${c.pos}++;`)
 }
 
@@ -196,19 +198,71 @@ const str = () => (c: JitContext, v: string) => {
 
   c.write(`const ${res} = ${enc}.encodeInto(${v}, ${c.buf}.subarray(${c.pos}));`)
 
-  // Go back and write the length
-  c.write(`${c.view}.setUint32(${startPos}, ${res}.written, false);`)
+  // Go back and write the length (u32 BE)
+  c.write(`${c.buf}[${startPos}] = (${res}.written >>> 24);`)
+  c.write(`${c.buf}[${startPos}+1] = (${res}.written >>> 16);`)
+  c.write(`${c.buf}[${startPos}+2] = (${res}.written >>> 8);`)
+  c.write(`${c.buf}[${startPos}+3] = ${res}.written;`)
 
   // Advance position by bytes written
   c.write(`${c.pos} += ${res}.written;`)
 }
 
 const bytes = () => (c: JitContext, v: JitKernel['Bytes']) => {
-  // Write length
-  c.write(`${c.view}.setUint32(${c.pos}, ${v}.length, false);`)
+  // Write length (u32 BE)
+  const len = `${v}.length`
+  c.write(`${c.buf}[${c.pos}] = (${len} >>> 24);`)
+  c.write(`${c.buf}[${c.pos}+1] = (${len} >>> 16);`)
+  c.write(`${c.buf}[${c.pos}+2] = (${len} >>> 8);`)
+  c.write(`${c.buf}[${c.pos}+3] = ${len};`)
   c.write(`${c.pos} += 4;`)
 
   // Write bytes
   c.write(`${c.buf}.set(${v}, ${c.pos});`)
-  c.write(`${c.pos} += ${v}.length;`)
+  c.write(`${c.pos} += ${len};`)
 }
+
+const struct =
+  (_opts: EncoderOptions) =>
+  (shape: Record<string, (c: JitContext, v: string) => void>) =>
+  (c: JitContext, v: string) => {
+    for (const key in shape) {
+      // v is the variable name of the struct instance
+      const prop = c.access(v, key)
+      shape[key]!(c, prop)
+    }
+  }
+
+const list =
+  (_opts: EncoderOptions) =>
+  (inner: (c: JitContext, v: any) => void, listOpts?: ListOptions) =>
+  (c: JitContext, v: any[]) => {
+    const len = c.access(v, 'length')
+    const i = c.var('i')
+
+    // Write Length
+    if (listOpts?.varint) {
+      // Inline varint write for length
+      const tempLen = c.var('len')
+      c.write(`let ${tempLen} = ${len};`)
+      c.write(`while (${tempLen} > 127) {`)
+      c.write(`  ${c.buf}[${c.pos}] = (${tempLen} & 127) | 128;`)
+      c.write(`  ${c.pos}++;`)
+      c.write(`  ${tempLen} = Math.floor(${tempLen} / 128);`)
+      c.write(`}`)
+      c.write(`${c.buf}[${c.pos}] = ${tempLen};`)
+      c.write(`${c.pos}++;`)
+    } else {
+      // u32 BE for length
+      c.write(`${c.buf}[${c.pos}] = (${len} >>> 24);`)
+      c.write(`${c.buf}[${c.pos}+1] = (${len} >>> 16);`)
+      c.write(`${c.buf}[${c.pos}+2] = (${len} >>> 8);`)
+      c.write(`${c.buf}[${c.pos}+3] = ${len};`)
+      c.write(`${c.pos} += 4;`)
+    }
+
+    // Loop
+    c.write(`for (let ${i} = 0; ${i} < ${len}; ${i}++) {`)
+    inner(c, `${v}[${i}]`)
+    c.write(`}`)
+  }
