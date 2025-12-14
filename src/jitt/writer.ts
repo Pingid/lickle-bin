@@ -22,6 +22,7 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<JitContext, 'wr
     str,
     bytes,
     struct: struct(opts),
+    tuple: tuple(opts),
     list: list(opts),
     wrap: (internal) => {
       const fn = compile('JitEncode', 'buf', ['input', 'buf', 'pos'], (c) => {
@@ -118,10 +119,6 @@ const varint = (opts: EncoderOptions) => () => (c: JitContext, v: JitKernel['Num
   c.skip(1)
 }
 
-// @ts-ignore
-const IS_BUN = typeof Bun !== 'undefined'
-const IS_NODE = !IS_BUN && typeof Buffer !== 'undefined'
-
 const str = () => (c: JitContext, v: string) => {
   const startPos = c.def`${c.pos}`
   c.skip(4)
@@ -167,6 +164,13 @@ const struct =
       // v is the variable name of the struct instance
       const prop = c.access(v, key)
       shape[key]!(c, prop)
+    }
+  }
+
+const tuple =
+  (_opts: EncoderOptions) => (items: ((c: JitContext, v: string) => void)[]) => (c: JitContext, v: string) => {
+    for (let i = 0; i < items.length; i++) {
+      items[i]!(c, `${v}[${i}]`)
     }
   }
 

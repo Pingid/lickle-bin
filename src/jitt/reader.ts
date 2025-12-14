@@ -22,6 +22,7 @@ export const createReader = (userOpts?: DecoderOptions): Backend<JitContext, 're
     str: str(opts),
     bytes: bytes(opts),
     struct: struct(opts),
+    tuple: tuple(opts),
     list: list(opts),
 
     wrap: (internal) => {
@@ -143,6 +144,14 @@ const struct = (_opts: DecoderOptions) => (shape: Record<string, (c: JitContext)
     .join(', ')
 
   return c.def`{ ${fields} }`
+}
+
+const tuple = (_opts: DecoderOptions) => (items: ((c: JitContext) => string)[]) => (c: JitContext) => {
+  const vars: string[] = []
+  for (let i = 0; i < items.length; i++) {
+    vars.push(items[i]!(c))
+  }
+  return c.def`[${vars.join(', ')}]`
 }
 
 const list =

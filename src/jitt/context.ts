@@ -1,6 +1,5 @@
 import { Kernel } from '../backend.js'
 
-// 1. Detect Environment Once
 // @ts-ignore
 const IS_BUN = typeof Bun !== 'undefined'
 const IS_NODE = !IS_BUN && typeof Buffer !== 'undefined'
@@ -86,7 +85,6 @@ export const createCtx = (
   const encoder = new TextEncoder()
 
   return {
-    // ... [Standard methods implementation] ...
     var: (p = 'v') => `${p}_${vCount++}`,
     import: importFn,
     use: (key) => {
@@ -178,13 +176,11 @@ export const compile = (name: string, bufArgName: string, args: string[], body: 
 
   let code = c.body()
 
-  // 1. Inject Buffer Upgrade (Automatic)
   const initCode = c.init()
   if (initCode) {
     code = initCode + '\n' + code
   }
 
-  // 2. Inject DataView (Only if used)
   if (c.isViewUsed()) {
     code = `const ${c.view} = new DataView(${c.buf}.buffer, ${c.buf}.byteOffset, ${c.buf}.byteLength);\n` + code
   }

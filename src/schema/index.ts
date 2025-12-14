@@ -148,16 +148,24 @@ export const array = list
 // Tuple implementation reusing struct
 export type Tuple<T extends unknown[]> = {
   $infer: T
-  shape: Record<string, Schema<any>>
-  tag: 'struct'
+  items: Schema<any>[]
+  tag: 'tuple'
   size?: number
 }
 
-export const tuple = <T extends Schema<any>[]>(...items: T) => {
-  const shape: Record<string, Schema<any>> = {}
-  items.forEach((item, i) => (shape[i] = item))
-  // We reuse struct logic which handles Sized check
-  return struct(shape) as unknown as Tuple<{ [K in keyof T]: T[K]['$infer'] }>
+export type SizedTuple<T extends unknown[]> = Tuple<T> & { size: number }
+
+export const tuple: {
+  <T extends Sized<any, number, any>[]>(...items: T): SizedTuple<T>
+  <T extends Schema<any>[]>(...items: T): Tuple<T>
+} = <T extends Schema<any>[]>(...items: T) => {
+  let size = 0
+  for (const item of items) {
+    if (isSized(item)) {
+      size += item.size
+    } else return { items, tag: 'tuple', $infer: null } as any
+  }
+  return { items, tag: 'tuple', $infer: null as unknown as any, size }
 }
 
 export type Schema<T> =

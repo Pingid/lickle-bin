@@ -43,6 +43,10 @@ export const compile = <Ctx, M extends Mode, K extends Kernel>(
       }
       return backend.struct(compiledShape)
     }
+    case 'tuple': {
+      const compiledItems = schema.items.map((item) => compile(item, backend))
+      return backend.tuple(compiledItems)
+    }
     case 'list':
       return backend.list(compile(schema.item, backend), schema)
     default:

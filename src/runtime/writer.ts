@@ -38,6 +38,7 @@ export const createWriter = (userOpts?: EncoderOptions): Backend<WriteCursor, 'w
     str: str(ENC),
     bytes: bytes(),
     struct: struct(opts),
+    tuple: tuple(opts),
     list: list(opts),
 
     wrap:
@@ -229,6 +230,24 @@ const struct = (opts: EncoderOptions) => (shape: Record<string, (c: WriteCursor,
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i]!
       field[1]!(c, value[field[0]!])
+    }
+  }
+}
+
+// ==========================================
+// Tuple
+// ==========================================
+const tuple = (opts: EncoderOptions) => (items: ((c: WriteCursor, v: any) => void)[]) => {
+  if (opts.debug) {
+    return (c: WriteCursor, value: any[]) => {
+      for (let i = 0; i < items.length; i++) {
+        ctx(i, () => items[i]!(c, value[i]))
+      }
+    }
+  }
+  return (c: WriteCursor, value: any[]) => {
+    for (let i = 0; i < items.length; i++) {
+      items[i]!(c, value[i])
     }
   }
 }
