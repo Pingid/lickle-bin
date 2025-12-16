@@ -5,14 +5,14 @@ import * as b from '../src/index.js'
 describe('Error Context Tracking', () => {
   const User = b.struct({
     id: b.u32(),
-    profile: b.struct({ name: b.str(), tags: b.array(b.str()) }),
+    profile: b.struct({ name: b.str(), tags: b.list(b.str()) }),
   })
 
-  const model = b.compile(User, { debug: true, mode: b.runtime })
+  const model = b.compile(User, { debug: true, mode: 'runtime' })
 
   test('reports context path on write failure', () => {
-    const StrictStruct = b.struct({ a: b.struct({ b: b.array(b.u8()) }) })
-    const strictModel = b.compile(StrictStruct, { debug: true, strictRange: true, mode: b.runtime })
+    const StrictStruct = b.struct({ a: b.struct({ b: b.list(b.u8()) }) })
+    const strictModel = b.compile(StrictStruct, { debug: true, strictRange: true, mode: 'runtime' })
 
     try {
       strictModel.encode({ a: { b: [10, 300] } })
@@ -44,8 +44,8 @@ describe('Error Context Tracking', () => {
   })
 
   test('reports correct path for list overflow', () => {
-    const ListStruct = b.struct({ items: b.array(b.u8()) })
-    const listModel = b.compile(ListStruct, { debug: true, mode: b.runtime, maxListLength: 2 })
+    const ListStruct = b.struct({ items: b.list(b.u8()) })
+    const listModel = b.compile(ListStruct, { debug: true, mode: 'runtime', maxListLength: 2 })
     const buf = new Uint8Array(4 + 4 + 5)
     new DataView(buf.buffer).setUint32(0, 5, false)
 

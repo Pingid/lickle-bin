@@ -1,4 +1,5 @@
 import { run as runMitata } from 'mitata'
+import { resolve } from 'node:path'
 import { $ } from 'execa'
 
 import { createFileCache, git, is_sudo } from './util'
@@ -7,7 +8,9 @@ type BenchmarkResult = Awaited<ReturnType<typeof runMitata>>
 type Stats = NonNullable<BenchmarkResult['benchmarks'][0]['runs'][0]['stats']>
 type Entry = { label: string; result: BenchmarkResult }
 
-const cache = createFileCache({ name: 'perf-cache', root: 'cache', key: is_sudo() ? 'sudo' : '' })
+const ROOT = resolve(import.meta.dirname, '../../')
+
+const cache = createFileCache({ dir: resolve(ROOT, 'cache/perf'), key: is_sudo() ? 'sudo' : '' })
 
 const run_benchmark = async (p?: { cwd?: string }) => {
   const env = { ...process.env, BENCH_FORMAT: 'json' }
@@ -45,7 +48,9 @@ const run = async () => {
     const hash = await git.rev(rev)
     const info = await git.info(hash)
     console.log(`benchmarking [\x1b[1m${info}\x1b[0m]`)
-    const data = await cache.with(hash + (is_sudo() ? '-sudo' : ''), () => git.worktree(hash, run_benchmark))()
+    const data = await cache.with({ key: hash }, () =>
+      git.worktree({ hash, dir: resolve(ROOT, 'cache/worktree') }, run_benchmark),
+    )()
     results.push({ label: info, result: data })
   }
 

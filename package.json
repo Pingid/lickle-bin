@@ -42,11 +42,12 @@
     "typecheck": "tsc --noEmit",
     "bench": "tsx bench/bench.ts",
     "bench:compare": "tsx ./bin/perf.ts",
-    "test": "vitest"
+    "test": "vitest --exclude './.worktrees'"
   },
   "devDependencies": {
     "@mitata/counters": "^0.0.8",
     "@types/node": "^25.0.0",
+    "@vitest/coverage-v8": "^4.0.16",
     "execa": "^9.6.1",
     "fast-check": "^4.4.0",
     "jsr": "^0.13.5",

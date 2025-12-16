@@ -8,7 +8,7 @@ import * as b from '../src/index.js'
 const sizes = [100, 1_000, 10_000, 100_000]
 
 // 1. Integer Array Schema
-const IntArray = b.array(b.u32())
+const IntArray = b.list(b.u32())
 const IntArrayModel = b.compile(IntArray)
 
 // 2. Complex Object Array Schema
@@ -16,14 +16,14 @@ const UserSchema = b.struct({
   id: b.u32(),
   username: b.str(),
   isActive: b.bool(),
-  scores: b.array(b.u16()),
+  scores: b.list(b.u16()),
 })
-const UserArray = b.array(UserSchema)
+const UserArray = b.list(UserSchema)
 const UserArrayModel = b.compile(UserArray)
 
 // 3. Raw Bytes Schema (for throughput comparison)
 // This effectively tests `array(u8())`
-const Uint8ArraySchema = b.array(b.u8())
+const Uint8ArraySchema = b.list(b.u8())
 const Uint8ArrayModel = b.compile(Uint8ArraySchema)
 
 const BytesSchema = b.bytes()
@@ -76,8 +76,8 @@ group('Optimization: 50kb Buffer', () => {
   const encodedArray = Uint8ArrayModel.encode(dataAsArray)
   const encodedBytes = BytesModel.encode(data)
 
-  bench('Encode: b.array(b.u8()) (Slow)', () => Uint8ArrayModel.encode(dataAsArray))
-  bench('Decode: b.array(b.u8()) (Slow)', () => Uint8ArrayModel.decode(encodedArray))
+  bench('Encode: b.list(b.u8()) (Slow)', () => Uint8ArrayModel.encode(dataAsArray))
+  bench('Decode: b.list(b.u8()) (Slow)', () => Uint8ArrayModel.decode(encodedArray))
 
   bench('Encode: b.bytes() (Fast)', () => BytesModel.encode(data))
   bench('Decode: b.bytes() (Fast)', () => BytesModel.decode(encodedBytes))

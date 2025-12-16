@@ -1,18 +1,3 @@
-import { Kernel } from '../backend.js'
-
-// @ts-ignore
-const IS_BUN = typeof Bun !== 'undefined'
-const IS_NODE = !IS_BUN && typeof Buffer !== 'undefined'
-
-export interface JitKernel extends Kernel {
-  Num: string
-  BigNum: string
-  Str: string
-  Bytes: string
-  Bool: string
-  Buffer: string
-}
-
 type Dependencies = {
   scratchBuf: Uint8Array
   scratchView: DataView
@@ -21,11 +6,10 @@ type Dependencies = {
 }
 
 export type JitContext = {
-  // ... [Standard methods] ...
   var: (prefix?: string) => string
   write: (code: string) => void
   import: (name: string, value: any) => string
-  use: (key: keyof Dependencies) => void
+  use: (key: keyof Dependencies) => any
   access: (value: any, key: string | number) => string
   view: string
   pos: string
@@ -34,18 +18,16 @@ export type JitContext = {
   def: (strings: TemplateStringsArray | string, ...values: any[]) => string
   let: (strings: TemplateStringsArray | string, ...values: any[]) => string
   stmt: (strings: TemplateStringsArray | string, ...values: any[]) => void
+  writeByte: (offset: number | string, value: number | string) => void
   block: (header: string, body: () => void) => void
   check: (condition: string, message: string) => void
   loop: (count: string, body: (i: string) => void) => void
-  skip: (n: number) => void
-
-  // Helper abstractions (Public API)
-  readString: (byteLength: string) => string
-  writeString: (stringVar: string) => string
+  advance: (n?: number) => void
 }
 
-export const createCtx = (
+const createCtx = (
   bufVarName: string,
+  options: { ensureBuffer?: boolean } = {},
 ): JitContext & {
   imports: Map<string, any>
   body: () => string
@@ -112,6 +94,7 @@ export const createCtx = (
       push(`${c}${c.endsWith(';') || c.endsWith('}') ? '' : ';'}`)
     },
     def,
+    writeByte: (offset, value) => push(`${bufVarName}[${offset}] = ${value};`),
     let: (s, ...v) => {
       const n = `i_${vCount++}`
       push(`let ${n} = ${raw(s, v)};`)
@@ -133,33 +116,15 @@ export const createCtx = (
       indentLevel--
       push(`}`)
     },
-    skip: (n) => push(`${n === 1 ? 'pos++;' : `pos += ${n};`}`),
+    advance: (n = 1) => push(`${n === 1 ? 'pos++;' : `pos += ${n};`}`),
     assign: (t, s, ...v) => push(`${t} = ${raw(s, v)};`),
-
-    // Environment-Specific String Helpers
-    readString: (byteLength) => {
-      if (IS_NODE || IS_BUN) return def`${bufVarName}.toString('utf8', pos, pos + ${byteLength})`
-      const dec = importFn('decoder', decoder)
-      return def`${dec}.decode(${bufVarName}.subarray(pos, pos + ${byteLength}))`
-    },
-
-    writeString: (stringVar) => {
-      if (IS_BUN) {
-        // @ts-ignore
-        return def`${bufVarName}.utf8Write ? ${bufVarName}.utf8Write(${stringVar}, pos) : ${bufVarName}.write(${stringVar}, pos)`
-      } else if (IS_NODE) {
-        return def`${bufVarName}.write(${stringVar}, pos)`
-      }
-      const enc = importFn('encoder', encoder)
-      const res = def`${enc}.encodeInto(${stringVar}, ${bufVarName}.subarray(pos))`
-      return `${res}.written`
-    },
 
     // INTERNAL: Generates the initialization code block
     init: () => {
-      if (typeof Buffer !== 'undefined') {
+      if (options.ensureBuffer !== false && typeof Buffer !== 'undefined') {
         const BufClass = importFn('Buffer', Buffer)
         // Return code string, don't push() directly
+        // Ensure buf is a Buffer instance if in Node
         return `if (!${bufVarName}.write) { ${bufVarName} = ${BufClass}.from(${bufVarName}.buffer, ${bufVarName}.byteOffset, ${bufVarName}.byteLength); }`
       }
       return ''
@@ -170,8 +135,14 @@ export const createCtx = (
   }
 }
 
-export const compile = (name: string, bufArgName: string, args: string[], body: (c: JitContext) => void): Function => {
-  const c = createCtx(bufArgName)
+export const compileJitFunction = (
+  name: string,
+  args: string[],
+  body: (c: JitContext) => void,
+  options: { ensureBuffer?: boolean } = {},
+): any => {
+  const bufArgName = 'buf' // Hardcoded as per assumption
+  const c = createCtx(bufArgName, options)
   body(c)
 
   let code = c.body()
@@ -188,9 +159,11 @@ export const compile = (name: string, bufArgName: string, args: string[], body: 
   const importKeys = Array.from(c.imports.keys())
   const importValues = Array.from(c.imports.values())
 
-  const def = `function ${name}(${args.join(', ')}) {
+  const def = `return function ${name}(${args.join(', ')}) {
     ${code}
   }`
-  const factory = new Function(...importKeys, `return ${def}`)
+
+  // Note: Wrapped in "return function..." so we can evaluate it and get the function back
+  const factory = new Function(...importKeys, def)
   return factory(...importValues)
 }

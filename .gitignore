@@ -11,3 +11,5 @@ bun.lock
 
 cache
 .worktrees
+coverage
+.DS_Store

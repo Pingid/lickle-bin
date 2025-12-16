@@ -140,25 +140,25 @@ const schemaKitchenSink = b.struct({
   }),
   buffers: b.struct({
     raw: b.bytes(),
-    arrayOfUint8: b.array(b.u8()),
+    arrayOfUint8: b.list(b.u8()),
   }),
   collections: b.struct({
-    numArray: b.array(b.i32()),
+    numArray: b.list(b.i32()),
     // Using varint length prefix option
     varintList: b.list(b.str(), { varint: true }),
 
-    structArray: b.array(
+    structArray: b.list(
       b.struct({
         id: b.varint(),
-        tags: b.array(b.str()),
+        tags: b.list(b.str()),
         payload: b.bytes(),
       }),
     ),
-    tuple: b.tuple(b.u8(), b.str(), b.f32()),
+    tuple: b.tuple([b.u8(), b.str(), b.f32()]),
   }),
   nested: b.struct({
     level1: b.struct({
-      level2: b.array(
+      level2: b.list(
         b.struct({
           val: b.varint(),
         }),
@@ -170,7 +170,7 @@ const schemaKitchenSink = b.struct({
 // =========================================
 // 3. The Fuzz Test
 // =========================================
-const backends = [b.jitt, b.runtime]
+const backends = ['jit', 'runtime'] as const
 const assertSymmetric = (data: any) => {
   for (const backend of backends) {
     const model = b.compile(schemaKitchenSink, { mode: backend })
