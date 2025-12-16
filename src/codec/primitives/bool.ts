@@ -1,7 +1,27 @@
-import { Coder, CompileOptions, Cursor, FixedSize } from '../../types.js'
-import { JitContext } from '../../jit.js'
+import { CompileOptions, Cursor, FixedSize, JitCoder, RuntimeCoder } from '../../types.js'
 
-const runtime: Coder<boolean, Cursor, number> = {
+export const bool = (): FixedSize<boolean> => ({
+  name: 'bool',
+  size: 1,
+  runtime: (_opts: CompileOptions) => runtime,
+  jit: (_opts) => jit,
+})
+
+const jit: JitCoder<boolean> = {
+  write: ({ c, b }, v) => {
+    b.assign(b.at(c.buf, c.pos), b.ternary(v, 1, 0))
+    c.increment(1)
+  },
+  read: ({ c, b }) => {
+    // const v = c.buf[c.pos] !== 0
+    const val = b.def('val', b.neq(b.at(c.buf, c.pos), 0))
+    c.increment(1)
+    return val
+  },
+  size: ({ b }) => b.literal(1),
+}
+
+const runtime: RuntimeCoder<boolean> = {
   write: (c: Cursor, val: boolean) => {
     c.buf[c.pos] = val ? 1 : 0
     c.pos += 1
@@ -13,23 +33,3 @@ const runtime: Coder<boolean, Cursor, number> = {
   },
   size: () => 1,
 }
-
-const jit: Coder<string, JitContext, string> = {
-  write: (c: JitContext, v: string) => {
-    c.stmt`${c.buf}[${c.pos}] = ${v} ? 1 : 0`
-    c.advance(1)
-  },
-  read: (c: JitContext) => {
-    const v = c.def`${c.buf}[${c.pos}] !== 0`
-    c.advance(1)
-    return v
-  },
-  size: () => '1',
-}
-
-export const bool = (): FixedSize<boolean> => ({
-  name: 'bool',
-  size: 1,
-  runtime: (_opts: CompileOptions) => runtime,
-  jit: (_opts) => jit,
-})

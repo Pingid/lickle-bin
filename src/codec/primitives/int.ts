@@ -1,12 +1,12 @@
-import { CompileOptions, Cursor, FixedSize } from '../../types.js'
+import { CompileOptions, Cursor, FixedSize, JitCoder } from '../../types.js'
 import { ErrorCode, fail } from '../../error.js'
-import { JitContext } from '../../jit.js'
+import { Ref } from '../../jit/lib.js'
 
 export const i8 = (): FixedSize<number> =>
   createCodec({
     name: 'i8',
     size: 1,
-    jit: new BitwiseJit(1, false, true),
+    jit: () => bitwise(1, false, true),
     range: [-128, 127],
     buffer: {
       enc: (_opts) => (c, v) => {
@@ -36,7 +36,7 @@ export const u8 = (): FixedSize<number> =>
   createCodec({
     name: 'u8',
     size: 1,
-    jit: new BitwiseJit(1, false, false),
+    jit: () => bitwise(1, false, false),
     range: [0, 255],
     buffer: {
       enc: (_opts) => (c, v) => {
@@ -67,7 +67,7 @@ export const i16 = (opts?: { le?: boolean }): FixedSize<number> => {
   return createCodec({
     name: `i16${le ? 'le' : 'be'}`,
     size: 2,
-    jit: new BitwiseJit(2, le, true),
+    jit: () => bitwise(2, le, true),
     range: [-32768, 32767],
     buffer: {
       enc: (_opts) =>
@@ -112,7 +112,7 @@ export const u16 = (opts?: { le?: boolean }): FixedSize<number> => {
   return createCodec({
     name: `u16${le ? 'le' : 'be'}`,
     size: 2,
-    jit: new BitwiseJit(2, le, false),
+    jit: () => bitwise(2, le, false),
     range: [0, 65535],
     buffer: {
       enc: (_opts) =>
@@ -157,7 +157,7 @@ export const f16 = (opts?: { le?: boolean }): FixedSize<number> => {
   return createCodec({
     name: `f16${le ? 'le' : 'be'}`,
     size: 2,
-    jit: new ScratchJit(2, 'Float16', le),
+    jit: () => scratch(2, 'Float16', le),
     view: {
       enc: (_opts) => (c, v) => {
         c.view.setFloat16(c.pos, v, le)
@@ -177,7 +177,7 @@ export const i32 = (opts?: { le?: boolean }): FixedSize<number> => {
   return createCodec({
     name: `i32${le ? 'le' : 'be'}`,
     size: 4,
-    jit: new BitwiseJit(4, le, true),
+    jit: () => bitwise(4, le, true),
     range: [-2147483648, 2147483647],
     buffer: {
       enc: (_opts) =>
@@ -222,7 +222,7 @@ export const u32 = (opts?: { le?: boolean }): FixedSize<number> => {
   return createCodec({
     name: `u32${le ? 'le' : 'be'}`,
     size: 4,
-    jit: new BitwiseJit(4, le, false),
+    jit: () => bitwise(4, le, false),
     range: [0, 4294967295],
     buffer: {
       enc: (_opts) =>
@@ -267,7 +267,7 @@ export const f32 = (opts?: { le?: boolean }): FixedSize<number> => {
   return createCodec({
     name: `f32${le ? 'le' : 'be'}`,
     size: 4,
-    jit: (opts) => (opts.target === 'node' ? new NodeJit(4, 'Float', le) : new ScratchJit(4, 'Float32', le)),
+    jit: (opts) => (opts.target === 'node' ? node(4, 'Float', le) : scratch(4, 'Float32', le)),
     buffer: {
       enc: (_opts) =>
         le
@@ -311,7 +311,7 @@ export const i64 = (opts?: { le?: boolean }): FixedSize<bigint> => {
   return createCodec({
     name: `i64${le ? 'le' : 'be'}`,
     size: 8,
-    jit: (opts) => (opts.target === 'node' ? new NodeJit(8, 'BigInt64', le) : new ScratchJit(8, 'BigInt64', le)),
+    jit: (opts) => (opts.target === 'node' ? node(8, 'BigInt64', le) : scratch(8, 'BigInt64', le)),
     buffer: {
       enc: (_opts) =>
         le
@@ -355,7 +355,7 @@ export const u64 = (opts?: { le?: boolean }): FixedSize<bigint> => {
   return createCodec({
     name: `u64${le ? 'le' : 'be'}`,
     size: 8,
-    jit: (opts) => (opts.target === 'node' ? new NodeJit(8, 'BigUInt64', le) : new ScratchJit(8, 'BigUint64', le)),
+    jit: (opts) => (opts.target === 'node' ? node(8, 'BigUInt64', le) : scratch(8, 'BigUint64', le)),
     buffer: {
       enc: (_opts) =>
         le
@@ -399,7 +399,7 @@ export const f64 = (opts?: { le?: boolean }): FixedSize<number> => {
   return createCodec({
     name: `f64${le ? 'le' : 'be'}`,
     size: 8,
-    jit: (opts) => (opts.target === 'node' ? new NodeJit(8, 'Double', le) : new ScratchJit(8, 'Float64', le)),
+    jit: (opts) => (opts.target === 'node' ? node(8, 'Double', le) : scratch(8, 'Float64', le)),
     buffer: {
       enc: (_opts) =>
         le
@@ -438,15 +438,12 @@ export const f64 = (opts?: { le?: boolean }): FixedSize<number> => {
   })
 }
 
-// ===========================================
-// Helpers
-// ===========================================
-
+// Helper to create the codec structure
 const createCodec = <T extends number | bigint>(opts: {
   name: string
   size: number
-  jit: JitStrategy | ((opts: CompileOptions) => JitStrategy)
-  range?: [number, number]
+  jit: (opts: CompileOptions) => JitCoder<T>
+  range?: [number | bigint, number | bigint]
   buffer?: {
     enc: (opts: CompileOptions) => (c: Cursor, v: T) => void
     dec: (opts: CompileOptions) => (c: Cursor) => T
@@ -510,133 +507,117 @@ const createCodec = <T extends number | bigint>(opts: {
       }
     },
     jit: (opts: CompileOptions) => {
-      const strategy = typeof jit === 'function' ? jit(opts) : jit
-      return {
-        write: (c: JitContext, val: string) => {
-          if (opts.strictRange && range) {
-            const min = typeof range[0] === 'bigint' ? `${range[0]}n` : range[0]
-            const max = typeof range[1] === 'bigint' ? `${range[1]}n` : range[1]
-            c.check(`${val} < ${min} || ${val} > ${max}`, `Value out of range for ${name}`)
-          }
-          strategy.encode(c, val)
-        },
-        read: (c: JitContext) => {
-          return strategy.decode(c)
-        },
-        size: () => `${size}`,
+      const impl = jit(opts)
+
+      // Wrap with range check if needed
+      if (opts.strictRange && range) {
+        return {
+          ...impl,
+          write: (ctx, val) => {
+            const { b } = ctx
+            b.if(b.lt<bigint | number>(val, range[0]), () => b.throw(`Value out of range for ${name}`))
+            b.if(b.gt<bigint | number>(val, range[1]), () => b.throw(`Value out of range for ${name}`))
+            impl.write(ctx, val)
+          },
+        }
       }
+      return impl
     },
   }
 }
 
-// ===========================================
-// 3. JIT Strategies
-// ===========================================
+// JIT Strategies
 
-interface JitStrategy {
-  encode(c: JitContext, val: string): void
-  decode(c: JitContext): string
-}
-
-/** Strategy for integers <= 32 bits using bitwise operations */
-class BitwiseJit implements JitStrategy {
-  constructor(
-    private size: number,
-    private le: boolean,
-    private signed: boolean,
-  ) {}
-
-  encode(c: JitContext, v: string) {
-    const { size, le } = this
+const bitwise = (size: number, le: boolean, signed: boolean): JitCoder<number> => ({
+  size: ({ b }) => b.literal(size),
+  write: ({ c, b }, v) => {
     for (let i = 0; i < size; i++) {
       const shift = le ? i * 8 : (size - 1 - i) * 8
-      const val = shift === 0 ? v : `(${v} >>> ${shift})`
-      const idx = i === 0 ? c.pos : `${c.pos}+${i}`
-      c.stmt`${c.buf}[${idx}] = ${val}`
+      const val = shift === 0 ? v : b.shr(v, shift)
+      const idx = i === 0 ? c.pos : b.add(c.pos, i)
+      b.assign(b.at(c.buf, idx), val)
     }
-    c.advance(size)
-  }
-
-  decode(c: JitContext) {
-    const { size, le, signed } = this
-    const parts: string[] = []
+    c.increment(size)
+  },
+  read: ({ c, b }) => {
+    const parts: Ref<number>[] = []
     for (let i = 0; i < size; i++) {
       const shift = le ? i * 8 : (size - 1 - i) * 8
-      const idx = i === 0 ? c.pos : `${c.pos}+${i}`
-      const part = shift === 0 ? `${c.buf}[${idx}]` : `(${c.buf}[${idx}] << ${shift})`
+      const idx = i === 0 ? c.pos : b.add(c.pos, i)
+      const byteVal = b.at(c.buf, idx)
+      const part = shift === 0 ? byteVal : b.shl(byteVal, shift)
       parts.push(part)
     }
 
-    let expr = `(${parts.join(' | ')})`
+    // Combine parts with OR
+    let expr = parts[0]!
+    for (let i = 1; i < parts.length; i++) {
+      expr = b.or(expr, parts[i]!)
+    }
 
     if (signed) {
       const bitDiff = 32 - size * 8
       if (bitDiff > 0) {
-        expr = `(${expr} << ${bitDiff}) >> ${bitDiff}`
+        // Sign extension: (x << bitDiff) >> bitDiff
+        expr = b.ushr(b.shl(expr, bitDiff), bitDiff)
       }
     } else {
-      expr = `${expr} >>> 0`
+      // Unsigned: x >>> 0
+      expr = b.shr(expr, 0)
     }
 
-    const v = c.def`${expr}`
-    c.advance(size)
-    return v
-  }
-}
+    const val = b.def('val', expr)
+    c.increment(size)
+    return val
+  },
+})
 
-/** Strategy for Floats and 64-bit Ints using Scratch Buffer */
-class ScratchJit implements JitStrategy {
-  constructor(
-    private bytes: number,
-    private suffix: string,
-    private le: boolean,
-  ) {}
-
-  encode(c: JitContext, v: string) {
+const scratch = <T extends number | bigint>(bytes: number, suffix: string, le: boolean): JitCoder<T> => ({
+  size: ({ b }) => b.literal(bytes),
+  write: ({ c, b }, v) => {
     const sArr = c.use('scratchBuf')
     const sView = c.use('scratchView')
 
-    c.stmt`${sView}.set${this.suffix}(0, ${v}, ${this.le})`
+    // sView.setSuffix(0, v, le)
+    b.exec(b.callMethod(sView, `set${suffix}` as any, b.literal(0), v, b.literal(le)))
 
-    for (let i = 0; i < this.bytes; i++) {
-      c.stmt`${c.buf}[${c.pos}+${i}] = ${sArr}[${i}]`
+    for (let i = 0; i < bytes; i++) {
+      // c.buf[c.pos + i] = sArr[i]
+      b.assign(b.at(c.buf, b.add(c.pos, i)), b.at(sArr, i))
     }
-    c.advance(this.bytes)
-  }
-
-  decode(c: JitContext) {
+    c.increment(bytes)
+  },
+  read: ({ c, b }) => {
     const sArr = c.use('scratchBuf')
     const sView = c.use('scratchView')
 
-    for (let i = 0; i < this.bytes; i++) {
-      c.stmt`${sArr}[${i}] = ${c.buf}[${c.pos}+${i}]`
+    for (let i = 0; i < bytes; i++) {
+      // sArr[i] = c.buf[c.pos + i]
+      b.assign(b.at(sArr, i), b.at(c.buf, b.add(c.pos, i)))
     }
 
-    const v = c.def`${sView}.get${this.suffix}(0, ${this.le})`
-    c.advance(this.bytes)
+    const val = b.callMethod<DataView, any>(sView, `get${suffix}` as any, b.literal(0), b.literal(le))
+    const v = b.def('v', val as Ref<T>)
+    c.increment(bytes)
     return v
-  }
-}
+  },
+})
 
-class NodeJit implements JitStrategy {
-  constructor(
-    private bytes: number,
-    private suffix: string,
-    private le?: boolean,
-  ) {}
-
-  encode(c: JitContext, v: string) {
-    let method = `write${this.suffix}`
-    if (this.le !== undefined) method += this.le ? 'LE' : 'BE'
-    c.stmt`${c.buf}.${method}(${v}, ${c.pos})`
-    c.advance(this.bytes)
-  }
-
-  decode(c: JitContext) {
-    let method = `read${this.suffix}`
-    if (this.le !== undefined) method += this.le ? 'LE' : 'BE'
-    const v = c.def`${c.buf}.${method}(${c.pos})`
-    c.advance(this.bytes)
+const node = <T extends number | bigint>(bytes: number, suffix: string, le?: boolean): JitCoder<T> => ({
+  size: ({ b }) => b.literal(bytes),
+  write: ({ c, b }, v) => {
+    let method = `write${suffix}`
+    if (le !== undefined) method += le ? 'LE' : 'BE'
+    // c.buf.method(v, c.pos)
+    b.exec(b.callMethod(c.buf as unknown as Ref<Buffer>, method as any, v, c.pos))
+    c.increment(bytes)
+  },
+  read: ({ c, b }) => {
+    let method = `read${suffix}`
+    if (le !== undefined) method += le ? 'LE' : 'BE'
+    const val = b.callMethod(c.buf as unknown as Ref<Buffer>, method as any, c.pos)
+    const v = b.def('v', val as Ref<T>)
+    c.increment(bytes)
     return v
-  }
-}
+  },
+})

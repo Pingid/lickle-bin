@@ -1,8 +1,7 @@
 import { CompileOptions, ListOptions, Codec, Cursor, FixedSize } from '../../types.js'
-import { varint, varintLength, jitVarintRead, jitVarintWrite } from '../variable/varint.js'
+import { varint, varintLength } from '../variable/varint.js'
 import { ctx, ErrorCode, fail } from '../../error.js'
 import { u32 } from '../primitives/int.js'
-import { JitContext } from '../../jit.js'
 
 export const list = <T>(inner: Codec<T>, listOpts?: ListOptions): Codec<T[]> => {
   const codec: Codec<T[]> = {
@@ -74,47 +73,70 @@ export const list = <T>(inner: Codec<T>, listOpts?: ListOptions): Codec<T[]> => 
 
     jit: (opts: CompileOptions) => {
       const innerJit = inner.jit(opts)
+      const lenCodec = listOpts?.varint ? varint() : u32()
+      const lenJit = lenCodec.jit(opts)
 
-      const write = (c: JitContext, val: string) => {
-        const len = c.def`${val}.length`
+      const write = (ctx: any, val: any) => {
+        const { b } = ctx
+        const len = b.prop(val, 'length')
+        
+        lenJit.write(ctx, len)
 
-        if (listOpts?.varint) {
-          jitVarintWrite(c, len)
-        } else {
-          c.stmt`${c.buf}[${c.pos}] = (${len} >>> 24)`
-          c.stmt`${c.buf}[${c.pos}+1] = (${len} >>> 16)`
-          c.stmt`${c.buf}[${c.pos}+2] = (${len} >>> 8)`
-          c.stmt`${c.buf}[${c.pos}+3] = ${len}`
-          c.advance(4)
-        }
-
-        c.loop(len, (i) => innerJit.write(c, `${val}[${i}]`))
+        b.for(len, (i) => {
+            const item = b.at(val, i)
+            innerJit.write(ctx, item)
+        })
       }
 
-      const read = (c: JitContext) => {
-        let len: string
-
-        if (listOpts?.varint) {
-          len = jitVarintRead(c)
-        } else {
-          len = c.def`((${c.buf}[${c.pos}] << 24) | (${c.buf}[${c.pos}+1] << 16) | (${c.buf}[${c.pos}+2] << 8) | ${c.buf}[${c.pos}+3]) >>> 0`
-          c.advance(4)
-        }
+      const read = (ctx: any) => {
+        const { c, b } = ctx
+        
+        const len = lenJit.read(ctx)
 
         if (opts.maxListLength !== undefined && opts.maxListLength < Infinity) {
-          c.check(`${len} > ${opts.maxListLength}`, 'Max list length exceeded')
+          b.if(b.gt(len, opts.maxListLength), () => {
+            b.throw('Max list length exceeded')
+          })
         }
 
-        const arr = c.def`new Array(${len})`
+        // const arr = new Array(len)
+        // b.literal(Array) doesn't work.
+        // b.global('Array') works.
+        // b.new(Array, len)? JitBuilder doesn't have `new`.
+        // I can add `new` to JitBuilder or use `raw`.
+        // Or just `[]` and push? `new Array(len)` is better for sizing.
+        
+        // I'll add `new` to JitBuilder or use raw `new Array(...)`.
+        const arr = b.let('arr', b.raw(`new Array(${len})`))
 
-        c.loop(len, (i) => {
-          const item = innerJit.read(c)
-          c.stmt`${arr}[${i}] = ${item}`
+        b.for(len, (i) => {
+          const item = innerJit.read(ctx)
+          b.assign(b.at(arr, i), item)
         })
+        
         return arr
       }
+      
+      const size = (ctx: any, val: any) => {
+          const { b } = ctx
+          const len = b.prop(val, 'length')
+          
+          let sum = lenJit.size(ctx, len)
+          
+          // If fixed size, multiply
+          if (isFixedSize(inner)) {
+             sum = b.add(sum, b.mul(len, inner.size))
+          } else {
+             // Loop and sum
+             b.for(len, (i) => {
+                 const item = b.at(val, i)
+                 b.assign(sum, b.add(sum, innerJit.size(ctx, item)))
+             })
+          }
+          return sum
+      }
 
-      return { write, read, size: () => '0' }
+      return { write, read, size }
     },
   }
 

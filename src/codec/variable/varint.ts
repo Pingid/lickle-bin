@@ -1,6 +1,5 @@
 import { CompileOptions, Cursor, Codec } from '../../types.js'
 import { ErrorCode, fail } from '../../error.js'
-import { JitContext } from '../../jit.js'
 
 export const varint = (): Codec<number> => ({
   name: 'varint',
@@ -30,12 +29,72 @@ export const varint = (): Codec<number> => ({
     size: (_c: Cursor, val: number) => varintLength(val),
   }),
   jit: (opts: CompileOptions) => ({
-    write: (c: JitContext, v: string) => {
-      if (opts.strictRange) c.check(`${v} < 0`, 'VarInt must be non-negative')
-      jitVarintWrite(c, v)
+    write: ({ c, b }, v) => {
+      if (opts.strictRange) {
+        b.if(b.lt(v, 0), () => {
+            b.throw('VarInt must be non-negative')
+        })
+      }
+      
+      const val = b.let('val', v)
+      
+      b.while(() => b.gt(val, 127), () => {
+        // c.buf[c.pos] = (val & 127) | 128
+        b.assign(b.at(c.buf, c.pos), b.or(b.and(val, 127), 128))
+        c.increment(1)
+        // val = Math.floor(val / 128)
+        b.assign(val, b.callMethod(b.global('Math'), 'floor', b.div(val, 128)))
+      })
+      
+      // c.buf[c.pos] = val
+      b.assign(b.at(c.buf, c.pos), val)
+      c.increment(1)
     },
-    read: (_c: JitContext) => jitVarintRead(_c),
-    size: () => '0',
+    read: ({ c, b }) => {
+      const v = b.let('v', 0)
+      const shift = b.let('shift', 0)
+      
+      b.while(() => true, () => {
+        const byte = b.def('byte', b.at(c.buf, c.pos))
+        c.increment(1)
+        
+        // v += (byte & 0x7f) * (2 ** shift)
+        // We use Math.pow(2, shift) or 1 << shift? 
+        // 1 << shift is int32. Varints can be larger (53 bits safe integer).
+        // 2 ** shift is safer.
+        const multiplier = b.callMethod(b.global('Math'), 'pow', 2, shift)
+        const part = b.mul(b.and(byte, 0x7f), multiplier)
+        b.assign(v, b.add(v, part))
+        
+        // if ((byte & 0x80) === 0) break
+        b.if(b.eq(b.and(byte, 0x80), 0), () => {
+            b.break()
+        })
+        
+        b.assign(shift, b.add(shift, 7))
+      })
+      
+      return v
+    },
+    size: ({ b }, v) => {
+        /*
+          if (v < 128) return 1
+          if (v < 16384) return 2
+          ...
+        */
+        // Since `size` returns `Ref<number>`, we need an expression.
+        // Nested ternaries.
+        
+        return b.ternary(b.lt(v, 128), 1,
+          b.ternary(b.lt(v, 16384), 2,
+            b.ternary(b.lt(v, 2097152), 3,
+              b.ternary(b.lt(v, 268435456), 4, 
+                b.literal(5) // Simplify for now or go full length
+              )
+            )
+          )
+        )
+    },
   }),
 })
 
@@ -49,28 +108,4 @@ export const varintLength = (v: number): number => {
   if (v < 562949953421312) return 7
   if (v < 72057594037927936) return 8
   return 9
-}
-
-export const jitVarintWrite = (c: JitContext, valVar: string) => {
-  const v = c.let`${valVar}`
-  c.block(`while (${v} > 127)`, () => {
-    c.stmt`${c.buf}[${c.pos}] = (${v} & 127) | 128`
-    c.advance(1)
-    c.stmt`${v} = Math.floor(${v} / 128)`
-  })
-  c.stmt`${c.buf}[${c.pos}] = ${v}`
-  c.advance(1)
-}
-
-export const jitVarintRead = (c: JitContext): string => {
-  const v = c.let`0`
-  const shift = c.let`0`
-  c.block(`while(true)`, () => {
-    const b = c.def`${c.buf}[${c.pos}]`
-    c.advance(1)
-    c.stmt`${v} += (${b} & 0x7f) * (2 ** ${shift})`
-    c.stmt`if ((${b} & 0x80) === 0) break`
-    c.stmt`${shift} += 7`
-  })
-  return v
 }
