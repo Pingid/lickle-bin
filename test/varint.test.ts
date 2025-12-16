@@ -1,19 +1,17 @@
 import { it, expect, describe } from 'vitest'
-import { runtime } from '../src/runtime/index.js'
-import { jitt } from '../src/jitt/index.js'
 import { t } from '../src/index.js'
 
 describe('VarInt', () => {
   const modes = [
-    { name: 'runtime', family: runtime },
-    { name: 'jit', family: jitt },
+    { name: 'runtime', mode: 'runtime' as const },
+    { name: 'jit', mode: 'jit' as const },
   ]
 
-  for (const { name, family } of modes) {
+  for (const { name, mode } of modes) {
     describe(name, () => {
       it('should encode and decode varints', () => {
         const schema = t.varint()
-        const model = t.compile(schema, { mode: family })
+        const model = t.compile(schema, { mode })
 
         const values = [0, 1, 127, 128, 255, 300, 16383, 16384, 1000000, Number.MAX_SAFE_INTEGER]
 
@@ -25,7 +23,7 @@ describe('VarInt', () => {
 
       it('should respect varint option in list', () => {
         const schema = t.list(t.u8(), { varint: true })
-        const model = t.compile(schema, { mode: family })
+        const model = t.compile(schema, { mode })
 
         const value = [1, 2, 3]
         const encoded = model.encode(value)
@@ -39,7 +37,7 @@ describe('VarInt', () => {
 
       it('should handle large list with varint length', () => {
         const schema = t.list(t.u8(), { varint: true })
-        const model = t.compile(schema, { mode: family })
+        const model = t.compile(schema, { mode })
 
         // 130 items (needs 2 bytes for length varint: 130 = 2 + 128)
         // 130 = 0x82, 00...

@@ -1,7 +1,7 @@
 import { run, bench, group } from 'mitata'
 
-import { t, jitt, runtime } from '../src/index.js'
 import { randomString } from '../dev/index.js'
+import { t, TypeOf } from '../src/index.js'
 
 // 1. Define a realistic schema
 const UserSchema = t.struct({
@@ -20,7 +20,7 @@ const UserSchema = t.struct({
 })
 
 // 2. Create the data object
-const DATA: (typeof UserSchema)['$infer'] = {
+const DATA: TypeOf<typeof UserSchema> = {
   id: 123456,
   username: 'super_developer_2024',
   email: 'dev@example.com',
@@ -37,8 +37,8 @@ const DATA: (typeof UserSchema)['$infer'] = {
 
 // 3. Prepare buffers for decode tests
 const JSON_ENCODED = JSON.stringify(DATA)
-const runtimeModel = t.compile(UserSchema, { mode: runtime })
-const jitModel = t.compile(UserSchema, { mode: jitt })
+const runtimeModel = t.compile(UserSchema, { mode: 'runtime', target: 'web' })
+const jitModel = t.compile(UserSchema, { mode: 'jit', target: 'web' })
 const BINARY_ENCODED = runtimeModel.encode(DATA)
 
 // 4. Run Benchmarks
