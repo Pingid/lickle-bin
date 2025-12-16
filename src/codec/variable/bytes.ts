@@ -1,6 +1,5 @@
 import { CompileOptions, Cursor, Codec } from '../../types.js'
 import { ErrorCode, fail } from '../../error.js'
-import { JitContext } from '../../jit.js'
 
 export const bytes = (): Codec<Uint8Array> => ({
   name: 'bytes',
@@ -52,28 +51,42 @@ export const bytes = (): Codec<Uint8Array> => ({
     size: (_c: Cursor, val: Uint8Array) => 4 + val.byteLength,
   }),
   jit: (opts: CompileOptions) => ({
-    write: (c: JitContext, v: string) => {
-      c.stmt`${c.buf}[${c.pos}] = (${v}.length >>> 24)`
-      c.stmt`${c.buf}[${c.pos}+1] = (${v}.length >>> 16)`
-      c.stmt`${c.buf}[${c.pos}+2] = (${v}.length >>> 8)`
-      c.stmt`${c.buf}[${c.pos}+3] = ${v}.length`
-      c.stmt`${c.pos} += 4`
+    write: ({ c, b }, v) => {
+      // Length is 4 bytes BE
+      const len = b.prop(v, 'length')
 
-      c.stmt`${c.buf}.set(${v}, ${c.pos})`
-      c.stmt`${c.pos} += ${v}.length`
+      b.assign(b.at(c.buf, c.pos), b.shr(len, 24))
+      b.assign(b.at(c.buf, b.add(c.pos, 1)), b.shr(len, 16))
+      b.assign(b.at(c.buf, b.add(c.pos, 2)), b.shr(len, 8))
+      b.assign(b.at(c.buf, b.add(c.pos, 3)), len)
+      c.increment(4)
+      b.exec(b.callMethod(c.buf, 'set', v, c.pos))
+      c.increment(len)
     },
-    read: (c: JitContext) => {
-      const len = c.def`((${c.buf}[${c.pos}] << 24) | (${c.buf}[${c.pos}+1] << 16) | (${c.buf}[${c.pos}+2] << 8) | ${c.buf}[${c.pos}+3]) >>> 0`
-      c.advance(4)
+    read: ({ c, b }) => {
+      // Read length 4 bytes BE
+      const b0 = b.at(c.buf, c.pos)
+      const b1 = b.at(c.buf, b.add(c.pos, 1))
+      const b2 = b.at(c.buf, b.add(c.pos, 2))
+      const b3 = b.at(c.buf, b.add(c.pos, 3))
+
+      const len = b.let('len', b.or(b.or(b.shl(b0, 24), b.shl(b1, 16)), b.or(b.shl(b2, 8), b3)))
+      // Force unsigned
+      b.assign(len, b.shr(len, 0))
+
+      c.increment(4)
 
       if (opts.maxBytesLength !== undefined && opts.maxBytesLength < Infinity) {
-        c.check(`${len} > ${opts.maxBytesLength}`, `Bytes length exceeds max ${opts.maxBytesLength}`)
+        b.if(b.gt(len, opts.maxBytesLength), () => b.throw(`Bytes length exceeds max ${opts.maxBytesLength}`))
       }
 
-      const v = c.def`${c.buf}.slice(${c.pos}, ${c.pos} + ${len})`
-      c.assign(c.pos, `${c.pos} + ${len}`)
-      return v
+      const end = b.add(c.pos, len)
+      const v = b.def('v', b.callMethod(c.buf, 'slice', c.pos, end))
+
+      b.assign(c.pos, end)
+
+      return v as any // Ref<Uint8Array>
     },
-    size: () => '0',
+    size: ({ b }, v) => b.add(4, b.prop(v, 'byteLength')),
   }),
 })

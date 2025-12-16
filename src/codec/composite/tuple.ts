@@ -1,5 +1,4 @@
-import { Codec, Cursor, FixedSize, isFixedSize, CompileOptions } from '../../types.js'
-import { JitContext } from '../../jit.js'
+import { Codec, Cursor, FixedSize, isFixedSize, CompileOptions, JitCoder } from '../../types.js'
 import { ctx } from '../../error.js'
 
 type InferTuple<S extends Codec<any>[]> = { [K in keyof S]: S[K] extends Codec<infer U> ? U : never }
@@ -64,27 +63,41 @@ export const tuple: {
       return { write, read, size }
     },
 
-    jit: (opts: CompileOptions) => {
+    jit: (opts: CompileOptions): JitCoder<any[]> => {
       const coders = items.map((f) => f.jit(opts))
 
-      const write = (c: JitContext, valVar: string) => {
+      const write = (ctx: any, val: any) => {
+        const { b } = ctx
         for (let i = 0; i < coders.length; i++) {
           const inline = coders[i]!
-          inline.write(c, `${valVar}[${i}]`)
+          const item = b.at(val, i)
+          inline.write(ctx, item)
         }
       }
 
-      const read = (c: JitContext) => {
-        const arr = c.def`new Array(${coders.length})`
+      const read = (ctx: any) => {
+        const { b } = ctx
+        const arr = b.let('arr', b.raw(`new Array(${coders.length})`))
         for (let i = 0; i < coders.length; i++) {
           const inline = coders[i]!
-          const val = inline.read(c)
-          c.stmt`${arr}[${i}] = ${val}`
+          const val = inline.read(ctx)
+          b.assign(b.at(arr, i), val)
         }
         return arr
       }
+      
+      const size = (ctx: any, val: any) => {
+        const { b } = ctx
+        let sum = b.literal(0)
+        for (let i = 0; i < coders.length; i++) {
+            const inline = coders[i]!
+            const item = b.at(val, i)
+            sum = b.add(sum, inline.size(ctx, item))
+        }
+        return sum
+      }
 
-      return { write, read, size: () => '0' }
+      return { write, read, size }
     },
   }
 

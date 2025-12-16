@@ -1,5 +1,4 @@
-import { Codec, Cursor, FixedSize, isFixedSize, CompileOptions } from '../../types.js'
-import { JitContext } from '../../jit.js'
+import { Codec, Cursor, FixedSize, isFixedSize, CompileOptions, JitCoder } from '../../types.js'
 import { ctx } from '../../error.js'
 
 type StructShape = Record<string, Codec<any>>
@@ -84,47 +83,51 @@ export const struct: {
       return { write, read, size: sizeFn }
     },
 
-    jit: (opts: CompileOptions) => {
+    jit: (opts: CompileOptions): JitCoder<any> => {
       const coders = fields.map((f) => ({ key: f.key, coder: f.codec.jit(opts) }))
 
-      const write = (c: JitContext, valVar: string) => {
+      const write = (ctx: any, val: any) => {
+        const { b } = ctx
         for (let i = 0; i < coders.length; i++) {
           const { key, coder } = coders[i]!
-          const prop = c.access(valVar, key)
-          coder.write(c, prop)
+          const prop = b.prop(val, key)
+          coder.write(ctx, prop)
         }
       }
 
-      const read = (c: JitContext) => {
-        if (fields.length > 5) {
-          const result = c.def`{}`
-          for (let i = 0; i < coders.length; i++) {
-            const { key, coder } = coders[i]!
-            const val = coder.read(c)
-            const safeKey = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `'${key}'`
-            c.stmt`${result}.${safeKey} = ${val}`
-          }
-          return result
-        }
-
-        // Fast Path: Object Literal for small structs
-        const vars: string[] = []
+      const read = (ctx: any) => {
+        const { b } = ctx
+        
+        // Optim: If struct is small, use object literal?
+        // JitBuilder doesn't support object literal easily.
+        // We can create an object and assign properties.
+        
+        // const result = {}
+        const result = b.let('result', b.raw('{}'))
+        
         for (let i = 0; i < coders.length; i++) {
-          const { coder } = coders[i]!
-          vars.push(coder.read(c))
+          const { key, coder } = coders[i]!
+          const val = coder.read(ctx)
+          b.assign(b.prop(result, key), val)
         }
-
-        const fieldParts = keys
-          .map((key, i) => {
-            const safeKey = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key) ? key : `'${key}'`
-            return `${safeKey}: ${vars[i]}`
-          })
-          .join(', ')
-
-        return c.def`{ ${fieldParts} }`
+        
+        return result
+      }
+      
+      const size = (ctx: any, val: any) => {
+         const { b } = ctx
+         let sum = b.literal(0)
+         
+         for (let i = 0; i < coders.length; i++) {
+            const { key, coder } = coders[i]!
+            const fieldVal = b.prop(val, key)
+            // Accumulate size
+            sum = b.add(sum, coder.size(ctx, fieldVal))
+         }
+         return sum
       }
 
-      return { write, read, size: () => '0' }
+      return { write, read, size }
     },
   }
 

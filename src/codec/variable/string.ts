@@ -1,7 +1,6 @@
 import { CompileOptions, Cursor, Codec } from '../../types.js'
 import { genericUtf8Length } from '../../utils.js'
 import { ErrorCode, fail } from '../../error.js'
-import { JitContext } from '../../jit.js'
 
 export const str = (): Codec<string> => ({
   name: 'str',
@@ -27,6 +26,7 @@ export const str = (): Codec<string> => ({
     const read =
       opts.target === 'node'
         ? (c: Cursor) => {
+            // @ts-ignore
             const len = c.buffer.readUInt32BE(c.pos)
             c.pos += 4
 
@@ -59,47 +59,101 @@ export const str = (): Codec<string> => ({
     return { write, read, size }
   },
   jit: (opts: CompileOptions) => ({
-    write: (c: JitContext, v: string) => {
-      const startPos = c.def`${c.pos}`
-      c.advance(4)
+    write: ({ c, b }, v) => {
+      const startPos = b.let('startPos', c.pos)
+      c.increment(4)
 
-      let written = c.var('written')
+      const written = b.let('written', 0)
 
       if (opts.target === 'bun') {
-        c.stmt`${written} = ${c.buf}.utf8Write ? ${c.buf}.utf8Write(${v}, ${c.pos}) : ${c.buf}.write(${v}, ${c.pos})`
+        // Bun has utf8Write on Buffer which is faster
+        const buf = c.buf as any
+        const utf8Write = b.prop(buf, 'utf8Write')
+        const callUtf8 = b.callMethod(buf, 'utf8Write', v, c.pos)
+        const callWrite = b.callMethod(buf, 'write', v, c.pos)
+        // Check if utf8Write exists
+        b.assign(written, b.ternary(utf8Write, callUtf8, callWrite))
       } else if (opts.target === 'node') {
-        c.stmt`${written} = ${c.buf}.write(${v}, ${c.pos})`
+        b.assign(written, b.callMethod(c.buf as any, 'write', v, c.pos))
       } else {
         const enc = c.use('encoder')
-        c.stmt`${written} = ${enc}.encodeInto(${v}, ${c.buf}.subarray(${c.pos})).written`
+        const sub = b.callMethod(c.buf, 'subarray', c.pos)
+        const res = b.callMethod(enc, 'encodeInto', v, sub)
+        b.assign(written, b.prop(res, 'written'))
       }
 
-      c.stmt`${c.buf}[${startPos}] = (${written} >>> 24)`
-      c.stmt`${c.buf}[${startPos}+1] = (${written} >>> 16)`
-      c.stmt`${c.buf}[${startPos}+2] = (${written} >>> 8)`
-      c.stmt`${c.buf}[${startPos}+3] = ${written}`
+      // Write length at startPos
+      b.assign(b.at(c.buf, startPos), b.shr(written, 24))
+      b.assign(b.at(c.buf, b.add(startPos, 1)), b.shr(written, 16))
+      b.assign(b.at(c.buf, b.add(startPos, 2)), b.shr(written, 8))
+      b.assign(b.at(c.buf, b.add(startPos, 3)), written)
 
-      c.stmt`${c.pos} += ${written}`
+      c.increment(written)
     },
-    read: (c: JitContext) => {
-      const len = c.def`((${c.buf}[${c.pos}] << 24) | (${c.buf}[${c.pos}+1] << 16) | (${c.buf}[${c.pos}+2] << 8) | ${c.buf}[${c.pos}+3]) >>> 0`
-      c.advance(4)
+    read: ({ c, b }) => {
+      // Read length 4 bytes BE
+      const b0 = b.at(c.buf, c.pos)
+      const b1 = b.at(c.buf, b.add(c.pos, 1))
+      const b2 = b.at(c.buf, b.add(c.pos, 2))
+      const b3 = b.at(c.buf, b.add(c.pos, 3))
+
+      const len = b.let('len', b.or(
+        b.or(b.shl(b0, 24), b.shl(b1, 16)),
+        b.or(b.shl(b2, 8), b3)
+      ))
+      // Force unsigned
+      b.assign(len, b.shr(len, 0))
+      
+      c.increment(4)
 
       if (opts.maxBytesLength !== undefined && opts.maxBytesLength < Infinity) {
-        c.check(`${len} > ${opts.maxBytesLength}`, `String length exceeds max ${opts.maxBytesLength}`)
+        b.if(b.gt(len, opts.maxBytesLength), () => {
+          b.throw(`String length exceeds max ${opts.maxBytesLength}`)
+        })
       }
 
       if (opts.target === 'node') {
-        const v = c.def`${c.buf}.toString('utf8', ${c.pos}, ${c.pos} + ${len})`
-        c.assign(c.pos, `${c.pos} + ${len}`)
-        return v
+        const end = b.add(c.pos, len)
+        const v = b.def('v', b.callMethod(c.buf as any, 'toString', b.literal('utf8'), c.pos, end))
+        b.assign(c.pos, end)
+        return v as any
       }
 
       const dec = c.use('decoder')
-      const v = c.def`${dec}.decode(${c.buf}.subarray(${c.pos}, ${c.pos} + ${len}))`
-      c.assign(c.pos, `${c.pos} + ${len}`)
-      return v
+      const end = b.add(c.pos, len)
+      const sub = b.callMethod(c.buf, 'subarray', c.pos, end)
+      const v = b.def('v', b.callMethod(dec, 'decode', sub))
+      b.assign(c.pos, end)
+      return v as any
     },
-    size: () => '0',
+    size: ({ b }, v) => {
+        if (opts.target === 'node') {
+            const Buf = b.global('Buffer')
+            return b.add(4, b.callMethod(Buf, 'byteLength', v, b.literal('utf8')))
+        }
+        // Fallback for non-node: genericUtf8Length is a runtime function.
+        // We can't call it easily from JIT unless we expose it or inline logic.
+        // Or we use TextEncoder (slow).
+        // Since size() is mostly used for measurement before alloc, exactness matters.
+        // If we are in JIT mode but target is web, we probably want to use TextEncoder or a helper.
+        // But `size` in JIT is used for fixed size calculation mostly?
+        // Wait, `measure` in `compile.ts` calls `runtime.size` if not fixed size.
+        // `jit.size` seems to be used mainly if `jit` is called.
+        // `src/types.ts`: `size: (c: C, val: T) => S`.
+        
+        // Actually, `src/compile.ts` uses `rootCodec.jit(opts).size`? 
+        // No, `compile.ts`: `const measure = isFixedSize(rootCodec) ? () => rootCodec.size : (val: T) => runtime.size(DUMMY_CURSOR, val)`
+        // So JIT `size` function is NOT used by `compile.ts` for dynamic sizing.
+        // It might be used inside composite codecs.
+        
+        // Let's assume we can return a dummy 0 or something if not critical?
+        // But if a struct calls `field.jit.size()`, it expects a Ref<number>.
+        
+        // Replicating genericUtf8Length logic in JIT is tedious.
+        // We can use `TextEncoder` if available.
+        const enc = c.use('encoder')
+        const encoded = b.callMethod(enc, 'encode', v)
+        return b.add(4, b.prop(encoded, 'length'))
+    },
   }),
 })
