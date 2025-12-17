@@ -1,6 +1,6 @@
 import { run, bench, group } from 'mitata'
 
-import { t, TypeOf } from '../src/index.js'
+import * as t from '../src/index.js'
 
 // 1. Define a realistic schema
 const UserSchema = t.struct({
@@ -18,7 +18,7 @@ const UserSchema = t.struct({
 })
 
 // 2. Create the data object
-const DATA: TypeOf<typeof UserSchema> = {
+const DATA: t.TypeOf<typeof UserSchema> = {
   id: 123456,
   username: 'super_developer_2024',
   email: 'dev@example.com',

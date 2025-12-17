@@ -1,174 +1,153 @@
-import { isFixedSize, BinCode, CompileOptions, Model, Cursor } from './types.js'
-import { build, JitBuilder, Ref } from './jit/lib.js'
-import { JitCursor } from './jit/index.js'
-import { resolveTarget } from './utils.js'
+import { Codec, CompileOptions, Model, RuntimeCursor, JitCursor } from './types.js'
+import { compiler, if_, let_, ref, scope, Scope, stmt } from './jit/index.js'
 
-const DEFAULT_COMPILE_OPTIONS: CompileOptions = {
+const isNode = typeof Buffer !== 'undefined'
+
+const createJitCursor = (c: Scope, pos: string, buf: string): JitCursor => {
+  let usedBuffer = false
+  let usedView = false
+  return {
+    pos: pos,
+    buf: buf,
+    view: () => {
+      if (usedView) return 'view'
+      c.emit(`const view = new DataView(${buf}.buffer, ${buf}.byteOffset, ${buf}.byteLength);`)
+      usedView = true
+      return 'view'
+    },
+    buffer: () => {
+      if (usedBuffer) return 'buffer'
+      c.emit(`const buffer = Buffer.from(${buf}.buffer, ${buf}.byteOffset, ${buf}.byteLength);`)
+      usedBuffer = true
+      return 'buffer'
+    },
+    advance: (n) => c.emit(`${pos} += ${n};`),
+  }
+}
+
+const DEFAULT_OPTS: CompileOptions = {
   strictRange: false,
   maxListLength: 1_000_000,
   maxBytesLength: 10 * 1024 * 1024 * 1024,
+  target: isNode ? 'node' : 'web',
   debug: false,
 }
 
-const createCursor = (buf: Uint8Array, offset = 0): Cursor => {
-  return {
-    buf,
-    view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
-    buffer: (typeof Buffer !== 'undefined'
-      ? Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength)
-      : buf) as unknown as Buffer,
-    pos: offset,
-  }
-}
+const createNodeCursor = (buf: Uint8Array, offset: number): RuntimeCursor => ({
+  buf,
+  pos: offset,
+  view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
+  buffer: Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength),
+})
 
-// Shared dependencies for JIT compiled functions
-const scratchBuf = new Uint8Array(8)
-const deps = {
-  scratchBuf,
-  scratchView: new DataView(scratchBuf.buffer),
-  encoder: new TextEncoder(),
-  decoder: new TextDecoder(),
-}
+const createWebCursor = (buf: Uint8Array, offset: number): RuntimeCursor =>
+  ({
+    buf,
+    pos: offset,
+    view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
+  }) as RuntimeCursor
 
 export const compile = <T>(
-  rootCodec: BinCode<T>,
-  userOpts: { mode?: 'jit' | 'runtime' } & CompileOptions = {},
+  rootCodec: Codec<T>,
+  userOpts: { mode?: 'jit' | 'runtime' } & Partial<CompileOptions> = {},
 ): Model<T> => {
-  const DUMMY_CURSOR = createCursor(new Uint8Array(0))
+  const opts = { ...DEFAULT_OPTS, ...userOpts }
+  const mode = opts.mode ?? 'jit'
+  const useNode = opts.target === 'node' && isNode
 
-  const opts = {
-    ...DEFAULT_COMPILE_OPTIONS,
-    target: resolveTarget(userOpts.target),
-    ...userOpts,
+  // --- 1. Resolve Runtime Implementation ---
+  const rtReadFactory = (useNode ? rootCodec.nr : null) ?? rootCodec.wr
+  const rtWriteFactory = (useNode ? rootCodec.nw : null) ?? rootCodec.ww
+  const rtSizeFactory = rootCodec.s
+
+  if (!rtReadFactory || !rtWriteFactory) {
+    throw new Error(`Codec "${rootCodec.name}" is missing runtime implementations for this platform.`)
   }
 
-  const runtime = rootCodec.runtime(opts)
-  const canJit = opts.mode !== 'runtime' && rootCodec.jit
+  const read = rtReadFactory(opts)
+  const write = rtWriteFactory(opts)
+  const rtSize = rtSizeFactory ? rtSizeFactory(opts) : null
+  const createCursor = useNode ? createNodeCursor : createWebCursor
 
-  const measure = isFixedSize(rootCodec) ? () => rootCodec.size : (val: T) => runtime.size(DUMMY_CURSOR, val)
+  // --- 2. Resolve Measurement Logic ---
+  let measure: (val: T) => number
+  if ('size' in rootCodec && typeof (rootCodec as any).size === 'number') {
+    const fixed = (rootCodec as any).size
+    measure = () => fixed
+  } else if (rtSize) {
+    const dummy = { buf: new Uint8Array(0), pos: 0 } as RuntimeCursor
+    measure = (val: T) => rtSize(dummy, val)
+  } else {
+    throw new Error(`Codec "${rootCodec.name}" must be FixedSize or provide a Sizer (s).`)
+  }
 
-  if (!canJit) {
+  // --- 3. Resolve JIT Implementation ---
+  const jitReadFactory = mode === 'jit' ? ((useNode ? rootCodec.jnr : null) ?? rootCodec.jwr) : null
+  const jitWriteFactory = mode === 'jit' ? ((useNode ? rootCodec.jnw : null) ?? rootCodec.jww) : null
+  const jitSizeFactory = mode === 'jit' ? rootCodec.js : null
+
+  // Fallback to Runtime Model if JIT is unavailable or explicitly disabled
+  if (!jitReadFactory || !jitWriteFactory) {
     return {
       measure,
-      encode: (val: T, buf?: Uint8Array, offset = 0) => {
-        if (!buf) {
-          const size = measure(val)
-          buf = new Uint8Array(size)
-        }
+      encode: (val, buf, offset = 0) => {
+        const b = buf ?? new Uint8Array(measure(val))
+        const c = createCursor(b, offset)
+        write(c as any, val)
+        return b
+      },
+      decode: (buf, offset = 0) => {
         const c = createCursor(buf, offset)
-        runtime.write(c, val)
-        return c.buf
+        return read(c as any)
       },
-      decode: (buf: Uint8Array, offset = 0) => runtime.read(createCursor(buf, offset)),
-    } as Model<T>
+    }
   }
 
-  const jit = rootCodec.jit(opts)
+  let measureFn = measure
+  if (jitSizeFactory) {
+    const jitSizeCompiled = compiler().compile('size', ['val', 'buf', 'offset'], function* (val, buf, offset) {
+      const pos = yield* let_('pos', offset)
+      const jitSize = jitSizeFactory(opts)
+      const s = yield* scope()
+      const res = yield* jitSize(createJitCursor(s, pos, buf), val)
+      yield* stmt`return ${res}`
+    })
 
-  // Helper to inject Buffer coercion for Node.js targets
-  const ensureNodeBuffer = (b: JitBuilder, bufRef: Ref<Buffer>) => {
-    if (opts.target === 'node') {
-      const notBuffer = b.not(b.prop(bufRef, 'write'))
-      b.if(notBuffer, () => {
-        const Buf = b.global('Buffer')
-        b.assign(
-          bufRef,
-          b.call(
-            b.prop(Buf, 'from'),
-            b.prop(bufRef, 'buffer'),
-            b.prop(bufRef, 'byteOffset'),
-            b.prop(bufRef, 'byteLength'),
-          ),
-        )
+    measureFn = (val: T) => jitSizeCompiled(val, null, 0) as unknown as number
+  }
+
+  // --- 4. JIT Compilation ---
+  // Pass arguments directly to avoid object allocation overhead
+  const jitWrite = jitWriteFactory(opts)
+
+  const encodeFn = compiler().compile<Model<T>['encode']>(
+    'encode',
+    ['val', 'buf', 'offset'],
+    function* (val, buf, offset) {
+      const s = yield* scope()
+      const pos = yield* let_('pos', `${offset} ?? 0`)
+      const b = yield* let_('buf', `${buf}`)
+      yield* if_(`!${buf}`, function* () {
+        const size = `${yield* ref(measureFn)}(${val})`
+        if (opts.target === 'node') yield* stmt`${b} = Buffer.allocUnsafe(${size})`
+        else yield* stmt`${b} = new Uint8Array(${size})`
       })
-    }
-  }
+      yield* jitWrite(createJitCursor(s, pos, b), val)
+      yield* stmt`return ${b}`
+    },
+  )
 
-  // --- Encode Function Generation ---
-  let encodeUsedDeps = new Set<string>()
-  const encodeSrc = build((b) => {
-    const val = b.raw<any>('val')
-    const buf = b.raw<Uint8Array>('buf')
-    const offset = b.raw<number>('offset')
-
-    ensureNodeBuffer(b, buf)
-
-    const pos = b.let<number>('pos', offset)
-
-    const cursor: JitCursor = {
-      buf,
-      pos,
-      increment: (n) => b.assign(pos, b.add(pos, n)),
-      use: (key) => {
-        encodeUsedDeps.add(key)
-        return b.global(key)
-      },
-    }
-
-    jit.write({ c: cursor, b }, val)
-    b.return(pos)
+  const decodeFn = compiler().compile('decode', ['buf', 'offset'], function* (buf, offset) {
+    const pos = yield* let_('pos', `${offset} ?? 0`)
+    const jitRead = jitReadFactory(opts)
+    const s = yield* scope()
+    const res = yield* jitRead(createJitCursor(s, pos, buf))
+    yield* stmt`return ${res}`
   })
-
-  const encodeDepsList = Array.from(encodeUsedDeps).join(', ')
-  const encodeFactorySrc = `
-    return function(val, buf, offset) {
-      ${encodeDepsList ? `const { ${encodeDepsList} } = deps;` : ''}
-      ${encodeSrc}
-    }
-  `
-
-  // eslint-disable-next-line no-new-func
-  const createEncodeFn = new Function('deps', encodeFactorySrc)
-  const encodeFn = createEncodeFn(deps) as (v: T, b: Uint8Array, o: number) => number
-
-  const wrappedEncoder = (val: T, buf?: Uint8Array, offset = 0) => {
-    if (!buf) {
-      const size = measure(val)
-      if (opts.target === 'node') {
-        buf = Buffer.allocUnsafe(size)
-      } else {
-        buf = new Uint8Array(size)
-      }
-    }
-    encodeFn(val, buf, offset)
-    return buf
-  }
-
-  // --- Decode Function Generation ---
-  let decodeUsedDeps = new Set<string>()
-  const decodeSrc = build((b) => {
-    const buf = b.raw<Uint8Array>('buf')
-    const offset = b.raw<number>('offset')
-    ensureNodeBuffer(b, buf)
-    const pos = b.let('pos', offset)
-    const cursor: JitCursor = {
-      buf,
-      pos,
-      increment: (n) => b.assign(pos, b.add(pos, n)),
-      use: (key) => {
-        decodeUsedDeps.add(key)
-        return b.global(key)
-      },
-    }
-    const res = jit.read({ c: cursor, b })
-    b.return(res)
-  })
-
-  const decodeDepsList = Array.from(decodeUsedDeps).join(', ')
-  const decodeFactorySrc = `
-    return function(buf, offset) {
-      ${decodeDepsList ? `const { ${decodeDepsList} } = deps;` : ''}
-      ${decodeSrc}
-    }
-  `
-
-  // eslint-disable-next-line no-new-func
-  const createDecodeFn = new Function('deps', decodeFactorySrc)
-  const decodeFn = createDecodeFn(deps) as (b: Uint8Array, o: number) => T
 
   return {
-    measure,
-    encode: wrappedEncoder,
-    decode: (buf, offset = 0) => decodeFn(buf, offset),
+    measure: measureFn,
+    encode: encodeFn,
+    decode: decodeFn,
   }
 }

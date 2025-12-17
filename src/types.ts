@@ -1,25 +1,57 @@
-import { Jit2Context, Ref } from './jit/index.js'
+import { Gen } from './jit/index.js'
 
-/** A buffer with a position pointer and shared DataView. */
-export type Cursor = { buf: Uint8Array; view: DataView; pos: number; buffer: Buffer } // Buffer only exists in Node.js
+export type Read<T, C> = (c: C) => T
+export type Reader<T, C> = (o: CompileOptions) => Read<T, C>
 
-export type Coder<T, C, S> = { write: (c: C, val: T) => void; read: (c: C) => T; size: (c: C, val: T) => S }
-export type JitCoder<T> = Coder<Ref<T>, Jit2Context, Ref<number>>
-export type RuntimeCoder<T> = Coder<T, Cursor, number>
+export type JitRead = (c: JitCursor) => Gen<{}, string>
+export type JitReader = (o: CompileOptions) => JitRead
 
-export type Codec<T> = {
-  name: string
-  runtime: (opts: CompileOptions) => RuntimeCoder<T>
-  jit: (opts: CompileOptions) => JitCoder<T>
+export type Write<T, C> = (c: C, val: T) => void
+export type Writer<T, C> = (o: CompileOptions) => Write<T, C>
+
+export type JitWrite = (c: JitCursor, val: string) => Gen<{}, void>
+export type JitWriter = (o: CompileOptions) => JitWrite
+
+export type Size<T, C> = (c: C, val: T) => number
+export type Sizer<T, C> = (o: CompileOptions) => Size<T, C>
+
+export type JitSize = (c: JitCursor, val: string) => Gen<{}, string>
+export type JitSizer = (o: CompileOptions) => JitSize
+
+export type RuntimeCursor = {
+  buf: Uint8Array
+  pos: number
+  // Only exists in the browser
+  view: DataView
+  // Only exists in Node.js
+  buffer: Buffer
 }
 
+export type JitCursor = {
+  buf: string
+  pos: string
+  view: () => string
+  buffer: () => string
+  advance: (bytes: number | string) => void
+}
+
+export type CodecImpls<T> = {
+  s: Sizer<T, RuntimeCursor>
+  wr: Reader<T, RuntimeCursor> // Web Read
+  ww: Writer<T, RuntimeCursor> // Web Write
+  nr: Reader<T, RuntimeCursor> // Node Read
+  nw: Writer<T, RuntimeCursor> // Node Write
+  js: JitSizer // JIT Sizer
+  jwr: JitReader // JIT Web Read
+  jww: JitWriter // JIT Web Write
+  jnr: JitReader // JIT Node Read
+  jnw: JitWriter // JIT Node Write
+}
+
+export type Codec<T> = { name: string } & Partial<CodecImpls<T>>
 export type FixedSize<T, N extends number = number> = Codec<T> & { size: N }
 
-export const isFixedSize = <T>(codec: Codec<T>): codec is FixedSize<T> => 'size' in codec
-
-export type BinCode<T, N extends number = number> = Codec<T> | FixedSize<T, N>
-
-export type TypeOf<T> = T extends Codec<infer D> ? D : never
+export type TypeOf<T extends Codec<any>> = T extends Codec<infer A> ? A : never
 
 export type Model<T> = {
   measure: (value: T) => number
@@ -27,23 +59,17 @@ export type Model<T> = {
   decode: (buffer: Uint8Array, offset?: number) => T
 }
 
-export type ListOptions = { varint?: boolean }
+export const codec: <const C extends Codec<any>>(c: C) => C = (c) => c
 
-export type Target = 'node' | 'web' | 'bun'
-
+export const isFixedSize = (c: Codec<any>): c is FixedSize<any> => 'size' in c && typeof (c as any).size === 'number'
 export type CompileOptions = {
-  /**
-   * - 'node': Uses Buffer API (faster in Node). Returns Buffer instance.
-   * - 'web': Uses DataView API. Returns Uint8Array.
-   * @default 'node' if Buffer is defined, otherwise 'web'
-   */
-  target?: Target
+  target: 'node' | 'web'
   /**
    * False: 300 into a u8 silently wraps to 44. (Fast)
    * True: 300 into a u8 throws an Error. (Safe)
    * @default false
    */
-  strictRange?: boolean
+  strictRange: boolean
   /**
    * If true, enables detailed error paths (e.g. ".users[4].age").
    * heavily impacts performance.
@@ -54,17 +80,17 @@ export type CompileOptions = {
    * Prevents "Allocation failed" crashes.
    * @default 1_000_000
    */
-  maxListLength?: number
+  maxListLength: number
   /**
    * SECURITY: Max allowed bytes for a single String.
    * Prevents "Allocation failed" crashes.
    * @default 10GB
    */
-  maxBytesLength?: number
+  maxBytesLength: number
   /**
    * If true, enables detailed error paths (e.g. ".users[4].age").
    * heavily impacts performance.
    * @default false
    */
-  debug?: boolean
+  debug: boolean
 }

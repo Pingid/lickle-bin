@@ -1,0 +1,59 @@
+import { JitReader, JitWriter, Reader, RuntimeCursor, Writer } from '../../types.js'
+import { SCRATCH_VIEW, SCRATCH_BUF } from '../helpers/index.js'
+import { stmt, ref, unique } from '../../jit/index.js'
+
+export const F16_S = 2
+
+export const f16wr =
+  (le?: boolean): Reader<number, RuntimeCursor> =>
+  () => {
+    return (c) => {
+      SCRATCH_BUF[0] = c.buf[c.pos]!
+      SCRATCH_BUF[1] = c.buf[c.pos + 1]!
+      const v = SCRATCH_VIEW.getFloat16(0, le)
+      c.pos += F16_S
+      return v
+    }
+  }
+
+export const f16ww =
+  (le?: boolean): Writer<number, RuntimeCursor> =>
+  () => {
+    return (c, v) => {
+      SCRATCH_VIEW.setFloat16(0, v, le)
+      c.buf[c.pos] = SCRATCH_BUF[0]!
+      c.buf[c.pos + 1] = SCRATCH_BUF[1]!
+      c.pos += F16_S
+    }
+  }
+
+export const f16jwr =
+  (le?: boolean): JitReader =>
+  () =>
+    function* f16jwr(c) {
+      const sv = yield* ref(SCRATCH_VIEW)
+      const sb = yield* ref(SCRATCH_BUF)
+      const v = yield* unique('v')
+      yield* stmt`${sb}[0] = ${c.buf}[${c.pos}]`
+      yield* stmt`${sb}[1] = ${c.buf}[${c.pos} + 1]`
+      yield* stmt`${v} = ${sv}.getFloat16(0, ${le ? 'true' : 'false'})`
+      c.advance(F16_S)
+      return v
+    }
+export const f16jww =
+  (le?: boolean): JitWriter =>
+  () =>
+    function* f16jww(c, v) {
+      const sv = yield* ref(SCRATCH_VIEW)
+      const sb = yield* ref(SCRATCH_BUF)
+      yield* stmt`${sv}.setFloat16(0, ${v}, ${le ? 'true' : 'false'})`
+      yield* stmt`${c.buf}[${c.pos}] = ${sb}[0]`
+      yield* stmt`${c.buf}[${c.pos} + 1] = ${sb}[1]`
+      c.advance(F16_S)
+    }
+
+export const f16nr = f16wr
+export const f16nw = f16ww
+
+export const f16jnr = f16jwr
+export const f16jnw = f16jww
