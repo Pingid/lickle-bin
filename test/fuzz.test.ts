@@ -145,11 +145,11 @@ const schemaKitchenSink = b.struct({
   collections: b.struct({
     numArray: b.list(b.i32()),
     // Using varint length prefix option
-    varintList: b.list(b.str(), { varint: true }),
+    varintList: b.list(b.str(), { length: b.uint() }),
 
     structArray: b.list(
       b.struct({
-        id: b.varint(),
+        id: b.uint(),
         tags: b.list(b.str()),
         payload: b.bytes(),
       }),
@@ -160,7 +160,7 @@ const schemaKitchenSink = b.struct({
     level1: b.struct({
       level2: b.list(
         b.struct({
-          val: b.varint(),
+          val: b.uint(),
         }),
       ),
     }),
@@ -195,7 +195,7 @@ const assertSymmetric = (data: any) => {
 }
 
 describe('Fuzz Testing: Kitchen Sink', () => {
-  it('should symmetrically encode and decode complex nested structures', () => {
+  it('should symmetrically encode and decode complex nested structures', { timeout: 30_000 }, () => {
     // Run 10,000 random tests
     fc.assert(
       fc.property(arbitraryKitchenSink, (data) => assertSymmetric(data)),

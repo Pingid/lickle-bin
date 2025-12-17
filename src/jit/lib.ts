@@ -1,246 +1,152 @@
-/**
- * A unique symbol used to simulate nominal typing for References.
- * This ensures Ref<string> cannot be passed to a function expecting Ref<number>.
- */
-declare const typeId: unique symbol
-
-/**
- * A Reference to a value in the generated code.
- * At runtime, this is just a wrapper around a string (the variable name).
- * At compile time, it carries the type information of the variable.
- */
-export type Ref<T> = {
-  readonly [typeId]: T
-  /** Returns the variable name or expression string. */
-  toString(): string
+export type Scope = {
+  ref: (value: any) => string
+  emit: (s: string) => void
+  unique: (hint: string) => string
+  indent: (cb: () => void) => void
+  collect: () => { code: string; refValues: any[]; refKeys: string[] }
 }
 
-/**
- * The underlying text-generation backend.
- * This decouples the builder from your specific `src/jit.ts` implementation,
- * allowing you to swap out the string generator if needed.
- */
-export interface CodeGenerator {
-  /** Generate a unique variable name (e.g. "v_1") */
-  var(prefix?: string): string
-  /** Push a statement line (handles indentation) */
-  stmt(code: string): void
-  /** Open a block (e.g. "if (...) {") and indent */
-  block(header: string, body: () => void): void
-}
-
-/**
- * A generic, typesafe builder for generating JavaScript code.
- */
-export type JitBuilder = {
-  // --- Values ---
-  /** Create a reference from a literal JS value (number, string, boolean). */
-  literal: <T extends string | number | boolean | bigint | null | undefined>(val: T) => Ref<T>
-  /** Create a reference from a raw piece of code. USE WITH CAUTION. */
-  raw: <T>(code: string) => Ref<T>
-  /** Reference to global objects (e.g., Math, Buffer). */
-  global: <T = any>(name: string) => Ref<T>
-
-  // --- Variables ---
-  /** Declare a `const` variable with an initial value. */
-  def: <T>(name: string, value: Ref<T> | T) => Ref<T>
-  /** Declare a `let` variable with an initial value. */
-  let: <T>(name: string, value: Ref<T> | T) => Ref<T>
-  /** Assign a new value to an existing variable or property. */
-  assign: <T>(target: Ref<T>, value: Ref<T> | T) => void
-
-  // --- Access ---
-  /** Access a property of an object: `obj.key` or `obj['key']`. */
-  prop: <T, K extends keyof T>(obj: Ref<T>, key: K | Ref<K>) => Ref<T[K]>
-  /** Access an array element: `arr[index]`. */
-  at: <T>(arr: Ref<ArrayLike<T> | Uint8Array>, index: Ref<number> | number) => Ref<T>
-
-  // --- Math ---
-  add: (a: Ref<number> | number, b: Ref<number> | number) => Ref<number>
-  sub: (a: Ref<number> | number, b: Ref<number> | number) => Ref<number>
-  mul: (a: Ref<number> | number, b: Ref<number> | number) => Ref<number>
-  div: (a: Ref<number> | number, b: Ref<number> | number) => Ref<number>
-  mod: (a: Ref<number> | number, b: Ref<number> | number) => Ref<number>
-
-  // --- Bitwise ---
-  shl: (a: Ref<number>, b: Ref<number> | number) => Ref<number>
-  shr: (a: Ref<number>, b: Ref<number> | number) => Ref<number>
-  ushr: (a: Ref<number>, b: Ref<number> | number) => Ref<number>
-  and: (a: Ref<number>, b: Ref<number> | number) => Ref<number>
-  or: (a: Ref<number>, b: Ref<number> | number) => Ref<number>
-  xor: (a: Ref<number>, b: Ref<number> | number) => Ref<number>
-  not: (a: Ref<number>) => Ref<number>
-
-  // --- Comparison ---
-  eq: <T>(a: Ref<T>, b: Ref<T> | T) => Ref<boolean>
-  neq: <T>(a: Ref<T>, b: Ref<T> | T) => Ref<boolean>
-  gt: <T>(a: Ref<T>, b: Ref<T> | T) => Ref<boolean>
-  lt: <T>(a: Ref<T>, b: Ref<T> | T) => Ref<boolean>
-  gte: <T>(a: Ref<T>, b: Ref<T> | T) => Ref<boolean>
-  lte: <T>(a: Ref<T>, b: Ref<T> | T) => Ref<boolean>
-
-  // --- Control Flow ---
-  /** Ternary expression: `cond ? then : otherwise` */
-  ternary: <T>(condition: Ref<boolean>, thenVal: Ref<T> | T, elseVal: Ref<T> | T) => Ref<T>
-  /** If statement. */
-  if: (condition: Ref<boolean>, thenBody: () => void, elseBody?: () => void) => void
-  /** While loop. */
-  while: (condition: () => Ref<boolean> | boolean, body: () => void) => void
-  /** For loop (standard C-style): `for (let i = 0; i < limit; i++)` */
-  for: (limit: Ref<number> | number, body: (i: Ref<number>) => void) => void
-  /** Throw an error. */
-  throw: (message: string) => void
-  /** Return a value. */
-  return: (value: Ref<any> | any) => void
-  /** Break loop */
-  break: () => void
-  /** Continue loop */
-  continue: () => void
-
-  // --- Functions ---
-  /** Call a function reference. */
-  call: <T>(fn: Ref<(...args: any[]) => T>, ...args: (Ref<any> | any)[]) => Ref<T>
-  /** Call a method on an object. */
-  callMethod: <T, K extends keyof T>(obj: Ref<T>, method: K, ...args: TParams<Params<T[K]>>) => Ref<Returns<T[K]>>
-  /** Execute an expression as a statement. */
-  exec: (val: Ref<any>) => void
-}
-
-type TParams<T> = { [K in keyof T]: T[K] | Ref<T[K]> }
-type Returns<T> = T extends (...args: any[]) => infer R ? R : never
-type Params<T> = T extends (...args: infer U) => any ? U : never
-
-// ============================================================================
-// Implementation
-// ============================================================================
-
-/**
- * Creates a JitBuilder bound to a specific code generator backend.
- */
-export const createJitBuilder = (gen: CodeGenerator): JitBuilder => {
-  // Helper: Cast any value to a string representation for code generation
-  const v = (val: any): string => {
-    if (val === null) return 'null'
-    if (val === undefined) return 'undefined'
-    // If it's a Reference object
-    if (typeof val === 'object' && 'toString' in val) return val.toString()
-    // If it's a string, wrap in quotes
-    if (typeof val === 'string') return JSON.stringify(val)
-    // Numbers, booleans, bigints
-    if (typeof val === 'bigint') return `${val}n`
-    return String(val)
-  }
-
-  // Helper: Create a phantom Ref object
-  const ref = <T>(str: string): Ref<T> =>
-    ({
-      toString: () => str,
-    }) as Ref<T>
+const createScope = (reserved: string[] = []): Scope => {
+  const used = new Set<string>(reserved)
+  const refs = new Map<any, string>()
+  const refValues: any[] = []
+  const counters = new Map<string, number>()
+  let indent = ''
+  const lines: string[] = []
 
   return {
-    literal: (val) => ref(v(val)),
-    raw: (code) => ref(code),
-    global: (name) => ref(name),
-
-    def: (name, val) => {
-      const id = gen.var(name)
-      gen.stmt(`const ${id} = ${v(val)}`)
-      return ref(id)
-    },
-    let: (name, val) => {
-      const id = gen.var(name)
-      gen.stmt(`let ${id} = ${v(val)}`)
-      return ref(id)
-    },
-    assign: (target, val) => {
-      gen.stmt(`${target} = ${v(val)}`)
-    },
-
-    prop: (obj, key) => {
-      // safe property access check
-      if (typeof key === 'string' && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(key)) {
-        return ref(`${obj}.${key}`)
+    ref: (value: any) => {
+      let refId = refs.get(value)
+      if (!refId) {
+        refId = `__r${refs.size}`
+        refs.set(value, refId)
+        refValues.push(value)
       }
-      return ref(`${obj}[${v(key)}]`)
+      return refId
     },
-    at: (arr, index) => ref(`${arr}[${v(index)}]`),
+    emit: (s: string) => {
+      lines.push(indent + s)
+    },
+    unique: (hint: string) => {
+      let count = counters.get(hint) ?? 0
+      let name = count === 0 ? hint : `${hint}_${count}`
 
-    add: (a, b) => ref(`(${v(a)} + ${v(b)})`),
-    sub: (a, b) => ref(`(${v(a)} - ${v(b)})`),
-    mul: (a, b) => ref(`(${v(a)} * ${v(b)})`),
-    div: (a, b) => ref(`(${v(a)} / ${v(b)})`),
-    mod: (a, b) => ref(`(${v(a)} % ${v(b)})`),
-
-    shl: (a, b) => ref(`(${v(a)} << ${v(b)})`),
-    shr: (a, b) => ref(`(${v(a)} >>> ${v(b)})`), // Always use unsigned right shift for binary safety
-    ushr: (a, b) => ref(`(${v(a)} >> ${v(b)})`),
-    and: (a, b) => ref(`(${v(a)} & ${v(b)})`),
-    or: (a, b) => ref(`(${v(a)} | ${v(b)})`),
-    xor: (a, b) => ref(`(${v(a)} ^ ${v(b)})`),
-    not: (a) => ref(`(~${v(a)})`),
-
-    eq: (a, b) => ref(`(${v(a)} === ${v(b)})`),
-    neq: (a, b) => ref(`(${v(a)} !== ${v(b)})`),
-    gt: (a, b) => ref(`(${v(a)} > ${v(b)})`),
-    lt: (a, b) => ref(`(${v(a)} < ${v(b)})`),
-    gte: (a, b) => ref(`(${v(a)} >= ${v(b)})`),
-    lte: (a, b) => ref(`(${v(a)} <= ${v(b)})`),
-
-    ternary: (cond, t, e) => ref(`(${v(cond)} ? ${v(t)} : ${v(e)})`),
-
-    if: (cond, thenBody, elseBody) => {
-      gen.block(`if (${v(cond)})`, thenBody)
-      if (elseBody) {
-        gen.block('else', elseBody)
+      while (used.has(name)) {
+        count++
+        name = `${hint}_${count}`
       }
+
+      counters.set(hint, count + 1)
+      used.add(name)
+      return name
     },
-
-    while: (condFn, body) => {
-      gen.block('while (true)', () => {
-        const cond = condFn()
-        if (cond !== true) {
-          gen.stmt(`if (!(${v(cond)})) break`)
-        }
-        body()
-      })
+    indent: (cb: () => void) => {
+      indent += '  '
+      cb()
+      indent = indent.slice(0, -2)
     },
-
-    for: (limit, body) => {
-      const i = gen.var('i')
-      gen.block(`for (let ${i} = 0; ${i} < ${v(limit)}; ${i}++)`, () => body(ref(i)))
-    },
-
-    throw: (msg) => gen.stmt(`throw new Error(${JSON.stringify(msg)})`),
-    return: (val) => gen.stmt(`return ${v(val)}`),
-    break: () => gen.stmt('break'),
-    continue: () => gen.stmt('continue'),
-
-    call: (fn, ...args) => ref(`${fn}(${args.map(v).join(', ')})`),
-    callMethod: (obj, method, ...args) => ref(`${obj}.${String(method)}(${args.map(v).join(', ')})`),
-    exec: (val) => gen.stmt(v(val)),
+    collect: () => ({
+      code: lines.join('\n'),
+      refValues,
+      refKeys: Array.from(refs.values()),
+    }),
   }
 }
 
-export const build = (fn: (gen: JitBuilder) => void) => {
-  const lines: string[] = []
-  let varCount = 0
-  let indentLevel = 0
+export type WithScope = { scope: Scope }
+export type Gen<Ctx, T = void> = Generator<void, T, Ctx>
 
-  const push = (str: string) => lines.push(`${'  '.repeat(indentLevel)}${str}`)
+export function* use<C, K extends keyof C>(dep: K): Gen<C, C[K]> {
+  const ctx: C = yield
+  return ctx[dep]
+}
 
-  const gen = createJitBuilder({
-    var: (prefix = 'v') => `${prefix}_${varCount++}`,
-    stmt: (code: string) => push(`${code};`),
+export function* scope<C extends { scope: Scope }>(): Gen<C, Scope> {
+  return yield* use('scope')
+}
 
-    block: (header: string, body: () => void) => {
-      push(`${header} {`)
-      indentLevel++
-      body()
-      indentLevel--
-      push(`}`)
-    },
-  })
+export function* ref<C extends WithScope, T>(value: T): Gen<C, any> {
+  const s = yield* scope()
+  return s.ref(value)
+}
 
-  fn(gen)
-  return lines.join('\n')
+export function* emit<C extends WithScope>(code: string): Gen<C, string> {
+  const s = yield* scope()
+  s.emit(code)
+  return code
+}
+
+export function* unique<C extends WithScope>(hint: string): Gen<C, string> {
+  const s = yield* scope()
+  return s.unique(hint)
+}
+
+export function* indent<C extends WithScope>(cb: Gen<C, void>): Gen<C, void> {
+  const ctx: C = yield
+  const s = yield* scope()
+  s.indent(() => runGen(ctx, cb))
+}
+
+type UtilityFactory<T> = (scope: Scope) => T
+type UtilityRegistry = Record<string, UtilityFactory<any>>
+type ContextFromRegistry<R extends UtilityRegistry> = { [K in keyof R]: ReturnType<R[K]> }
+
+export const compiler = (): CompilerBuilder<{}> => createBuilder({})
+
+export const utility = <T>(factory: UtilityFactory<T>): UtilityFactory<T> => factory
+
+export interface CompilerBuilder<C extends UtilityRegistry> {
+  with<K extends string, T>(key: K, factory: UtilityFactory<T>): CompilerBuilder<C & Record<K, UtilityFactory<T>>>
+  compile<F extends Fn>(
+    name: string,
+    args: ArgNames<F>,
+    body: (...args: Names<Params<F>>) => Gen<ContextFromRegistry<C> & WithScope, void>,
+  ): F
+}
+type Fn = (...args: any[]) => any
+type Params<F> = F extends (...args: infer A) => any ? A : never
+type Names<T extends any[]> = { [K in keyof T]: string }
+type Length<T extends any[]> = T['length']
+type ArgNames<F extends Fn> = Names<Params<F>> & { length: Length<Params<F>> }
+
+const createBuilder = <R extends UtilityRegistry>(registry: R): CompilerBuilder<R> => ({
+  with<K extends string, T>(key: K, factory: UtilityFactory<T>) {
+    return createBuilder({ ...registry, [key]: factory } as R & Record<K, UtilityFactory<T>>)
+  },
+
+  compile<F extends Fn>(
+    name: string,
+    args: ArgNames<F>,
+    body: (...args: Names<Params<F>>) => Gen<ContextFromRegistry<R> & WithScope, void>,
+  ): F {
+    const scope = createScope(args as string[])
+
+    // Build context with all registered utilities
+    const ctx = { scope } as ContextFromRegistry<R> & WithScope
+    for (const [key, factory] of Object.entries(registry)) {
+      ;(ctx as any)[key] = factory(scope)
+    }
+
+    scope.emit(`function ${name}(${args.join(', ')}) {`)
+    scope.indent(() => runGen(ctx, body(...(args as Names<Params<F>>))))
+    scope.emit('}')
+
+    const compiled = scope.collect()
+
+    try {
+      const factory = new Function(...compiled.refKeys, `return ${compiled.code}`)
+      const fn = factory(...compiled.refValues)
+      ;(fn as any)._code = compiled.code
+      return fn
+    } catch (e) {
+      console.error('JIT COMPILATION ERROR for', name + ':')
+      console.error(compiled.code)
+      throw e
+    }
+  },
+})
+
+export const runGen = <C>(ctx: C, gen: Gen<C, any>): void => {
+  let result = gen.next(ctx)
+  while (!result.done) result = gen.next(ctx)
 }

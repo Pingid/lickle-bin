@@ -1,8 +1,6 @@
-import * as codecs from './codec/index.js'
-import { compile } from './compile.js'
+export { struct } from './codec/composite/struct.js'
+export { tuple } from './codec/composite/tuple.js'
+export * from './targets/universal/index.js'
+export { compile } from './compile.js'
 
-export * from './codec/index.js'
-export * from './types.js'
-export { compile }
-
-export const t = { ...codecs, compile }
+export type { TypeOf } from './types.js'

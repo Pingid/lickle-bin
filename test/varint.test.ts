@@ -1,5 +1,5 @@
 import { it, expect, describe } from 'vitest'
-import { t } from '../src/index.js'
+import * as t from '../src/index.js'
 
 describe('VarInt', () => {
   const modes = [
@@ -10,7 +10,7 @@ describe('VarInt', () => {
   for (const { name, mode } of modes) {
     describe(name, () => {
       it('should encode and decode varints', () => {
-        const schema = t.varint()
+        const schema = t.uint()
         const model = t.compile(schema, { mode })
 
         const values = [0, 1, 127, 128, 255, 300, 16383, 16384, 1000000, Number.MAX_SAFE_INTEGER]
@@ -22,7 +22,7 @@ describe('VarInt', () => {
       })
 
       it('should respect varint option in list', () => {
-        const schema = t.list(t.u8(), { varint: true })
+        const schema = t.list(t.u8(), { length: t.uint() })
         const model = t.compile(schema, { mode })
 
         const value = [1, 2, 3]
@@ -36,7 +36,7 @@ describe('VarInt', () => {
       })
 
       it('should handle large list with varint length', () => {
-        const schema = t.list(t.u8(), { varint: true })
+        const schema = t.list(t.u8(), { length: t.uint() })
         const model = t.compile(schema, { mode })
 
         // 130 items (needs 2 bytes for length varint: 130 = 2 + 128)

@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 
-import { t, TypeOf } from '../src/index.js'
+import * as t from '../src/index.js'
 
 export const test = t.struct({
   u8: t.u8(),
@@ -42,7 +42,7 @@ export const test = t.struct({
 })
 
 it('should encode and decode', () => {
-  type Encode = TypeOf<typeof test>
+  type Encode = t.TypeOf<typeof test>
   const value: Encode = {
     u8: 10,
     u16: 10,
@@ -78,31 +78,31 @@ type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ?
 type Assert<T extends true> = T
 
 export type EncodeTypeInferTests = [
-  Assert<Equal<TypeOf<typeof test.shape.u8>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.u16>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.u32>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.i8>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.i16>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.i32>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.f32>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.f64>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.i64>, bigint>>,
-  Assert<Equal<TypeOf<typeof test.shape.u64>, bigint>>,
-  Assert<Equal<TypeOf<typeof test.shape.str>, string>>,
-  Assert<Equal<TypeOf<typeof test.shape.array>, string[]>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.u8>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.u16>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.u32>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.i8>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.i16>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.i32>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.f32>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.f64>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.i64>, bigint>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.u64>, bigint>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.str>, string>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.array>, string[]>>,
 ]
 
 export type DecodeTypeInferTests = [
-  Assert<Equal<TypeOf<typeof test.shape.u8>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.u16>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.u32>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.i8>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.i16>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.i32>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.f32>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.f64>, number>>,
-  Assert<Equal<TypeOf<typeof test.shape.i64>, bigint>>,
-  Assert<Equal<TypeOf<typeof test.shape.u64>, bigint>>,
-  Assert<Equal<TypeOf<typeof test.shape.str>, string>>,
-  Assert<Equal<TypeOf<typeof test.shape.array>, string[]>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.u8>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.u16>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.u32>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.i8>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.i16>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.i32>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.f32>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.f64>, number>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.i64>, bigint>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.u64>, bigint>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.str>, string>>,
+  Assert<Equal<t.TypeOf<typeof test.shape.array>, string[]>>,
 ]

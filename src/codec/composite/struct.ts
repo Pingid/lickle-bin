@@ -1,5 +1,19 @@
-import { Codec, Cursor, FixedSize, isFixedSize, CompileOptions, JitCoder } from '../../types.js'
+import {
+  codec,
+  isFixedSize,
+  Codec,
+  CompileOptions,
+  FixedSize,
+  Reader,
+  RuntimeCursor,
+  Writer,
+  JitReader,
+  JitWriter,
+  Sizer,
+  JitSizer,
+} from '../../types.js'
 import { ctx } from '../../error.js'
+import { stmt, ref, indent, emit, let_ } from '../../jit/index.js'
 
 type StructShape = Record<string, Codec<any>>
 type InferStruct<S extends StructShape> = { [K in keyof S]: S[K] extends Codec<infer U> ? U : never }
@@ -8,244 +22,225 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
 export type FixedSizeStruct<S extends StructShape> = FixedSize<Prettify<InferStruct<S>>> & { shape: S }
 export type Struct<S extends StructShape> = Codec<Prettify<InferStruct<S>>> & { shape: S }
 
-export const struct: {
+type StructFactory = {
   <S extends Record<string, FixedSize<any>>>(shape: S): FixedSizeStruct<S>
-  <S extends Record<string, Codec<any>>>(shape: S): Struct<S>
-} = (shape: Record<string, Codec<any>>) => {
-  const keys = Object.keys(shape)
+  <S extends StructShape>(shape: S): Struct<S>
+}
+
+export const struct: StructFactory = (s: any) => {
+  const keys: string[] = []
   let isFixed = true
   let size = 0
 
-  const fields = keys.map((key) => {
-    if (isFixed && isFixedSize(shape[key]!)) {
-      size += shape[key]!.size
+  for (const key in s) {
+    keys.push(key)
+    if (isFixed && isFixedSize(s[key]!)) {
+      size += s[key]!.size
     } else isFixed = false
-    return { key, codec: shape[key]! }
-  })
-
-  const codec: Codec<any> = {
-    name: 'struct',
-    runtime: (opts: CompileOptions) => {
-      const coders = fields.map((f) => ({ key: f.key, coder: f.codec.runtime(opts) }))
-
-      const write = opts.debug
-        ? (c: Cursor, val: Record<string, any>) => {
-            for (let i = 0; i < coders.length; i++) {
-              const { key, coder } = coders[i]!
-              ctx(key, () => coder.write(c, val[key]))
-            }
-          }
-        : (c: Cursor, val: Record<string, any>) => {
-            for (let i = 0; i < coders.length; i++) {
-              const { key, coder } = coders[i]!
-              coder.write(c, val[key])
-            }
-          }
-
-      const read = opts.debug
-        ? (c: Cursor) => {
-            const res: any = {}
-            for (let i = 0; i < coders.length; i++) {
-              const { key, coder } = coders[i]!
-              ctx(key, () => {
-                res[key] = coder.read(c)
-              })
-            }
-            return res
-          }
-        : optimizedStruct(coders.map((c) => ({ key: c.key, decode: c.coder.read })))
-
-      let sizeFn: (c: Cursor, val: any) => number
-      if (isFixed) {
-        sizeFn = () => size
-      } else {
-        const fieldSizers = fields.map((f) => {
-          if (isFixedSize(f.codec)) {
-            return { key: f.key, size: f.codec.size }
-          }
-          return { key: f.key, coder: f.codec.runtime(opts) }
-        })
-
-        sizeFn = (c: Cursor, val: Record<string, any>) => {
-          let sum = 0
-          for (let i = 0; i < fieldSizers.length; i++) {
-            const f = fieldSizers[i]!
-            if ('size' in f) {
-              sum += f.size
-            } else {
-              sum += f.coder.size(c, val[f.key])
-            }
-          }
-          return sum
-        }
-      }
-
-      return { write, read, size: sizeFn }
-    },
-
-    jit: (opts: CompileOptions): JitCoder<any> => {
-      const coders = fields.map((f) => ({ key: f.key, coder: f.codec.jit(opts) }))
-
-      const write = (ctx: any, val: any) => {
-        const { b } = ctx
-        for (let i = 0; i < coders.length; i++) {
-          const { key, coder } = coders[i]!
-          const prop = b.prop(val, key)
-          coder.write(ctx, prop)
-        }
-      }
-
-      const read = (ctx: any) => {
-        const { b } = ctx
-        
-        // Optim: If struct is small, use object literal?
-        // JitBuilder doesn't support object literal easily.
-        // We can create an object and assign properties.
-        
-        // const result = {}
-        const result = b.let('result', b.raw('{}'))
-        
-        for (let i = 0; i < coders.length; i++) {
-          const { key, coder } = coders[i]!
-          const val = coder.read(ctx)
-          b.assign(b.prop(result, key), val)
-        }
-        
-        return result
-      }
-      
-      const size = (ctx: any, val: any) => {
-         const { b } = ctx
-         let sum = b.literal(0)
-         
-         for (let i = 0; i < coders.length; i++) {
-            const { key, coder } = coders[i]!
-            const fieldVal = b.prop(val, key)
-            // Accumulate size
-            sum = b.add(sum, coder.size(ctx, fieldVal))
-         }
-         return sum
-      }
-
-      return { write, read, size }
-    },
   }
 
-  if (isFixed) (codec as unknown as FixedSizeStruct<Record<string, any>>).size = size
+  const rr: Reader<any, RuntimeCursor> = (o: CompileOptions) => {
+    const readers = keys.map((key) => (o.target === 'node' ? s[key]!.nr(o) : s[key]!.wr(o)))
+    if (o.debug) {
+      return (c: RuntimeCursor) => {
+        const res: any = {}
+        for (let i = 0; i < keys.length; i++) {
+          res[keys[i]!] = ctx(keys[i]!, () => readers[i]!(c))
+        }
+        return res
+      }
+    }
+    return optimizedRead(keys.map((key, i) => ({ key, decode: readers[i]! })))
+  }
 
-  return codec as any
+  const rw: Writer<any, RuntimeCursor> = (o) => {
+    const writers = keys.map((key) => (o.target === 'node' ? s[key]!.nw(o) : s[key]!.ww(o)))
+    return (c: RuntimeCursor, val: any) => {
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        if (o.debug) ctx(key, () => writers[i]!(c, val[key]))
+        else writers[i]!(c, val[key])
+      }
+    }
+  }
+
+  const jr: JitReader = (o) => {
+    const readers = keys.map((key) => (o.target === 'node' ? s[key]!.jnr(o) : s[key]!.jwr(o)))
+    return function* (c) {
+      const values: Record<string, string> = {}
+      for (let i = 0; i < keys.length; i++) {
+        values[keys[i]!] = yield* readers[i]!(c)
+      }
+      const literal = `{ ${Object.entries(values)
+        .map(([k, v]) => `${JSON.stringify(k)}: ${v}`)
+        .join(', ')} }`
+      return literal
+    }
+  }
+
+  const jw: JitWriter = (o) => {
+    const writers = keys.map((key) => (o.target === 'node' ? s[key]!.jnw(o) : s[key]!.jww(o)))
+    return function* (c, val) {
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        const writer = writers[i]!
+        if (o.debug) {
+          yield* emit(`${yield* ref(ctx)}("${key}", () => {`)
+          yield* indent(writer(c, `${val}[${JSON.stringify(key)}]`))
+          yield* emit('});')
+        } else yield* writer(c, `${val}[${JSON.stringify(key)}]`)
+      }
+    }
+  }
+
+  const sizer: Sizer<any, RuntimeCursor> = (o) => {
+    const sizers = keys.map((key) => {
+      const field = s[key]!
+      if (isFixedSize(field)) return null
+      return field.s ? field.s(o) : null
+    })
+
+    return (c, val) => {
+      let sum = 0
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        const field = s[key]!
+        if (isFixedSize(field)) sum += field.size
+        else sum += sizers[i]!(c, val[key])
+      }
+      return sum
+    }
+  }
+
+  const jitSizer: JitSizer = (o) => {
+    const sizers = keys.map((key) => {
+      const field = s[key]!
+      if (isFixedSize(field)) return null
+      return field.js ? field.js(o) : null
+    })
+
+    return function* (c, val) {
+      const sum = yield* let_('sum', '0')
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        const field = s[key]!
+        if (isFixedSize(field)) {
+          yield* stmt`${sum} += ${field.size}`
+        } else {
+          const fieldSize = yield* sizers[i]!(c, `${val}[${JSON.stringify(key)}]`)
+          yield* stmt`${sum} += ${fieldSize}`
+        }
+      }
+      return sum
+    }
+  }
+
+  return codec({
+    name: 'struct',
+    size: isFixed ? size : undefined,
+    wr: rr,
+    ww: rw,
+    nr: rr,
+    nw: rw,
+    jwr: jr,
+    jww: jw,
+    jnr: jr,
+    jnw: jw,
+    s: sizer,
+    js: jitSizer,
+  }) as any
 }
 
-const optimizedStruct = (fields: { key: string; decode: (c: Cursor) => any }[]) => {
+type FieldDecoder = { key: string; decode: (c: RuntimeCursor) => any }
+
+const optimizedRead = (fields: FieldDecoder[]) => {
   const len = fields.length
 
   if (len === 1) {
     const f0 = fields[0]!
-    return (c: Cursor) => {
-      const r: any = {}
-      r[f0.key] = f0.decode(c)
-      return r
-    }
+    return (c: RuntimeCursor) => ({ [f0.key]: f0.decode(c) })
   }
 
   if (len === 2) {
     const [f0, f1] = fields
-    return (c: Cursor) => {
-      const r: any = {}
-      r[f0!.key] = f0!.decode(c)
-      r[f1!.key] = f1!.decode(c)
-      return r
-    }
+    return (c: RuntimeCursor) => ({ [f0!.key]: f0!.decode(c), [f1!.key]: f1!.decode(c) })
   }
 
   if (len === 3) {
     const [f0, f1, f2] = fields
-    return (c: Cursor) => {
-      const r: any = {}
-      r[f0!.key] = f0!.decode(c)
-      r[f1!.key] = f1!.decode(c)
-      r[f2!.key] = f2!.decode(c)
-      return r
-    }
+    return (c: RuntimeCursor) => ({
+      [f0!.key]: f0!.decode(c),
+      [f1!.key]: f1!.decode(c),
+      [f2!.key]: f2!.decode(c),
+    })
   }
 
   if (len === 4) {
     const [f0, f1, f2, f3] = fields
-    return (c: Cursor) => {
-      const r: any = {}
-      r[f0!.key] = f0!.decode(c)
-      r[f1!.key] = f1!.decode(c)
-      r[f2!.key] = f2!.decode(c)
-      r[f3!.key] = f3!.decode(c)
-      return r
-    }
+    return (c: RuntimeCursor) => ({
+      [f0!.key]: f0!.decode(c),
+      [f1!.key]: f1!.decode(c),
+      [f2!.key]: f2!.decode(c),
+      [f3!.key]: f3!.decode(c),
+    })
   }
 
   if (len === 5) {
     const [f0, f1, f2, f3, f4] = fields
-    return (c: Cursor) => {
-      const r: any = {}
-      r[f0!.key] = f0!.decode(c)
-      r[f1!.key] = f1!.decode(c)
-      r[f2!.key] = f2!.decode(c)
-      r[f3!.key] = f3!.decode(c)
-      r[f4!.key] = f4!.decode(c)
-      return r
-    }
+    return (c: RuntimeCursor) => ({
+      [f0!.key]: f0!.decode(c),
+      [f1!.key]: f1!.decode(c),
+      [f2!.key]: f2!.decode(c),
+      [f3!.key]: f3!.decode(c),
+      [f4!.key]: f4!.decode(c),
+    })
   }
 
   if (len === 6) {
     const [f0, f1, f2, f3, f4, f5] = fields
-    return (c: Cursor) => {
-      const r: any = {}
-      r[f0!.key] = f0!.decode(c)
-      r[f1!.key] = f1!.decode(c)
-      r[f2!.key] = f2!.decode(c)
-      r[f3!.key] = f3!.decode(c)
-      r[f4!.key] = f4!.decode(c)
-      r[f5!.key] = f5!.decode(c)
-      return r
-    }
+    return (c: RuntimeCursor) => ({
+      [f0!.key]: f0!.decode(c),
+      [f1!.key]: f1!.decode(c),
+      [f2!.key]: f2!.decode(c),
+      [f3!.key]: f3!.decode(c),
+      [f4!.key]: f4!.decode(c),
+      [f5!.key]: f5!.decode(c),
+    })
   }
 
   if (len === 7) {
     const [f0, f1, f2, f3, f4, f5, f6] = fields
-    return (c: Cursor) => {
-      const r: any = {}
-      r[f0!.key] = f0!.decode(c)
-      r[f1!.key] = f1!.decode(c)
-      r[f2!.key] = f2!.decode(c)
-      r[f3!.key] = f3!.decode(c)
-      r[f4!.key] = f4!.decode(c)
-      r[f5!.key] = f5!.decode(c)
-      r[f6!.key] = f6!.decode(c)
-      return r
-    }
+    return (c: RuntimeCursor) => ({
+      [f0!.key]: f0!.decode(c),
+      [f1!.key]: f1!.decode(c),
+      [f2!.key]: f2!.decode(c),
+      [f3!.key]: f3!.decode(c),
+      [f4!.key]: f4!.decode(c),
+      [f5!.key]: f5!.decode(c),
+      [f6!.key]: f6!.decode(c),
+    })
   }
 
   if (len === 8) {
     const [f0, f1, f2, f3, f4, f5, f6, f7] = fields
-    return (c: Cursor) => {
-      const r: any = {}
-      r[f0!.key] = f0!.decode(c)
-      r[f1!.key] = f1!.decode(c)
-      r[f2!.key] = f2!.decode(c)
-      r[f3!.key] = f3!.decode(c)
-      r[f4!.key] = f4!.decode(c)
-      r[f5!.key] = f5!.decode(c)
-      r[f6!.key] = f6!.decode(c)
-      r[f7!.key] = f7!.decode(c)
-      return r
-    }
+    return (c: RuntimeCursor) => ({
+      [f0!.key]: f0!.decode(c),
+      [f1!.key]: f1!.decode(c),
+      [f2!.key]: f2!.decode(c),
+      [f3!.key]: f3!.decode(c),
+      [f4!.key]: f4!.decode(c),
+      [f5!.key]: f5!.decode(c),
+      [f6!.key]: f6!.decode(c),
+      [f7!.key]: f7!.decode(c),
+    })
   }
 
   // Fallback for larger structs
-  return (c: Cursor) => {
-    const result: any = {}
+  return (c: RuntimeCursor) => {
+    const res: any = {}
     for (let i = 0; i < len; i++) {
-      const field = fields[i]!
-      result[field.key] = field.decode(c)
+      res[fields[i]!.key] = fields[i]!.decode(c)
     }
-    return result
+    return res
   }
 }

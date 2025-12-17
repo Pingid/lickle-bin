@@ -1,11 +1,18 @@
 import { describe, it, expect } from 'vitest'
-import { BinCode } from '../types.js'
-import { t } from '../index.js'
+import { Codec, CompileOptions } from './types.js'
+import * as t from './index.js'
 
-const encodeDecode = <T>(codec: BinCode<T>, val: T, mode: 'jit' | 'runtime' = 'jit') => {
-  const model = t.compile(codec, { mode })
+const encodeDecode = <T>(codec: Codec<T>, val: T, opts: Partial<CompileOptions & { mode?: 'jit' | 'runtime' }>) => {
+  const model = t.compile(codec, opts)
   const buf = model.encode(val)
   return model.decode(buf)
+}
+
+const assertEncodeDecode = <T>(codec: Codec<T>, val: T) => {
+  expect(encodeDecode(codec, val, { mode: 'runtime', target: 'node' })).toEqual(val)
+  expect(encodeDecode(codec, val, { mode: 'runtime', target: 'web' })).toEqual(val)
+  expect(encodeDecode(codec, val, { mode: 'jit', target: 'node' })).toEqual(val)
+  expect(encodeDecode(codec, val, { mode: 'jit', target: 'web' })).toEqual(val)
 }
 
 describe('v2', () => {
@@ -21,7 +28,7 @@ describe('v2', () => {
     u64: t.u64(),
     f32: t.f32(),
     f64: t.f64(),
-    varint: t.varint(),
+    uint: t.uint(),
   })
 
   it('should encode and decode a simple struct', () => {
@@ -37,17 +44,15 @@ describe('v2', () => {
       u64: 10n,
       f32: 1.5,
       f64: 2.5,
-      varint: 123,
+      uint: 123,
     }
-
-    expect(encodeDecode(Sized, value, 'runtime')).toEqual(value)
-    expect(encodeDecode(Sized, value, 'jit')).toEqual(value)
+    assertEncodeDecode(Sized, value)
   })
 
   const Complex = t.struct({
     name: t.str(),
     tags: t.list(t.str()),
-    scores: t.list(t.u16(), { varint: true }),
+    scores: t.list(t.u16(), { length: t.uint() }),
     point: t.tuple([t.f32(), t.f32()]),
   })
 
@@ -58,8 +63,6 @@ describe('v2', () => {
       point: [1.0, 2.0] as [number, number],
       scores: [1, 2, 3],
     }
-
-    expect(encodeDecode(Complex, value, 'runtime')).toEqual(value)
-    expect(encodeDecode(Complex, value, 'jit')).toEqual(value)
+    assertEncodeDecode(Complex, value)
   })
 })

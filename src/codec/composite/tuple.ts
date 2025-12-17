@@ -1,121 +1,130 @@
-import { Codec, Cursor, FixedSize, isFixedSize, CompileOptions, JitCoder } from '../../types.js'
+import {
+  codec,
+  isFixedSize,
+  Codec,
+  FixedSize,
+  Reader,
+  RuntimeCursor,
+  Writer,
+  JitReader,
+  JitWriter,
+  Sizer,
+  JitSizer,
+} from '../../types.js'
 import { ctx } from '../../error.js'
+import { stmt, ref, indent, emit, let_, const_ } from '../../jit/index.js'
 
 type InferTuple<S extends Codec<any>[]> = { [K in keyof S]: S[K] extends Codec<infer U> ? U : never }
 
-export const tuple: {
-  <const S extends FixedSize<any>[]>(items: S): FixedSize<InferTuple<S>> & { shape: S }
-  <const S extends Codec<any>[]>(items: S): Codec<InferTuple<S>> & { shape: S }
-} = (items: Codec<any>[]) => {
-  const codec: Codec<any[]> = {
-    name: 'tuple',
-    runtime: (opts: CompileOptions) => {
-      const coders = items.map((c) => c.runtime(opts))
+export type FixedSizeTuple<S extends Codec<any>[]> = FixedSize<InferTuple<S>> & { shape: S }
+export type Tuple<S extends Codec<any>[]> = Codec<InferTuple<S>> & { shape: S }
 
-      const write = opts.debug
-        ? (c: Cursor, val: any[]) => {
-            for (let i = 0; i < coders.length; i++) {
-              ctx(i, () => coders[i]!.write(c, val[i]))
-            }
-          }
-        : (c: Cursor, val: any[]) => {
-            for (let i = 0; i < coders.length; i++) {
-              coders[i]!.write(c, val[i])
-            }
-          }
+type TupleFactory = {
+  <const S extends FixedSize<any>[]>(shape: S): FixedSizeTuple<S>
+  <const S extends Codec<any>[]>(shape: S): Tuple<S>
+}
 
-      const read = opts.debug
-        ? (c: Cursor) => {
-            const res = new Array(coders.length)
-            for (let i = 0; i < coders.length; i++) {
-              ctx(i, () => (res[i] = coders[i]!.read(c)))
-            }
-            return res as any[]
-          }
-        : (c: Cursor) => {
-            const res = new Array(coders.length)
-            for (let i = 0; i < coders.length; i++) {
-              res[i] = coders[i]!.read(c)
-            }
-            return res as any[]
-          }
+export const tuple: TupleFactory = (s: any) => {
+  let isFixed = true
+  let size = 0
 
-      const itemSizers = items.map((item) => {
-        if (isFixedSize(item)) {
-          return { size: item.size }
-        }
-        return { coder: item.runtime(opts) }
-      })
-
-      const size = (c: Cursor, val: any[]) => {
-        let sum = 0
-        for (let i = 0; i < itemSizers.length; i++) {
-          const s = itemSizers[i]!
-          if ('size' in s) {
-            sum += s.size
-          } else {
-            sum += s.coder.size(c, val[i])
-          }
-        }
-        return sum
-      }
-
-      return { write, read, size }
-    },
-
-    jit: (opts: CompileOptions): JitCoder<any[]> => {
-      const coders = items.map((f) => f.jit(opts))
-
-      const write = (ctx: any, val: any) => {
-        const { b } = ctx
-        for (let i = 0; i < coders.length; i++) {
-          const inline = coders[i]!
-          const item = b.at(val, i)
-          inline.write(ctx, item)
-        }
-      }
-
-      const read = (ctx: any) => {
-        const { b } = ctx
-        const arr = b.let('arr', b.raw(`new Array(${coders.length})`))
-        for (let i = 0; i < coders.length; i++) {
-          const inline = coders[i]!
-          const val = inline.read(ctx)
-          b.assign(b.at(arr, i), val)
-        }
-        return arr
-      }
-      
-      const size = (ctx: any, val: any) => {
-        const { b } = ctx
-        let sum = b.literal(0)
-        for (let i = 0; i < coders.length; i++) {
-            const inline = coders[i]!
-            const item = b.at(val, i)
-            sum = b.add(sum, inline.size(ctx, item))
-        }
-        return sum
-      }
-
-      return { write, read, size }
-    },
+  for (let i = 0; i < s.length; i++) {
+    if (isFixed && isFixedSize(s[i])) {
+      size += s[i].size
+    } else isFixed = false
   }
 
-  // Calculate fixed size if applicable
-  let fixedSize = 0
-  let isFixed = true
-  for (const item of items) {
-    if (isFixedSize(item)) {
-      fixedSize += item.size
-    } else {
-      isFixed = false
-      break
+  const sizer: Sizer<any, RuntimeCursor> = (o) => {
+    const sizers = s.map((c: Codec<any>) => (c.s ? c.s(o) : null))
+    return (c, val) => {
+      let sum = 0
+      for (let i = 0; i < s.length; i++) {
+        if (isFixedSize(s[i])) sum += s[i].size
+        else sum += sizers[i]!(c, val[i])
+      }
+      return sum
     }
   }
 
-  if (isFixed) {
-    ;(codec as unknown as FixedSize<any>).size = fixedSize
+  const js: JitSizer = (o) => {
+    const sizers = s.map((c: Codec<any>) => (c.js ? c.js(o) : null))
+    return function* (c, val) {
+      const sum = yield* let_('sum', '0')
+      for (let i = 0; i < s.length; i++) {
+        if (isFixedSize(s[i])) {
+          yield* stmt`${sum} += ${s[i].size}`
+        } else {
+          const itemSize = yield* sizers[i]!(c, `${val}[${i}]`)
+          yield* stmt`${sum} += ${itemSize}`
+        }
+      }
+      return sum
+    }
   }
 
-  return codec as any
+  const rr: Reader<any, RuntimeCursor> = (o) => {
+    const readers = s.map((c: Codec<any>) => (o.target === 'node' ? c.nr!(o) : c.wr!(o)))
+    return (c) => {
+      const res = new Array(s.length)
+      for (let i = 0; i < s.length; i++) {
+        if (o.debug) res[i] = ctx(i, () => readers[i]!(c))
+        else res[i] = readers[i]!(c)
+      }
+      return res
+    }
+  }
+
+  const rw: Writer<any, RuntimeCursor> = (o) => {
+    const writers = s.map((c: Codec<any>) => (o.target === 'node' ? c.nw!(o) : c.ww!(o)))
+    return (c, val) => {
+      for (let i = 0; i < s.length; i++) {
+        if (o.debug) ctx(i, () => writers[i]!(c, val[i]))
+        else writers[i]!(c, val[i])
+      }
+    }
+  }
+
+  const jr: JitReader = (o) => {
+    const readers = s.map((c: Codec<any>) => (o.target === 'node' ? c.jnr!(o) : c.jwr!(o)))
+    return function* (c) {
+      const v = yield* const_('v', `new Array(${s.length})`)
+      for (let i = 0; i < s.length; i++) {
+        const val = yield* readers[i]!(c)
+        if (o.debug) yield* stmt`${yield* ref(ctx)}(${i}, () => ${v}[${i}] = ${val})`
+        else yield* stmt`${v}[${i}] = ${val}`
+      }
+      return v
+    }
+  }
+
+  const jw: JitWriter = (o) => {
+    const writers = s.map((c: Codec<any>) => (o.target === 'node' ? c.jnw!(o) : c.jww!(o)))
+    return function* (c, val) {
+      for (let i = 0; i < s.length; i++) {
+        if (o.debug) {
+          yield* emit(`${yield* ref(ctx)}(${i}, () => {`)
+          yield* indent(writers[i]!(c, `${val}[${i}]`))
+          yield* emit('});')
+        } else {
+          yield* writers[i]!(c, `${val}[${i}]`)
+        }
+      }
+    }
+  }
+
+  return codec({
+    name: 'tuple',
+    shape: s,
+    size: isFixed ? size : undefined,
+    s: sizer,
+    js,
+    wr: rr,
+    ww: rw,
+    nr: rr,
+    nw: rw,
+    jwr: jr,
+    jww: jw,
+    jnr: jr,
+    jnw: jw,
+  }) as any
 }

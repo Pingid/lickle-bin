@@ -1,144 +1,222 @@
-import { CompileOptions, ListOptions, Codec, Cursor, FixedSize } from '../../types.js'
-import { varint, varintLength } from '../variable/varint.js'
+import {
+  isFixedSize,
+  Codec,
+  Reader,
+  RuntimeCursor,
+  Writer,
+  JitReader,
+  JitWriter,
+  Sizer,
+  JitSizer,
+} from '../../types.js'
+import { uintwr, uintww, uintnr, uintnw, uintjwr, uintjww, uintjnr, uintjnw, uints, uintjs } from '../primitive/uint.js'
+import { stmt, forIndex, let_, if_, panic, withDebug } from '../../jit/index.js'
 import { ctx, ErrorCode, fail } from '../../error.js'
-import { u32 } from '../primitives/int.js'
 
-export const list = <T>(inner: Codec<T>, listOpts?: ListOptions): Codec<T[]> => {
-  const codec: Codec<T[]> = {
-    name: `list<${inner.name}>`,
-    runtime: (opts: CompileOptions) => {
-      const lenCodec = listOpts?.varint ? varint() : u32()
-      const lenCoder = lenCodec.runtime(opts)
-      const innerCoder = inner.runtime(opts)
-      const maxLen = opts.maxListLength
+export type ListOptions = { length?: Codec<number> }
 
-      const write = opts.debug
-        ? (c: Cursor, val: T[]) => {
-            const len = val.length
-            lenCoder.write(c, len)
-            for (let i = 0; i < len; i++) {
-              ctx(i, () => innerCoder.write(c, val[i]!))
-            }
-          }
-        : (c: Cursor, val: T[]) => {
-            const len = val.length
-            lenCoder.write(c, len)
-            for (let i = 0; i < len; i++) innerCoder.write(c, val[i]!)
-          }
+export const lists =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Sizer<T[], RuntimeCursor> =>
+  (o) => {
+    const lenSizer = opts.length?.s ? opts.length.s(o) : uints()(o)
+    const innerSizer = inner.s ? inner.s(o) : null
+    const innerFixedSize = isFixedSize(inner) ? inner.size : null
 
-      const read = opts.debug
-        ? (c: Cursor) => {
-            const len = lenCoder.read(c)
-            if (maxLen !== undefined && len > maxLen) {
-              fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${maxLen}`, c.pos)
-            }
-            const arr = new Array(len)
-            for (let i = 0; i < len; i++) {
-              ctx(i, () => (arr[i] = innerCoder.read(c)))
-            }
-            return arr
-          }
-        : (c: Cursor) => {
-            const len = lenCoder.read(c)
-            if (maxLen !== undefined && len > maxLen) {
-              fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${maxLen}`, c.pos)
-            }
-            const arr = new Array(len)
-            for (let i = 0; i < len; i++) {
-              arr[i] = innerCoder.read(c)
-            }
-            return arr
-          }
-
-      let size: (c: Cursor, val: T[]) => number
-      if ('size' in inner) {
-        const itemSize = (inner as FixedSize<any>).size
-        size = (_c: Cursor, val: T[]) => {
-          let sum = listOpts?.varint ? varintLength(val.length) : 4
-          sum += val.length * itemSize
-          return sum
-        }
-      } else {
-        size = (c: Cursor, val: T[]) => {
-          let sum = listOpts?.varint ? varintLength(val.length) : 4
-          for (let i = 0; i < val.length; i++) {
-            sum += innerCoder.size(c, val[i]!)
-          }
-          return sum
+    return (c, val) => {
+      let size = lenSizer!(c, val.length)
+      if (innerFixedSize !== null) {
+        size += val.length * innerFixedSize
+      } else if (innerSizer) {
+        for (let i = 0; i < val.length; i++) {
+          size += innerSizer(c, val[i]!)
         }
       }
-
-      return { write, read, size }
-    },
-
-    jit: (opts: CompileOptions) => {
-      const innerJit = inner.jit(opts)
-      const lenCodec = listOpts?.varint ? varint() : u32()
-      const lenJit = lenCodec.jit(opts)
-
-      const write = (ctx: any, val: any) => {
-        const { b } = ctx
-        const len = b.prop(val, 'length')
-        
-        lenJit.write(ctx, len)
-
-        b.for(len, (i) => {
-            const item = b.at(val, i)
-            innerJit.write(ctx, item)
-        })
-      }
-
-      const read = (ctx: any) => {
-        const { c, b } = ctx
-        
-        const len = lenJit.read(ctx)
-
-        if (opts.maxListLength !== undefined && opts.maxListLength < Infinity) {
-          b.if(b.gt(len, opts.maxListLength), () => {
-            b.throw('Max list length exceeded')
-          })
-        }
-
-        // const arr = new Array(len)
-        // b.literal(Array) doesn't work.
-        // b.global('Array') works.
-        // b.new(Array, len)? JitBuilder doesn't have `new`.
-        // I can add `new` to JitBuilder or use `raw`.
-        // Or just `[]` and push? `new Array(len)` is better for sizing.
-        
-        // I'll add `new` to JitBuilder or use raw `new Array(...)`.
-        const arr = b.let('arr', b.raw(`new Array(${len})`))
-
-        b.for(len, (i) => {
-          const item = innerJit.read(ctx)
-          b.assign(b.at(arr, i), item)
-        })
-        
-        return arr
-      }
-      
-      const size = (ctx: any, val: any) => {
-          const { b } = ctx
-          const len = b.prop(val, 'length')
-          
-          let sum = lenJit.size(ctx, len)
-          
-          // If fixed size, multiply
-          if (isFixedSize(inner)) {
-             sum = b.add(sum, b.mul(len, inner.size))
-          } else {
-             // Loop and sum
-             b.for(len, (i) => {
-                 const item = b.at(val, i)
-                 b.assign(sum, b.add(sum, innerJit.size(ctx, item)))
-             })
-          }
-          return sum
-      }
-
-      return { write, read, size }
-    },
+      return size
+    }
   }
 
-  return codec
-}
+export const listjs =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): JitSizer =>
+  (o) => {
+    const lenJitSizer = opts.length?.js ? opts.length?.js(o) : uintjs()(o)
+    const innerJitSizer = inner.js ? inner.js(o) : null
+    const innerFixedSize = isFixedSize(inner) ? inner.size : null
+
+    return function* (c, val) {
+      const len = yield* let_('len', `${val}.length`)
+      const size = yield* let_('size', `${yield* lenJitSizer!(c, len)}`)
+
+      if (innerFixedSize !== null) {
+        yield* stmt`${size} += ${len} * ${innerFixedSize}`
+      } else if (innerJitSizer) {
+        yield* forIndex(len, function* (i) {
+          const itemSize = yield* innerJitSizer(c, `${val}[${i}]`)
+          yield* stmt`${size} += ${itemSize}`
+        })
+      }
+      return size
+    }
+  }
+
+export const listwr =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Reader<T[], RuntimeCursor> =>
+  (o) => {
+    const lenReader = opts.length?.wr ? opts.length?.wr(o) : uintwr()(o)
+    const innerReader = inner.wr!(o)
+
+    return (c) => {
+      const len = lenReader(c)
+      if (o.maxListLength !== Infinity && len > o.maxListLength) {
+        fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${o.maxListLength}`)
+      }
+      const arr = new Array(len)
+      for (let i = 0; i < len; i++) {
+        if (o.debug) arr[i] = ctx(i, () => innerReader(c))
+        else arr[i] = innerReader(c)
+      }
+      return arr
+    }
+  }
+
+export const listnr =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Reader<T[], RuntimeCursor> =>
+  (o) => {
+    const lenReader = opts.length?.nr ? opts.length?.nr(o) : uintnr()(o)
+    const innerReader = inner.nr!(o)
+
+    return (c) => {
+      const len = lenReader(c)
+      if (o.maxListLength !== Infinity && len > o.maxListLength) {
+        fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${o.maxListLength}`)
+      }
+      const arr = new Array(len)
+      for (let i = 0; i < len; i++) {
+        if (o.debug) arr[i] = ctx(i, () => innerReader(c))
+        else arr[i] = innerReader(c)
+      }
+      return arr
+    }
+  }
+
+export const listww =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Writer<T[], RuntimeCursor> =>
+  (o) => {
+    const lenWriter = opts.length?.ww ? opts.length?.ww(o) : uintww()(o)
+    const innerWriter = inner.ww!(o)
+    return (c, val) => {
+      const len = val.length
+      lenWriter(c, len)
+      for (let i = 0; i < len; i++) {
+        if (o.debug) ctx(i, () => innerWriter(c, val[i]!))
+        else innerWriter(c, val[i]!)
+      }
+    }
+  }
+
+export const listnw =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Writer<T[], RuntimeCursor> =>
+  (o) => {
+    const lenWriter = opts.length?.nw ? opts.length?.nw(o) : uintnw()(o)
+    const innerWriter = inner.nw!(o)
+
+    return (c, val) => {
+      const len = val.length
+      lenWriter(c, len)
+      for (let i = 0; i < len; i++) {
+        if (o.debug) ctx(i, () => innerWriter(c, val[i]!))
+        else innerWriter(c, val[i]!)
+      }
+    }
+  }
+
+export const listjwr =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): JitReader =>
+  (o) => {
+    const lenReader = opts.length?.jwr ? opts.length?.jwr(o) : uintjwr()(o)
+    const innerReader = inner.jwr!(o)
+
+    return function* (c) {
+      const len = yield* let_('len', yield* lenReader(c))
+
+      if (o.maxListLength !== Infinity) {
+        yield* if_(`${len} > ${o.maxListLength}`, function* () {
+          yield* panic(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${o.maxListLength}`)
+        })
+      }
+
+      const arr = yield* let_('arr', `new Array(${len})`)
+
+      yield* forIndex(len, function* (i) {
+        const val = yield* innerReader(c)
+        yield* withDebug(o, i, function* () {
+          yield* stmt`${arr}[${i}] = ${val}`
+        })
+      })
+
+      return arr
+    }
+  }
+
+export const listjnr =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): JitReader =>
+  (o) => {
+    const lenReader = opts.length?.jnr ? opts.length?.jnr(o) : uintjnr()(o)
+    const innerReader = inner.jnr!(o)
+
+    return function* (c) {
+      const len = yield* let_('len', yield* lenReader(c))
+
+      if (o.maxListLength !== Infinity) {
+        yield* if_(`${len} > ${o.maxListLength}`, function* () {
+          yield* panic(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${o.maxListLength}`)
+        })
+      }
+
+      const arr = yield* let_('arr', `new Array(${len})`)
+
+      yield* forIndex(len, function* (i) {
+        const val = yield* innerReader(c)
+        yield* withDebug(o, i, function* () {
+          yield* stmt`${arr}[${i}] = ${val}`
+        })
+      })
+
+      return arr
+    }
+  }
+
+export const listjww =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): JitWriter =>
+  (o) => {
+    const lenWriter = opts.length?.jww ? opts.length?.jww(o) : uintjww()(o)
+    const innerWriter = inner.jww!(o)
+
+    return function* (c, val) {
+      const len = yield* let_('len', `${val}.length`)
+      yield* lenWriter(c, len)
+
+      yield* forIndex(len, function* (i) {
+        yield* withDebug(o, i, function* () {
+          yield* innerWriter(c, `${val}[${i}]`)
+        })
+      })
+    }
+  }
+
+export const listjnw =
+  <T>(inner: Codec<T>, opts: ListOptions = {}): JitWriter =>
+  (o) => {
+    const lenWriter = opts.length?.jnw ? opts.length?.jnw(o) : uintjnw()(o)
+    const innerWriter = inner.jnw!(o)
+
+    return function* (c, val) {
+      const len = yield* let_('len', `${val}.length`)
+      yield* lenWriter(c, len)
+
+      yield* forIndex(len, function* (i) {
+        yield* withDebug(o, i, function* () {
+          yield* innerWriter(c, `${val}[${i}]`)
+        })
+      })
+    }
+  }
