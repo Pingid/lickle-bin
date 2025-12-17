@@ -1,10 +1,10 @@
-import { Jit2Context, Ref } from './jit/index.js'
+import { JitContext, Ref } from './jit/index.js'
 
 /** A buffer with a position pointer and shared DataView. */
 export type Cursor = { buf: Uint8Array; view: DataView; pos: number; buffer: Buffer } // Buffer only exists in Node.js
 
 export type Coder<T, C, S> = { write: (c: C, val: T) => void; read: (c: C) => T; size: (c: C, val: T) => S }
-export type JitCoder<T> = Coder<Ref<T>, Jit2Context, Ref<number>>
+export type JitCoder<T> = Coder<Ref<T>, JitContext, Ref<number>>
 export type RuntimeCoder<T> = Coder<T, Cursor, number>
 
 export type Codec<T> = {

@@ -55,38 +55,43 @@ export const bytes = (): Codec<Uint8Array> => ({
       // Length is 4 bytes BE
       const len = b.prop(v, 'length')
 
-      b.assign(b.at(c.buf, c.pos), b.shr(len, 24))
-      b.assign(b.at(c.buf, b.add(c.pos, 1)), b.shr(len, 16))
-      b.assign(b.at(c.buf, b.add(c.pos, 2)), b.shr(len, 8))
-      b.assign(b.at(c.buf, b.add(c.pos, 3)), len)
+      b.assign(b.at(c.buffer('array'), c.pos), b.op(len, '>>>', 24))
+      b.assign(b.at(c.buffer('array'), b.op(c.pos, '+', 1)), b.op(len, '>>>', 16))
+      b.assign(b.at(c.buffer('array'), b.op(c.pos, '+', 2)), b.op(len, '>>>', 8))
+      b.assign(b.at(c.buffer('array'), b.op(c.pos, '+', 3)), len)
       c.increment(4)
-      b.exec(b.callMethod(c.buf, 'set', v, c.pos))
+      b.exec(b.callMethod(c.buffer('array'), 'set', v, c.pos))
       c.increment(len)
     },
     read: ({ c, b }) => {
       // Read length 4 bytes BE
-      const b0 = b.at(c.buf, c.pos)
-      const b1 = b.at(c.buf, b.add(c.pos, 1))
-      const b2 = b.at(c.buf, b.add(c.pos, 2))
-      const b3 = b.at(c.buf, b.add(c.pos, 3))
+      const b0 = b.at(c.buffer('array'), c.pos)
+      const b1 = b.at(c.buffer('array'), b.op(c.pos, '+', 1))
+      const b2 = b.at(c.buffer('array'), b.op(c.pos, '+', 2))
+      const b3 = b.at(c.buffer('array'), b.op(c.pos, '+', 3))
 
-      const len = b.let('len', b.or(b.or(b.shl(b0, 24), b.shl(b1, 16)), b.or(b.shl(b2, 8), b3)))
+      const len = b.let(
+        'len',
+        b.op(b.op(b.op(b0, '<<', 24), '|', b.op(b1, '<<', 16)), '|', b.op(b.op(b2, '<<', 8), '|', b3)),
+      )
       // Force unsigned
-      b.assign(len, b.shr(len, 0))
+      b.assign(len, b.op(len, '>>>', 0))
 
       c.increment(4)
 
       if (opts.maxBytesLength !== undefined && opts.maxBytesLength < Infinity) {
-        b.if(b.gt(len, opts.maxBytesLength), () => b.throw(`Bytes length exceeds max ${opts.maxBytesLength}`))
+        b.if(b.op(len, '>', opts.maxBytesLength as number), () =>
+          b.throw(`Bytes length exceeds max ${opts.maxBytesLength}`),
+        )
       }
 
-      const end = b.add(c.pos, len)
-      const v = b.def('v', b.callMethod(c.buf, 'slice', c.pos, end))
+      const end = b.op(c.pos, '+', len)
+      const v = b.def('v', b.callMethod(c.buffer('array'), 'slice', c.pos, end))
 
       b.assign(c.pos, end)
 
       return v as any // Ref<Uint8Array>
     },
-    size: ({ b }, v) => b.add(4, b.prop(v, 'byteLength')),
+    size: ({ b }, v) => b.op(4, '+', b.prop(v, 'byteLength')),
   }),
 })

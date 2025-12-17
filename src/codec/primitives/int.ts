@@ -70,28 +70,32 @@ export const i16 = (opts?: { le?: boolean }): FixedSize<number> => {
     jit: () => bitwise(2, le, true),
     range: [-32768, 32767],
     buffer: {
-      enc: (_opts) =>
-        le
-          ? (c, v) => {
-              c.buffer.writeInt16LE(v, c.pos)
-              c.pos += 2
-            }
-          : (c, v) => {
-              c.buffer.writeInt16BE(v, c.pos)
-              c.pos += 2
-            },
-      dec: (_opts) =>
-        le
-          ? (c) => {
-              const v = c.buffer.readInt16LE(c.pos)
-              c.pos += 2
-              return v
-            }
-          : (c) => {
-              const v = c.buffer.readInt16BE(c.pos)
-              c.pos += 2
-              return v
-            },
+      enc: (_opts) => {
+        if (le)
+          return (c) => {
+            const v = c.buffer.readInt16LE(c.pos)
+            c.pos += 2
+            return v
+          }
+        return (c) => {
+          const v = c.buffer.readInt16BE(c.pos)
+          c.pos += 2
+          return v
+        }
+      },
+      dec: (_opts) => {
+        if (le)
+          return (c) => {
+            const v = c.buffer.readInt16LE(c.pos)
+            c.pos += 2
+            return v
+          }
+        return (c) => {
+          const v = c.buffer.readInt16BE(c.pos)
+          c.pos += 2
+          return v
+        }
+      },
     },
     view: {
       enc: (_opts) => (c, v) => {
@@ -461,9 +465,7 @@ const createCodec = <T extends number | bigint>(opts: {
       let check: ((val: T) => void) | undefined
       if (opts.strictRange && range) {
         check = (val: T) => {
-          if (val < range[0] || val > range[1]) {
-            fail(ErrorCode.OVERFLOW, `Value ${val} out of range for ${name}`)
-          }
+          if (val < range[0] || val > range[1]) fail(ErrorCode.OVERFLOW, `Value ${val} out of range for ${name}`)
         }
       }
 
@@ -515,8 +517,8 @@ const createCodec = <T extends number | bigint>(opts: {
           ...impl,
           write: (ctx, val) => {
             const { b } = ctx
-            b.if(b.lt<bigint | number>(val, range[0]), () => b.throw(`Value out of range for ${name}`))
-            b.if(b.gt<bigint | number>(val, range[1]), () => b.throw(`Value out of range for ${name}`))
+            b.if(b.op(val, '<', range[0]), () => b.throw(`Value out of range for ${name}`))
+            b.if(b.op(val, '>', range[1]), () => b.throw(`Value out of range for ${name}`))
             impl.write(ctx, val)
           },
         }
@@ -533,9 +535,9 @@ const bitwise = (size: number, le: boolean, signed: boolean): JitCoder<number> =
   write: ({ c, b }, v) => {
     for (let i = 0; i < size; i++) {
       const shift = le ? i * 8 : (size - 1 - i) * 8
-      const val = shift === 0 ? v : b.shr(v, shift)
-      const idx = i === 0 ? c.pos : b.add(c.pos, i)
-      b.assign(b.at(c.buf, idx), val)
+      const val = shift === 0 ? v : b.op(v, '>>', shift)
+      const idx = i === 0 ? c.pos : b.op(c.pos, '+', i)
+      b.assign(b.at(c.buffer('array'), idx), val)
     }
     c.increment(size)
   },
@@ -543,27 +545,27 @@ const bitwise = (size: number, le: boolean, signed: boolean): JitCoder<number> =
     const parts: Ref<number>[] = []
     for (let i = 0; i < size; i++) {
       const shift = le ? i * 8 : (size - 1 - i) * 8
-      const idx = i === 0 ? c.pos : b.add(c.pos, i)
-      const byteVal = b.at(c.buf, idx)
-      const part = shift === 0 ? byteVal : b.shl(byteVal, shift)
+      const idx = i === 0 ? c.pos : b.op(c.pos, '+', i)
+      const byteVal = b.at(c.buffer('array'), idx)
+      const part = shift === 0 ? byteVal : b.op(byteVal, '<<', shift)
       parts.push(part)
     }
 
     // Combine parts with OR
     let expr = parts[0]!
     for (let i = 1; i < parts.length; i++) {
-      expr = b.or(expr, parts[i]!)
+      expr = b.op(expr, '|', parts[i]!)
     }
 
     if (signed) {
       const bitDiff = 32 - size * 8
       if (bitDiff > 0) {
         // Sign extension: (x << bitDiff) >> bitDiff
-        expr = b.ushr(b.shl(expr, bitDiff), bitDiff)
+        expr = b.op(b.op(expr, '<<', bitDiff), '>>>', bitDiff)
       }
     } else {
       // Unsigned: x >>> 0
-      expr = b.shr(expr, 0)
+      expr = b.op(expr, '>>>', 0)
     }
 
     const val = b.def('val', expr)
@@ -579,11 +581,11 @@ const scratch = <T extends number | bigint>(bytes: number, suffix: string, le: b
     const sView = c.use('scratchView')
 
     // sView.setSuffix(0, v, le)
-    b.exec(b.callMethod(sView, `set${suffix}` as any, b.literal(0), v, b.literal(le)))
+    b.exec(b.callMethod(sView, `set${suffix}` as any, 0, v, le))
 
     for (let i = 0; i < bytes; i++) {
       // c.buf[c.pos + i] = sArr[i]
-      b.assign(b.at(c.buf, b.add(c.pos, i)), b.at(sArr, i))
+      b.assign(b.at(c.buffer('array'), b.op(c.pos, '+', i)), b.at(sArr, i))
     }
     c.increment(bytes)
   },
@@ -593,29 +595,10 @@ const scratch = <T extends number | bigint>(bytes: number, suffix: string, le: b
 
     for (let i = 0; i < bytes; i++) {
       // sArr[i] = c.buf[c.pos + i]
-      b.assign(b.at(sArr, i), b.at(c.buf, b.add(c.pos, i)))
+      b.assign(b.at(sArr, i), b.at(c.buffer('array'), b.op(c.pos, '+', i)))
     }
 
     const val = b.callMethod<DataView, any>(sView, `get${suffix}` as any, b.literal(0), b.literal(le))
-    const v = b.def('v', val as Ref<T>)
-    c.increment(bytes)
-    return v
-  },
-})
-
-const node = <T extends number | bigint>(bytes: number, suffix: string, le?: boolean): JitCoder<T> => ({
-  size: ({ b }) => b.literal(bytes),
-  write: ({ c, b }, v) => {
-    let method = `write${suffix}`
-    if (le !== undefined) method += le ? 'LE' : 'BE'
-    // c.buf.method(v, c.pos)
-    b.exec(b.callMethod(c.buf as unknown as Ref<Buffer>, method as any, v, c.pos))
-    c.increment(bytes)
-  },
-  read: ({ c, b }) => {
-    let method = `read${suffix}`
-    if (le !== undefined) method += le ? 'LE' : 'BE'
-    const val = b.callMethod(c.buf as unknown as Ref<Buffer>, method as any, c.pos)
     const v = b.def('v', val as Ref<T>)
     c.increment(bytes)
     return v

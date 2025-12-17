@@ -1,7 +1,7 @@
 import { isFixedSize, BinCode, CompileOptions, Model, Cursor } from './types.js'
-import { build, JitBuilder, Ref } from './jit/lib.js'
-import { JitCursor } from './jit/index.js'
 import { resolveTarget } from './utils.js'
+import { JitCursor } from './jit/index.js'
+import { build } from './jit/lib.js'
 
 const DEFAULT_COMPILE_OPTIONS: CompileOptions = {
   strictRange: false,
@@ -21,20 +21,18 @@ const createCursor = (buf: Uint8Array, offset = 0): Cursor => {
   }
 }
 
-// Shared dependencies for JIT compiled functions
-const scratchBuf = new Uint8Array(8)
-const deps = {
-  scratchBuf,
-  scratchView: new DataView(scratchBuf.buffer),
-  encoder: new TextEncoder(),
-  decoder: new TextDecoder(),
-}
-
 export const compile = <T>(
   rootCodec: BinCode<T>,
   userOpts: { mode?: 'jit' | 'runtime' } & CompileOptions = {},
 ): Model<T> => {
   const DUMMY_CURSOR = createCursor(new Uint8Array(0))
+  const scratchBuf = new Uint8Array(8)
+  const deps = {
+    scratchBuf,
+    scratchView: new DataView(scratchBuf.buffer),
+    encoder: new TextEncoder(),
+    decoder: new TextDecoder(),
+  }
 
   const opts = {
     ...DEFAULT_COMPILE_OPTIONS,
@@ -51,10 +49,7 @@ export const compile = <T>(
     return {
       measure,
       encode: (val: T, buf?: Uint8Array, offset = 0) => {
-        if (!buf) {
-          const size = measure(val)
-          buf = new Uint8Array(size)
-        }
+        if (!buf) buf = new Uint8Array(measure(val))
         const c = createCursor(buf, offset)
         runtime.write(c, val)
         return c.buf
@@ -65,25 +60,6 @@ export const compile = <T>(
 
   const jit = rootCodec.jit(opts)
 
-  // Helper to inject Buffer coercion for Node.js targets
-  const ensureNodeBuffer = (b: JitBuilder, bufRef: Ref<Buffer>) => {
-    if (opts.target === 'node') {
-      const notBuffer = b.not(b.prop(bufRef, 'write'))
-      b.if(notBuffer, () => {
-        const Buf = b.global('Buffer')
-        b.assign(
-          bufRef,
-          b.call(
-            b.prop(Buf, 'from'),
-            b.prop(bufRef, 'buffer'),
-            b.prop(bufRef, 'byteOffset'),
-            b.prop(bufRef, 'byteLength'),
-          ),
-        )
-      })
-    }
-  }
-
   // --- Encode Function Generation ---
   let encodeUsedDeps = new Set<string>()
   const encodeSrc = build((b) => {
@@ -91,14 +67,12 @@ export const compile = <T>(
     const buf = b.raw<Uint8Array>('buf')
     const offset = b.raw<number>('offset')
 
-    ensureNodeBuffer(b, buf)
-
     const pos = b.let<number>('pos', offset)
 
     const cursor: JitCursor = {
-      buf,
+      buffer: () => buf,
       pos,
-      increment: (n) => b.assign(pos, b.add(pos, n)),
+      increment: (n) => b.assign(pos, b.op(pos, '+', n)),
       use: (key) => {
         encodeUsedDeps.add(key)
         return b.global(key)
@@ -139,12 +113,12 @@ export const compile = <T>(
   const decodeSrc = build((b) => {
     const buf = b.raw<Uint8Array>('buf')
     const offset = b.raw<number>('offset')
-    ensureNodeBuffer(b, buf)
+
     const pos = b.let('pos', offset)
     const cursor: JitCursor = {
       buf,
       pos,
-      increment: (n) => b.assign(pos, b.add(pos, n)),
+      increment: (n) => b.assign(pos, b.op(pos, '+', n)),
       use: (key) => {
         decodeUsedDeps.add(key)
         return b.global(key)

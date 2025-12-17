@@ -9,12 +9,11 @@ export const bool = (): FixedSize<boolean> => ({
 
 const jit: JitCoder<boolean> = {
   write: ({ c, b }, v) => {
-    b.assign(b.at(c.buf, c.pos), b.ternary(v, 1, 0))
+    b.assign(b.at(c.buffer('array'), c.pos), b.ternary(v, 1, 0))
     c.increment(1)
   },
   read: ({ c, b }) => {
-    // const v = c.buf[c.pos] !== 0
-    const val = b.def('val', b.neq(b.at(c.buf, c.pos), 0))
+    const val = b.def('val', b.op(b.at(c.buffer('array'), c.pos), '!==', 0))
     c.increment(1)
     return val
   },

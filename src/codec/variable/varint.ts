@@ -30,70 +30,67 @@ export const varint = (): Codec<number> => ({
   }),
   jit: (opts: CompileOptions) => ({
     write: ({ c, b }, v) => {
-      if (opts.strictRange) {
-        b.if(b.lt(v, 0), () => {
-            b.throw('VarInt must be non-negative')
-        })
-      }
-      
+      if (opts.strictRange) b.if(b.op(v, '<', 0), () => b.throw('VarInt must be non-negative'))
       const val = b.let('val', v)
-      
-      b.while(() => b.gt(val, 127), () => {
-        // c.buf[c.pos] = (val & 127) | 128
-        b.assign(b.at(c.buf, c.pos), b.or(b.and(val, 127), 128))
-        c.increment(1)
-        // val = Math.floor(val / 128)
-        b.assign(val, b.callMethod(b.global('Math'), 'floor', b.div(val, 128)))
-      })
-      
-      // c.buf[c.pos] = val
-      b.assign(b.at(c.buf, c.pos), val)
+      b.while(
+        () => b.op(val, '>', 127),
+        () => {
+          // c.buf[c.pos] = (val & 127) | 128
+          b.assign(b.at(c.buffer('array'), c.pos), b.op(b.op(val, '&', 127), '|', 128))
+          c.increment(1)
+          b.assign(val, b.callMethod(b.global('Math'), 'floor', b.op(val, '/', 128)))
+        },
+      )
+      b.assign(b.at(c.buffer('array'), c.pos), val)
       c.increment(1)
     },
     read: ({ c, b }) => {
       const v = b.let('v', 0)
       const shift = b.let('shift', 0)
-      
-      b.while(() => true, () => {
-        const byte = b.def('byte', b.at(c.buf, c.pos))
-        c.increment(1)
-        
-        // v += (byte & 0x7f) * (2 ** shift)
-        // We use Math.pow(2, shift) or 1 << shift? 
-        // 1 << shift is int32. Varints can be larger (53 bits safe integer).
-        // 2 ** shift is safer.
-        const multiplier = b.callMethod(b.global('Math'), 'pow', 2, shift)
-        const part = b.mul(b.and(byte, 0x7f), multiplier)
-        b.assign(v, b.add(v, part))
-        
-        // if ((byte & 0x80) === 0) break
-        b.if(b.eq(b.and(byte, 0x80), 0), () => {
+
+      b.while(
+        () => true,
+        () => {
+          const byte = b.def('byte', b.at(c.buffer('array'), c.pos))
+          c.increment(1)
+
+          // v += (byte & 0x7f) * (2 ** shift)
+          // We use Math.pow(2, shift) or 1 << shift?
+          // 1 << shift is int32. Varints can be larger (53 bits safe integer).
+          // 2 ** shift is safer.
+          const multiplier = b.callMethod(b.global('Math'), 'pow', 2, shift)
+          const part = b.op(b.op(byte, '&', 0x7f), '*', multiplier)
+          b.assign(v, b.op(v, '+', part))
+
+          // if ((byte & 0x80) === 0) break
+          b.if(b.op(b.op(byte, '&', 0x80), '===', 0), () => {
             b.break()
-        })
-        
-        b.assign(shift, b.add(shift, 7))
-      })
-      
+          })
+
+          b.assign(shift, b.op(shift, '+', 7))
+        },
+      )
+
       return v
     },
     size: ({ b }, v) => {
-        /*
-          if (v < 128) return 1
-          if (v < 16384) return 2
-          ...
-        */
-        // Since `size` returns `Ref<number>`, we need an expression.
-        // Nested ternaries.
-        
-        return b.ternary(b.lt(v, 128), 1,
-          b.ternary(b.lt(v, 16384), 2,
-            b.ternary(b.lt(v, 2097152), 3,
-              b.ternary(b.lt(v, 268435456), 4, 
-                b.literal(5) // Simplify for now or go full length
-              )
-            )
-          )
-        )
+      return b.ternary(
+        b.op(v, '<', 128),
+        1,
+        b.ternary(
+          b.op(v, '<', 16384),
+          2,
+          b.ternary(
+            b.op(v, '<', 2097152),
+            3,
+            b.ternary(
+              b.op(v, '<', 268435456),
+              4,
+              b.literal(5), // Simplify for now or go full length
+            ),
+          ),
+        ),
+      )
     },
   }),
 })
