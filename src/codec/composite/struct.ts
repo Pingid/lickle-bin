@@ -13,7 +13,7 @@ import {
   JitSizer,
 } from '../../types.js'
 import { ctx } from '../../error.js'
-import { stmt, ref, indent, emit, let_ } from '../../jit/index.js'
+import { stmt, let_, withDebug } from '../../jit/index.js'
 
 type StructShape = Record<string, Codec<any>>
 type InferStruct<S extends StructShape> = { [K in keyof S]: S[K] extends Codec<infer U> ? U : never }
@@ -27,7 +27,7 @@ type StructFactory = {
   <S extends StructShape>(shape: S): Struct<S>
 }
 
-export const struct: StructFactory = (s: any) => {
+export const struct: StructFactory = (s: Record<string, Codec<any>>) => {
   const keys: string[] = []
   let isFixed = true
   let size = 0
@@ -40,7 +40,7 @@ export const struct: StructFactory = (s: any) => {
   }
 
   const rr: Reader<any, RuntimeCursor> = (o: CompileOptions) => {
-    const readers = keys.map((key) => (o.target === 'node' ? s[key]!.nr(o) : s[key]!.wr(o)))
+    const readers = keys.map((key) => (o.target === 'node' ? s[key]!.nr!(o) : s[key]!.wr!(o)))
     if (o.debug) {
       return (c: RuntimeCursor) => {
         const res: any = {}
@@ -54,7 +54,7 @@ export const struct: StructFactory = (s: any) => {
   }
 
   const rw: Writer<any, RuntimeCursor> = (o) => {
-    const writers = keys.map((key) => (o.target === 'node' ? s[key]!.nw(o) : s[key]!.ww(o)))
+    const writers = keys.map((key) => (o.target === 'node' ? s[key]!.nw!(o) : s[key]!.ww!(o)))
     return (c: RuntimeCursor, val: any) => {
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i]!
@@ -65,11 +65,13 @@ export const struct: StructFactory = (s: any) => {
   }
 
   const jr: JitReader = (o) => {
-    const readers = keys.map((key) => (o.target === 'node' ? s[key]!.jnr(o) : s[key]!.jwr(o)))
+    const readers = keys.map((key) => (o.target === 'node' ? s[key]!.jnr!(o) : s[key]!.jwr!(o)))
     return function* (c) {
       const values: Record<string, string> = {}
       for (let i = 0; i < keys.length; i++) {
-        values[keys[i]!] = yield* readers[i]!(c)
+        yield* withDebug(o, keys[i]!, function* () {
+          values[keys[i]!] = yield* readers[i]!(c)
+        })
       }
       const literal = `{ ${Object.entries(values)
         .map(([k, v]) => `${JSON.stringify(k)}: ${v}`)
@@ -79,24 +81,26 @@ export const struct: StructFactory = (s: any) => {
   }
 
   const jw: JitWriter = (o) => {
-    const writers = keys.map((key) => (o.target === 'node' ? s[key]!.jnw(o) : s[key]!.jww(o)))
+    const writers = keys.map((key) => (o.target === 'node' ? s[key]!.jnw!(o) : s[key]!.jww!(o)))
     return function* (c, val) {
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i]!
         const writer = writers[i]!
-        if (o.debug) {
-          yield* emit(`${yield* ref(ctx)}("${key}", () => {`)
-          yield* indent(writer(c, `${val}[${JSON.stringify(key)}]`))
-          yield* emit('});')
-        } else yield* writer(c, `${val}[${JSON.stringify(key)}]`)
+        yield* withDebug(o, key, function* () {
+          yield* writer(c, `${val}[${JSON.stringify(key)}]`)
+        })
       }
     }
   }
 
   const sizer: Sizer<any, RuntimeCursor> = (o) => {
+    if (isFixed) {
+      return () => {
+        return size
+      }
+    }
     const sizers = keys.map((key) => {
       const field = s[key]!
-      if (isFixedSize(field)) return null
       return field.s ? field.s(o) : null
     })
 
@@ -113,24 +117,33 @@ export const struct: StructFactory = (s: any) => {
   }
 
   const jitSizer: JitSizer = (o) => {
+    if (isFixed) {
+      return function* () {
+        return `${size}`
+      }
+    }
+
     const sizers = keys.map((key) => {
       const field = s[key]!
-      if (isFixedSize(field)) return null
       return field.js ? field.js(o) : null
     })
 
     return function* (c, val) {
       const sum = yield* let_('sum', '0')
+      let fixed = 0
+      let variable: string[] = []
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i]!
         const field = s[key]!
         if (isFixedSize(field)) {
-          yield* stmt`${sum} += ${field.size}`
+          fixed += field.size
         } else {
           const fieldSize = yield* sizers[i]!(c, `${val}[${JSON.stringify(key)}]`)
-          yield* stmt`${sum} += ${fieldSize}`
+          variable.push(fieldSize)
         }
       }
+      const all = [...variable, fixed]
+      if (variable.length || fixed) yield* stmt`${sum} += (${all.join(' + ')})`
       return sum
     }
   }

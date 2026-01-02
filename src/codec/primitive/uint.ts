@@ -50,6 +50,8 @@ export const uintjwr = (): JitReader => (o) => {
 
     yield* stmt`${byte} = ${c.buf}[${c.offset()}]`
     c.advance(1)
+    c.flush()
+
     yield* if_(`(${byte} & 0x80) === 0`, function* () {
       yield* stmt`${v} = ${byte}`
     })
@@ -57,6 +59,7 @@ export const uintjwr = (): JitReader => (o) => {
       yield* stmt`${v} = ${byte} & 0x7f`
       yield* stmt`${shift} = 7`
       yield* while_('true', function* () {
+        // Same pattern inside the loop
         yield* stmt`${byte} = ${c.buf}[${c.offset()}]`
         c.advance(1)
         yield* stmt`${v} += (${byte} & 0x7f) * 2 ** ${shift}`
@@ -75,6 +78,7 @@ export const uintjww = (): JitWriter => (o) => {
     if (o.strictRange) yield* rangeCheck(v, RANGE[0], RANGE[1], ErrorCode.OVERFLOW)
 
     const val = yield* unique('val')
+    c.flush()
     yield* if_(`${v} < 128`, function* () {
       yield* stmt`${c.buf}[${c.offset()}] = ${v}`
       c.advance(1)
@@ -131,6 +135,7 @@ export const uintjnr = (): JitReader => (o) => {
 
     yield* stmt`${byte} = ${buf}[${c.offset()}]`
     c.advance(1)
+    c.flush()
     yield* if_(`(${byte} & 0x80) === 0`, function* () {
       yield* stmt`${v} = ${byte}`
     })
@@ -157,6 +162,7 @@ export const uintjnw = (): JitWriter => (o) => {
 
     const val = yield* unique('val')
     const buf = c.buffer()
+    c.flush()
     yield* if_(`${v} < 128`, function* () {
       yield* stmt`${buf}[${c.offset()}] = ${v}`
       c.advance(1)

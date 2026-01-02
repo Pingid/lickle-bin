@@ -24,10 +24,7 @@ export const byteswr = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
     const len = lenReader(c)
     if (o.maxBytesLength !== Infinity && len > o.maxBytesLength)
       fail(ErrorCode.OVERFLOW, `Bytes length ${len} exceeds max ${o.maxBytesLength}`)
-
-    // Create a copy of the slice
-    const start = c.view.byteOffset + c.pos
-    const res = new Uint8Array(c.view.buffer.slice(start, start + len))
+    const res = c.buf.subarray(c.pos, c.pos + len)
     c.pos += len
     return res
   }
@@ -37,7 +34,7 @@ export const bytesww = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
   const lenWriter = uintww()(o)
   return (c, v) => {
     lenWriter(c, v.length)
-    new Uint8Array(c.view.buffer, c.view.byteOffset + c.pos, v.length).set(v)
+    c.buf.set(v, c.pos)
     c.pos += v.length
   }
 }
@@ -54,8 +51,7 @@ export const bytesjwr = (): JitReader => (o) => {
       }\`)`
     }
 
-    const start = yield* const_('start', `${c.buf}.byteOffset + ${c.offset()}`)
-    const res = yield* const_('res', `new Uint8Array(${c.buf}.buffer.slice(${start}, ${start} + ${len}))`)
+    const res = yield* const_('res', `${c.buf}.subarray(${c.offset()}, ${c.offset()} + ${len})`)
 
     c.advance(len)
     return res
@@ -66,7 +62,8 @@ export const bytesjww = (): JitWriter => (o) => {
   const lenWriter = uintjww()(o)
   return function* (c, v) {
     const len = yield* const_('len', `${v}.length`)
-    yield* lenWriter(c, len)
+    yield* lenWriter(c, `${v}.length`)
+    yield* stmt`${c.buf}.set(${v}, ${c.offset()})`
     c.advance(len)
   }
 }
@@ -78,14 +75,7 @@ export const bytesnr = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
     if (o.maxBytesLength !== Infinity && len > o.maxBytesLength)
       fail(ErrorCode.OVERFLOW, `Bytes length ${len} exceeds max ${o.maxBytesLength}`)
 
-    // Create a copy in Node.js buffer
-    const start = c.pos
-    const end = start + len
-    // Buffer.subarray references same memory, but we often want a copy for safety/immutability if buffer is reused?
-    // User might expect a Uint8Array.
-    // Buffer is a Uint8Array.
-    // copying is safer for small buffers to avoid retaining large slab.
-    const res = new Uint8Array(c.buffer.subarray(start, end))
+    const res = c.buf.subarray(c.pos, c.pos + len)
     c.pos += len
     return res
   }
@@ -111,7 +101,7 @@ export const bytesjnr = (): JitReader => (o) => {
       }\`)`
     }
 
-    const res = yield* const_('res', `new Uint8Array(${c.buffer()}.subarray(${c.offset()}, ${c.offset()} + ${len}))`)
+    const res = yield* const_('res', `new Uint8Array(${c.buf}.subarray(${c.offset()}, ${c.offset()} + ${len}))`)
     c.advance(len)
     return res
   }

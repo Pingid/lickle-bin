@@ -11,8 +11,8 @@ import {
   Sizer,
   JitSizer,
 } from '../../types.js'
+import { stmt, let_, const_, withDebug } from '../../jit/index.js'
 import { ctx } from '../../error.js'
-import { stmt, ref, indent, emit, let_, const_ } from '../../jit/index.js'
 
 type InferTuple<S extends Codec<any>[]> = { [K in keyof S]: S[K] extends Codec<infer U> ? U : never }
 
@@ -87,27 +87,25 @@ export const tuple: TupleFactory = (s: any) => {
   const jr: JitReader = (o) => {
     const readers = s.map((c: Codec<any>) => (o.target === 'node' ? c.jnr!(o) : c.jwr!(o)))
     return function* (c) {
-      const v = yield* const_('v', `new Array(${s.length})`)
-      for (let i = 0; i < s.length; i++) {
+      const res = yield* const_('res', `new Array(${s.length})`)
+
+      for (let i = 0; i < readers.length; i++) {
         const val = yield* readers[i]!(c)
-        if (o.debug) yield* stmt`${yield* ref(ctx)}(${i}, () => ${v}[${i}] = ${val})`
-        else yield* stmt`${v}[${i}] = ${val}`
+        yield* withDebug(o, i, function* () {
+          yield* stmt`${res}[${i}] = ${val}`
+        })
       }
-      return v
+      return res
     }
   }
 
   const jw: JitWriter = (o) => {
     const writers = s.map((c: Codec<any>) => (o.target === 'node' ? c.jnw!(o) : c.jww!(o)))
     return function* (c, val) {
-      for (let i = 0; i < s.length; i++) {
-        if (o.debug) {
-          yield* emit(`${yield* ref(ctx)}(${i}, () => {`)
-          yield* indent(writers[i]!(c, `${val}[${i}]`))
-          yield* emit('});')
-        } else {
+      for (let i = 0; i < writers.length; i++) {
+        yield* withDebug(o, i, function* () {
           yield* writers[i]!(c, `${val}[${i}]`)
-        }
+        })
       }
     }
   }
