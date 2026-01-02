@@ -17,14 +17,14 @@ export const boolww: Writer<boolean, RuntimeCursor> = () => (c, val) => {
 export const booljwr: JitReader = () =>
   function* booljwr(c) {
     const v = yield* unique('v')
-    yield* stmt`${v} = ${c.buf}[${c.pos}] !== 0`
+    yield* stmt`${v} = ${c.buf}[${c.offset()}] !== 0`
     c.advance(1)
     return v
   }
 
 export const booljww: JitWriter = () =>
   function* booljww(c, v) {
-    yield* stmt`${c.buf}[${c.pos}] = ${v} ? 1 : 0`
+    yield* stmt`${c.buf}[${c.offset()}] = ${v} ? 1 : 0`
     c.advance(1)
   }
 

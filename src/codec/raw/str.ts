@@ -73,7 +73,7 @@ export const strjwr = (): JitReader => (o) => {
       yield* stmt`if (${len} > ${o.maxBytesLength}) ${failRef}('OVERFLOW', \`String length \${${len}} exceeds max ${o.maxBytesLength}\`)`
     }
 
-    const sub = yield* const_('sub', `${c.buf}.subarray(${c.pos}, ${c.pos} + ${len})`)
+    const sub = yield* const_('sub', `${c.buf}.subarray(${c.offset()}, ${c.offset()} + ${len})`)
     const s = yield* const_('s', `${yield* ref(TEXT_DECODER)}.decode(${sub})`)
     c.advance(len)
     return s
@@ -85,7 +85,7 @@ export const strjww = (): JitWriter => (o) => {
   return function* (c, v) {
     const len = yield* const_('len', `${yield* ref(genericUtf8Length)}(${v})`)
     yield* lenWriter(c, len)
-    const sub = yield* const_('sub', `${c.buf}.subarray(${c.pos}, ${c.pos} + ${len})`)
+    const sub = yield* const_('sub', `${c.buf}.subarray(${c.offset()}, ${c.offset()} + ${len})`)
     yield* stmt`${yield* ref(TEXT_ENCODER)}.encodeInto(${v}, ${sub})`
     c.advance(len)
   }
@@ -123,7 +123,7 @@ export const strjnr = (): JitReader => (o) => {
       yield* stmt`if (${len} > ${o.maxBytesLength}) ${failRef}('OVERFLOW', \`String length \${${len}} exceeds max ${o.maxBytesLength}\`)`
     }
 
-    const s = yield* const_('s', `${c.buffer()}.toString('utf8', ${c.pos}, ${c.pos} + ${len})`)
+    const s = yield* const_('s', `${c.buffer()}.toString('utf8', ${c.offset()}, ${c.offset()} + ${len})`)
     c.advance(len)
     return s
   }
@@ -135,7 +135,7 @@ export const strjnw = (): JitWriter => (o) => {
     const len = yield* const_('len', `${yield* ref(Buffer.byteLength)}(${v})`)
     yield* lenWriter(c, len)
 
-    yield* stmt`${c.buffer()}.write(${v}, ${c.pos}, ${len}, 'utf8')`
+    yield* stmt`${c.buffer()}.write(${v}, ${c.offset()}, ${len}, 'utf8')`
     c.advance(len)
   }
 }

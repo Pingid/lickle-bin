@@ -38,10 +38,10 @@ export const f32jwr =
       const sv = yield* ref(SCRATCH_VIEW)
       const sb = yield* ref(SCRATCH_BUF)
       const v = yield* unique('v')
-      yield* stmt`${sb}[0] = ${c.buf}[${c.pos}]`
-      yield* stmt`${sb}[1] = ${c.buf}[${c.pos} + 1]`
-      yield* stmt`${sb}[2] = ${c.buf}[${c.pos} + 2]`
-      yield* stmt`${sb}[3] = ${c.buf}[${c.pos} + 3]`
+      yield* stmt`${sb}[0] = ${c.buf}[${c.offset()}]`
+      yield* stmt`${sb}[1] = ${c.buf}[${c.offset(1)}]`
+      yield* stmt`${sb}[2] = ${c.buf}[${c.offset(2)}]`
+      yield* stmt`${sb}[3] = ${c.buf}[${c.offset(3)}]`
       yield* stmt`${v} = ${sv}.getFloat32(0, ${le ? 'true' : 'false'})`
       c.advance(F32_S)
       return v
@@ -53,10 +53,10 @@ export const f32jww =
       const sv = yield* ref(SCRATCH_VIEW)
       const sb = yield* ref(SCRATCH_BUF)
       yield* stmt`${sv}.setFloat32(0, ${v}, ${le ? 'true' : 'false'})`
-      yield* stmt`${c.buf}[${c.pos}] = ${sb}[0]`
-      yield* stmt`${c.buf}[${c.pos} + 1] = ${sb}[1]`
-      yield* stmt`${c.buf}[${c.pos} + 2] = ${sb}[2]`
-      yield* stmt`${c.buf}[${c.pos} + 3] = ${sb}[3]`
+      yield* stmt`${c.buf}[${c.offset()}] = ${sb}[0]`
+      yield* stmt`${c.buf}[${c.offset(1)}] = ${sb}[1]`
+      yield* stmt`${c.buf}[${c.offset(2)}] = ${sb}[2]`
+      yield* stmt`${c.buf}[${c.offset(3)}] = ${sb}[3]`
       c.advance(F32_S)
     }
 
