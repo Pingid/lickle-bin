@@ -1,6 +1,5 @@
 import { Gen, WithScope, indent, emit, unique, ref } from './lib.js'
 import { ctx, ErrorCode, fail } from '../error.js'
-import { JitCursor } from '../types.js'
 
 export function* forIndex<C extends WithScope>(len: number | string, inner: (i: string) => Gen<C, void>): Gen<C, void> {
   const i = yield* unique('i')
@@ -94,32 +93,4 @@ export function* rangeCheck<C extends WithScope>(
   yield* if_(conditions.join(' || '), function* () {
     yield* panic(code, `Value ${v} out of range`)
   })
-}
-
-/**
- * Groups multiple codec operations and flattens their pointer increments
- * into a single instruction at the end.
- */
-export function* withBlock<C extends WithScope>(cursor: JitCursor, fn: (bc: JitCursor) => Gen<C, void>): Gen<C, void> {
-  let staticOffset = 0
-
-  const bc: JitCursor = {
-    ...cursor,
-    offset: (n = 0) => cursor.offset(staticOffset + n),
-    advance: (n: number | string) => {
-      // If we receive a string increment OR a 0, we MUST sync the real cursor
-      if (typeof n === 'string' || n === 0) {
-        if (staticOffset > 0) {
-          cursor.advance(staticOffset)
-          staticOffset = 0
-        }
-        if (n !== 0) cursor.advance(n)
-      } else {
-        staticOffset += n
-      }
-    },
-  }
-
-  yield* fn(bc)
-  if (staticOffset > 0) cursor.advance(staticOffset)
 }

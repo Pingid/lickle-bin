@@ -18,7 +18,11 @@ export type ListOptions = { length?: Codec<number> }
 export const lists =
   <T>(inner: Codec<T>, opts: ListOptions = {}): Sizer<T[], RuntimeCursor> =>
   (o) => {
-    const lenSizer = opts.length?.s ? opts.length.s(o) : uints()(o)
+    const lenSizer = opts.length
+      ? isFixedSize(opts.length)
+        ? () => (opts.length as any).size
+        : opts.length.s!(o)
+      : uints()(o)
     const innerSizer = inner.s ? inner.s(o) : null
     const innerFixedSize = isFixedSize(inner) ? inner.size : null
 
@@ -38,13 +42,15 @@ export const lists =
 export const listjs =
   <T>(inner: Codec<T>, opts: ListOptions = {}): JitSizer =>
   (o) => {
-    const lenJitSizer = opts.length?.js ? opts.length?.js(o) : uintjs()(o)
+    const lenFixedSize = opts.length && isFixedSize(opts.length) ? (opts.length as any).size : null
+    const lenJitSizer = lenFixedSize === null ? (opts.length?.js ? opts.length.js(o) : uintjs()(o)) : null
     const innerJitSizer = inner.js ? inner.js(o) : null
     const innerFixedSize = isFixedSize(inner) ? inner.size : null
 
     return function* (c, val) {
       const len = yield* let_('len', `${val}.length`)
-      const size = yield* let_('size', `${yield* lenJitSizer!(c, len)}`)
+      const sizeInit = lenFixedSize !== null ? String(lenFixedSize) : (yield* lenJitSizer!(c, len))
+      const size = yield* let_('size', sizeInit)
 
       if (innerFixedSize !== null) {
         yield* stmt`${size} += ${len} * ${innerFixedSize}`

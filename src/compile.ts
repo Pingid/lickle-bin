@@ -4,8 +4,20 @@ import { compiler, if_, let_, ref, scope, Scope, stmt } from './jit/index.js'
 const isNode = typeof Buffer !== 'undefined'
 
 const createJitCursor = (c: Scope, pos: string, buf: string): JitCursor => {
+  let staticOffset = 0
+  let directMode = false
   let usedBuffer = false
   let usedView = false
+
+  const advance = (n: number | string) => c.emit(`${pos} += ${n};`)
+  const flush = () => {
+    if (staticOffset > 0) {
+      advance(staticOffset)
+      staticOffset = 0
+    }
+    directMode = true
+  }
+
   return {
     buf: buf,
     view: () => {
@@ -20,8 +32,19 @@ const createJitCursor = (c: Scope, pos: string, buf: string): JitCursor => {
       usedBuffer = true
       return 'buffer'
     },
-    offset: (n = 0) => (n === 0 ? pos : `(${pos} + ${n})`),
-    advance: (n) => c.emit(`${pos} += ${n};`),
+    offset: (n = 0) => {
+      const total = staticOffset + n
+      return total === 0 ? pos : `${pos} + ${total}`
+    },
+    advance: (n) => {
+      if (directMode || typeof n === 'string') {
+        flush()
+        advance(n)
+      } else {
+        staticOffset += n
+      }
+    },
+    flush,
   }
 }
 
@@ -109,7 +132,9 @@ export const compile = <T>(
       const pos = yield* let_('pos', offset)
       const jitSize = jitSizeFactory(opts)
       const s = yield* scope()
-      const res = yield* jitSize(createJitCursor(s, pos, buf), val)
+      const c = createJitCursor(s, pos, buf)
+      const res = yield* jitSize(c, val)
+      c.flush()
       yield* stmt`return ${res}`
     })
 
@@ -132,7 +157,9 @@ export const compile = <T>(
         if (opts.target === 'node') yield* stmt`${b} = Buffer.allocUnsafe(${size})`
         else yield* stmt`${b} = new Uint8Array(${size})`
       })
-      yield* jitWrite(createJitCursor(s, pos, b), val)
+      const c = createJitCursor(s, pos, b)
+      yield* jitWrite(c, val)
+      c.flush()
       yield* stmt`return ${b}`
     },
   )
@@ -141,7 +168,9 @@ export const compile = <T>(
     const pos = yield* let_('pos', `${offset} ?? 0`)
     const jitRead = jitReadFactory(opts)
     const s = yield* scope()
-    const res = yield* jitRead(createJitCursor(s, pos, buf))
+    const c = createJitCursor(s, pos, buf)
+    const res = yield* jitRead(c)
+    c.flush()
     yield* stmt`return ${res}`
   })
 

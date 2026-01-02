@@ -1,5 +1,5 @@
 import { JitReader, JitWriter, Reader, RuntimeCursor, Writer } from '../../types.js'
-import { stmt, ref, unique, let_ } from '../../jit/index.js'
+import { stmt, ref, unique } from '../../jit/index.js'
 import { ErrorCode, fail } from '../../error.js'
 
 export const SCRATCH_BUF = new Uint8Array(8)
@@ -126,6 +126,64 @@ export const jitBufferWriter =
     }
   }
 
+/**
+ * Optimized Bitwise Reader
+ * Bypasses DataView/Buffer methods for raw Uint8Array indexing.
+ */
+export const jitBitwiseReader =
+  (size: number, le: boolean = false, signed: boolean = false, range?: readonly [number, number]): JitReader =>
+  (o) => {
+    return function* jitRead(c) {
+      const v = yield* unique('v')
+      let expr: string
+
+      if (size === 1) {
+        // Fast path for 8-bit
+        expr = `${c.buf}[${c.offset()}]`
+      } else {
+        // Multi-byte path
+        const parts: string[] = []
+        for (let i = 0; i < size; i++) {
+          const offset = c.offset(i)
+          const shift = le ? i * 8 : (size - 1 - i) * 8
+
+          if (shift === 0) {
+            parts.push(`${c.buf}[${offset}]`)
+          } else {
+            // Use << for lower bytes to allow signed promotion if needed later
+            parts.push(`(${c.buf}[${offset}] << ${shift})`)
+          }
+        }
+        expr = `(${parts.join(' | ')})`
+      }
+
+      // 1. Assign and handle unsigned wrap-around for 32-bit (>>> 0)
+      if (size === 4 && !signed) {
+        yield* stmt`${v} = ${expr} >>> 0`
+      } else {
+        yield* stmt`${v} = ${expr}`
+      }
+
+      // 2. Handle Signedness for 8/16-bit using sign-propagation shifts
+      if (signed && size < 4) {
+        const bitDiff = 32 - size * 8
+        yield* stmt`${v} = (${v} << ${bitDiff}) >> ${bitDiff}`
+      }
+
+      // 3. Range Checking
+      if (o.strictRange && range) {
+        const failRef = yield* ref(fail)
+        yield* stmt`if (${v} < ${range[0]} || ${v} > ${range[1]}) ${failRef}('OVERFLOW', \`Value \${${v}} out of range\`)`
+      }
+
+      c.advance(size)
+      return v
+    }
+  }
+
+/**
+ * Optimized Bitwise Writer
+ */
 export const jitBitwiseWriter =
   (size: number, le: boolean = false): JitWriter =>
   () => {
@@ -134,49 +192,11 @@ export const jitBitwiseWriter =
         const offset = c.offset(i)
         const shift = le ? i * 8 : (size - 1 - i) * 8
         const byteVal = shift === 0 ? v : `(${v} >>> ${shift})`
-        yield* stmt`${c.buf}[${offset}] = ${byteVal}`
+
+        // Use & 0xFF to ensure we only write the byte-part
+        yield* stmt`${c.buf}[${offset}] = ${byteVal} & 0xFF`
       }
       c.advance(size)
-    }
-  }
-
-export const jitBitwiseReader =
-  (size: number, le: boolean = false, signed: boolean = false, range?: readonly [number, number]): JitReader =>
-  (o) => {
-    return function* jitRead(c) {
-      const parts: string[] = []
-
-      for (let i = 0; i < size; i++) {
-        const offset = c.offset(i)
-        const shift = le ? i * 8 : (size - 1 - i) * 8
-        const byteAccess = `${c.buf}[${offset}]`
-
-        if (shift === 0) {
-          parts.push(byteAccess)
-        } else {
-          parts.push(`(${byteAccess} << ${shift})`)
-        }
-      }
-
-      const rawExpr = parts.length > 1 ? `(${parts.join(' | ')})` : parts[0]
-      const v = yield* let_('v', `(${rawExpr} >>> 0)`)
-
-      if (signed) {
-        const bitDiff = 32 - size * 8
-        if (bitDiff > 0) {
-          yield* stmt`${v} = (${v} << ${bitDiff}) >> ${bitDiff}`
-        } else {
-          yield* stmt`${v} = ${v} | 0`
-        }
-      }
-
-      if (o.strictRange && range) {
-        const failRef = yield* ref(fail)
-        yield* stmt`if (${v} < ${range[0]} || ${v} > ${range[1]}) ${failRef}('OVERFLOW', \`Value \${${v}} out of range\`)`
-      }
-
-      c.advance(size)
-      return v
     }
   }
 
