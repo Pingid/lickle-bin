@@ -59,7 +59,7 @@ export const jitViewReader =
   (o) => {
     return function* jitRead(c) {
       const v = yield* unique('v')
-      yield* stmt`${v} = ${c.view()}.${m}(${c.pos}, ${le ? 'true' : 'false'})`
+      yield* stmt`${v} = ${c.view()}.${m}(${c.offset()}, ${le ? 'true' : 'false'})`
       if (o.strictRange && range) {
         const failRef = yield* ref(fail)
         yield* stmt`if (${v} < ${range[0]} || ${v} > ${range[1]}) ${failRef}('OVERFLOW', \`Value \${${v}} out of range\`)`
@@ -73,7 +73,7 @@ export const jitBufferReader =
   (o) => {
     return function* jitRead(c) {
       const v = yield* unique('v')
-      yield* stmt`${v} = ${c.buffer()}.${m}(${c.pos})`
+      yield* stmt`${v} = ${c.buffer()}.${m}(${c.offset()})`
       if (o.strictRange && range) {
         const failRef = yield* ref(fail)
         yield* stmt`if (${v} < ${range[0]} || ${v} > ${range[1]}) ${failRef}('OVERFLOW', \`Value \${${v}} out of range\`)`
@@ -112,7 +112,7 @@ export const jitViewWriter =
   <K extends ViewWrite>(m: K, size: number, le?: boolean): JitWriter =>
   () => {
     return function* jitWrite(c, v) {
-      yield* stmt`${c.view()}.${m}(${c.pos}, ${v}, ${le ? 'true' : 'false'})`
+      yield* stmt`${c.view()}.${m}(${c.offset()}, ${v}, ${le ? 'true' : 'false'})`
       c.advance(size)
     }
   }
@@ -121,7 +121,7 @@ export const jitBufferWriter =
   <K extends BufferWrite>(m: K, size: number): JitWriter =>
   () => {
     return function* jitWrite(c, v) {
-      yield* stmt`${c.buffer()}.${m}(${v}, ${c.pos})`
+      yield* stmt`${c.buffer()}.${m}(${v}, ${c.offset()})`
       c.advance(size)
     }
   }
@@ -131,7 +131,7 @@ export const jitBitwiseWriter =
   () => {
     return function* jitWrite(c, v) {
       for (let i = 0; i < size; i++) {
-        const offset = i === 0 ? c.pos : `${c.pos} + ${i}`
+        const offset = c.offset(i)
         const shift = le ? i * 8 : (size - 1 - i) * 8
         const byteVal = shift === 0 ? v : `(${v} >>> ${shift})`
         yield* stmt`${c.buf}[${offset}] = ${byteVal}`
@@ -147,7 +147,7 @@ export const jitBitwiseReader =
       const parts: string[] = []
 
       for (let i = 0; i < size; i++) {
-        const offset = i === 0 ? c.pos : `${c.pos} + ${i}`
+        const offset = c.offset(i)
         const shift = le ? i * 8 : (size - 1 - i) * 8
         const byteAccess = `${c.buf}[${offset}]`
 

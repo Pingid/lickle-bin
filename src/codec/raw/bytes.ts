@@ -54,9 +54,9 @@ export const bytesjwr = (): JitReader => (o) => {
       }\`)`
     }
 
-    const start = yield* const_('start', `${c.buf}.byteOffset + ${c.pos}`)
+    const start = yield* const_('start', `${c.buf}.byteOffset + ${c.offset()}`)
     const res = yield* const_('res', `new Uint8Array(${c.buf}.buffer.slice(${start}, ${start} + ${len}))`)
-    // Use .slice to copy
+
     c.advance(len)
     return res
   }
@@ -111,7 +111,7 @@ export const bytesjnr = (): JitReader => (o) => {
       }\`)`
     }
 
-    const res = yield* const_('res', `new Uint8Array(${c.buffer()}.subarray(${c.pos}, ${c.pos} + ${len}))`)
+    const res = yield* const_('res', `new Uint8Array(${c.buffer()}.subarray(${c.offset()}, ${c.offset()} + ${len}))`)
     c.advance(len)
     return res
   }
@@ -123,7 +123,7 @@ export const bytesjnw = (): JitWriter => (o) => {
     const len = yield* const_('len', `${v}.length`)
     yield* lenWriter(c, len)
 
-    yield* stmt`${c.buffer()}.set(${v}, ${c.pos})`
+    yield* stmt`${c.buffer()}.set(${v}, ${c.offset()})`
     c.advance(len)
   }
 }

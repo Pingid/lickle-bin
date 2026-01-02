@@ -29,7 +29,8 @@ export type RuntimeCursor = {
 
 export type JitCursor = {
   buf: string
-  pos: string
+  // pos: string
+  offset: (n?: number) => string
   view: () => string
   buffer: () => string
   advance: (bytes: number | string) => void

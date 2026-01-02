@@ -34,8 +34,8 @@ export const f16jwr =
       const sv = yield* ref(SCRATCH_VIEW)
       const sb = yield* ref(SCRATCH_BUF)
       const v = yield* unique('v')
-      yield* stmt`${sb}[0] = ${c.buf}[${c.pos}]`
-      yield* stmt`${sb}[1] = ${c.buf}[${c.pos} + 1]`
+      yield* stmt`${sb}[0] = ${c.buf}[${c.offset()}]`
+      yield* stmt`${sb}[1] = ${c.buf}[${c.offset(1)}]`
       yield* stmt`${v} = ${sv}.getFloat16(0, ${le ? 'true' : 'false'})`
       c.advance(F16_S)
       return v
@@ -47,8 +47,8 @@ export const f16jww =
       const sv = yield* ref(SCRATCH_VIEW)
       const sb = yield* ref(SCRATCH_BUF)
       yield* stmt`${sv}.setFloat16(0, ${v}, ${le ? 'true' : 'false'})`
-      yield* stmt`${c.buf}[${c.pos}] = ${sb}[0]`
-      yield* stmt`${c.buf}[${c.pos} + 1] = ${sb}[1]`
+      yield* stmt`${c.buf}[${c.offset()}] = ${sb}[0]`
+      yield* stmt`${c.buf}[${c.offset(1)}] = ${sb}[1]`
       c.advance(F16_S)
     }
 

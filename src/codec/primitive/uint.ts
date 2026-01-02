@@ -48,7 +48,7 @@ export const uintjwr = (): JitReader => (o) => {
     const shift = yield* unique('shift')
     const byte = yield* unique('byte')
 
-    yield* stmt`${byte} = ${c.buf}[${c.pos}]`
+    yield* stmt`${byte} = ${c.buf}[${c.offset()}]`
     c.advance(1)
     yield* if_(`(${byte} & 0x80) === 0`, function* () {
       yield* stmt`${v} = ${byte}`
@@ -57,7 +57,7 @@ export const uintjwr = (): JitReader => (o) => {
       yield* stmt`${v} = ${byte} & 0x7f`
       yield* stmt`${shift} = 7`
       yield* while_('true', function* () {
-        yield* stmt`${byte} = ${c.buf}[${c.pos}]`
+        yield* stmt`${byte} = ${c.buf}[${c.offset()}]`
         c.advance(1)
         yield* stmt`${v} += (${byte} & 0x7f) * 2 ** ${shift}`
         yield* stmt`if ((${byte} & 0x80) === 0) break`
@@ -76,17 +76,17 @@ export const uintjww = (): JitWriter => (o) => {
 
     const val = yield* unique('val')
     yield* if_(`${v} < 128`, function* () {
-      yield* stmt`${c.buf}[${c.pos}] = ${v}`
+      yield* stmt`${c.buf}[${c.offset()}] = ${v}`
       c.advance(1)
     })
     yield* else_(function* () {
       yield* stmt`${val} = ${v}`
       yield* while_(`${val} > 127`, function* () {
-        yield* stmt`${c.buf}[${c.pos}] = (${val} & 127) | 128`
+        yield* stmt`${c.buf}[${c.offset()}] = (${val} & 127) | 128`
         c.advance(1)
         yield* stmt`${val} = Math.floor(${val} / 128)`
       })
-      yield* stmt`${c.buf}[${c.pos}] = ${val}`
+      yield* stmt`${c.buf}[${c.offset()}] = ${val}`
       c.advance(1)
     })
   }
@@ -129,7 +129,7 @@ export const uintjnr = (): JitReader => (o) => {
     const byte = yield* unique('byte')
     const buf = c.buffer()
 
-    yield* stmt`${byte} = ${buf}[${c.pos}]`
+    yield* stmt`${byte} = ${buf}[${c.offset()}]`
     c.advance(1)
     yield* if_(`(${byte} & 0x80) === 0`, function* () {
       yield* stmt`${v} = ${byte}`
@@ -138,7 +138,7 @@ export const uintjnr = (): JitReader => (o) => {
       yield* stmt`${v} = ${byte} & 0x7f`
       yield* stmt`${shift} = 7`
       yield* while_('true', function* () {
-        yield* stmt`${byte} = ${buf}[${c.pos}]`
+        yield* stmt`${byte} = ${buf}[${c.offset()}]`
         c.advance(1)
         yield* stmt`${v} += (${byte} & 0x7f) * 2 ** ${shift}`
         yield* stmt`if ((${byte} & 0x80) === 0) break`
@@ -158,17 +158,17 @@ export const uintjnw = (): JitWriter => (o) => {
     const val = yield* unique('val')
     const buf = c.buffer()
     yield* if_(`${v} < 128`, function* () {
-      yield* stmt`${buf}[${c.pos}] = ${v}`
+      yield* stmt`${buf}[${c.offset()}] = ${v}`
       c.advance(1)
     })
     yield* else_(function* () {
       yield* stmt`${val} = ${v}`
       yield* while_(`${val} > 127`, function* () {
-        yield* stmt`${buf}[${c.pos}] = (${val} & 127) | 128`
+        yield* stmt`${buf}[${c.offset()}] = (${val} & 127) | 128`
         c.advance(1)
         yield* stmt`${val} = Math.floor(${val} / 128)`
       })
-      yield* stmt`${buf}[${c.pos}] = ${val}`
+      yield* stmt`${buf}[${c.offset()}] = ${val}`
       c.advance(1)
     })
   }

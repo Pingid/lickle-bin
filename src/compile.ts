@@ -7,7 +7,6 @@ const createJitCursor = (c: Scope, pos: string, buf: string): JitCursor => {
   let usedBuffer = false
   let usedView = false
   return {
-    pos: pos,
     buf: buf,
     view: () => {
       if (usedView) return 'view'
@@ -21,6 +20,7 @@ const createJitCursor = (c: Scope, pos: string, buf: string): JitCursor => {
       usedBuffer = true
       return 'buffer'
     },
+    offset: (n = 0) => (n === 0 ? pos : `(${pos} + ${n})`),
     advance: (n) => c.emit(`${pos} += ${n};`),
   }
 }
