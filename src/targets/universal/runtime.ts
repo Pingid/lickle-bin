@@ -52,9 +52,10 @@ import { uint as uintb } from '../browser/runtime.js'
 import { uint as uintn } from '../node/runtime.js'
 export const uint = () => codec({ ...uintb(), ...uintn() })
 
+import { StringOptions } from '../../codec/raw/str.js'
 import { str as strb } from '../browser/runtime.js'
 import { str as strn } from '../node/runtime.js'
-export const str = () => codec({ ...strb(), ...strn() })
+export const str = (opts?: StringOptions) => codec({ ...strb(opts), ...strn(opts) })
 
 import { bytes as bytesb } from '../browser/runtime.js'
 import { bytes as bytesn } from '../node/runtime.js'
