@@ -174,9 +174,5 @@ export const compile = <T>(
     yield* stmt`return ${res}`
   })
 
-  return {
-    measure: measureFn,
-    encode: encodeFn,
-    decode: decodeFn,
-  }
+  return { measure: measureFn, encode: encodeFn, decode: decodeFn }
 }

@@ -1,10 +1,10 @@
-import { JitReader, JitWriter, Reader, RuntimeCursor, Writer } from '../../types.js'
+import { codec, JitReader, JitWriter, Reader, RuntimeCursor, Writer } from '../../types.js'
 import { SCRATCH_VIEW, SCRATCH_BUF } from '../helpers/index.js'
 import { stmt, ref, unique } from '../../jit/index.js'
 
 export const F16_S = 2
 
-export const f16wr =
+export const f16_web_reader =
   (le?: boolean): Reader<number, RuntimeCursor> =>
   () => {
     return (c) => {
@@ -16,7 +16,7 @@ export const f16wr =
     }
   }
 
-export const f16ww =
+export const f16_web_writer =
   (le?: boolean): Writer<number, RuntimeCursor> =>
   () => {
     return (c, v) => {
@@ -27,7 +27,7 @@ export const f16ww =
     }
   }
 
-export const f16jwr =
+export const f16_web_jit_reader =
   (le?: boolean): JitReader =>
   () =>
     function* f16jwr(c) {
@@ -40,7 +40,8 @@ export const f16jwr =
       c.advance(F16_S)
       return v
     }
-export const f16jww =
+
+export const f16_web_jit_writer =
   (le?: boolean): JitWriter =>
   () =>
     function* f16jww(c, v) {
@@ -52,8 +53,54 @@ export const f16jww =
       c.advance(F16_S)
     }
 
-export const f16nr = f16wr
-export const f16nw = f16ww
+export const f16_node_reader = f16_web_reader
+export const f16_node_writer = f16_web_writer
 
-export const f16jnr = f16jwr
-export const f16jnw = f16jww
+export const f16_node_jit_reader = f16_web_jit_reader
+export const f16_node_jit_writer = f16_web_jit_writer
+
+export const f16_node = (le?: boolean) =>
+  codec({
+    name: 'f16',
+    size: F16_S,
+    nr: f16_node_reader(le),
+    nw: f16_node_writer(le),
+    jnr: f16_node_jit_reader(le),
+    jnw: f16_node_jit_writer(le),
+  })
+
+export const f16_node_jit = (le?: boolean) =>
+  codec({ name: 'f16', size: F16_S, jnr: f16_node_jit_reader(le), jnw: f16_node_jit_writer(le) })
+
+export const f16_node_runtime = (le?: boolean) =>
+  codec({ name: 'f16', size: F16_S, nr: f16_node_reader(le), nw: f16_node_writer(le) })
+
+export const f16_web = (le?: boolean) =>
+  codec({
+    name: 'f16',
+    size: F16_S,
+    wr: f16_web_reader(le),
+    ww: f16_web_writer(le),
+    jwr: f16_web_jit_reader(le),
+    jww: f16_web_jit_writer(le),
+  })
+
+export const f16_web_runtime = (le?: boolean) =>
+  codec({ name: 'f16', size: F16_S, wr: f16_web_reader(le), ww: f16_web_writer(le) })
+
+export const f16_web_jit = (le?: boolean) =>
+  codec({ name: 'f16', size: F16_S, jwr: f16_web_jit_reader(le), jww: f16_web_jit_writer(le) })
+
+export const f16 = (le?: boolean) =>
+  codec({
+    name: 'f16',
+    size: F16_S,
+    nr: f16_node_reader(le),
+    nw: f16_node_writer(le),
+    wr: f16_web_reader(le),
+    ww: f16_web_writer(le),
+    jnr: f16_node_jit_reader(le),
+    jnw: f16_node_jit_writer(le),
+    jwr: f16_web_jit_reader(le),
+    jww: f16_web_jit_writer(le),
+  })

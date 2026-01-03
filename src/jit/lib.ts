@@ -7,12 +7,12 @@ export type Scope = {
 }
 
 const createScope = (reserved: string[] = []): Scope => {
+  const counters = new Map<string, number>()
   const used = new Set<string>(reserved)
   const refs = new Map<any, string>()
   const refValues: any[] = []
-  const counters = new Map<string, number>()
-  let indent = ''
   const lines: string[] = []
+  let indent = ''
 
   return {
     ref: (value: any) => {
@@ -103,6 +103,7 @@ export interface CompilerBuilder<C extends UtilityRegistry> {
     body: (...args: Names<Params<F>>) => Gen<ContextFromRegistry<C> & WithScope, void>,
   ): F
 }
+
 type Fn = (...args: any[]) => any
 type Params<F> = F extends (...args: infer A) => any ? A : never
 type Names<T extends any[]> = { [K in keyof T]: string }

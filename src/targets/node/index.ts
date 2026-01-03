@@ -20,9 +20,7 @@ import { u16 as ru16 } from './runtime.js'
 import { u16 as ju16 } from './jit.js'
 export const u16 = (le?: boolean) => codec({ ...ju16(le), ...ru16(le) })
 
-import { f16 as rf16 } from './runtime.js'
-import { f16 as jf16 } from './jit.js'
-export const f16 = (le?: boolean) => codec({ ...jf16(le), ...rf16(le) })
+export { f16_node as f16 } from '../../codec/primitive/f16.js'
 
 import { i32 as ri32 } from './runtime.js'
 import { i32 as ji32 } from './jit.js'

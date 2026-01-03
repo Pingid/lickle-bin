@@ -1,7 +1,7 @@
 import { Codec, codec } from '../../types.js'
 
-import { BOOL_S, boolwr, boolww } from '../../codec/primitive/bool.js'
-export const bool = () => codec({ name: 'bool', size: BOOL_S, wr: boolwr, ww: boolww })
+import { BOOL_S, bool_wr, bool_ww } from '../../codec/primitive/bool.js'
+export const bool = () => codec({ name: 'bool', size: BOOL_S, wr: bool_wr, ww: bool_ww })
 
 import { I8_S, i8wr, i8ww } from '../../codec/primitive/i8.js'
 export const i8 = () => codec({ name: 'i8', size: I8_S, wr: i8wr(), ww: i8ww() })
@@ -15,8 +15,7 @@ export const i16 = (le?: boolean) => codec({ name: 'i16', size: I16_S, wr: i16wr
 import { U16_S, u16wr, u16ww } from '../../codec/primitive/u16.js'
 export const u16 = (le?: boolean) => codec({ name: 'u16', size: U16_S, wr: u16wr(le), ww: u16ww(le) })
 
-import { F16_S, f16wr, f16ww } from '../../codec/primitive/f16.js'
-export const f16 = (le?: boolean) => codec({ name: 'f16', size: F16_S, wr: f16wr(le), ww: f16ww(le) })
+export { f16_web_runtime as f16 } from '../../codec/primitive/f16.js'
 
 import { I32_S, i32wr, i32ww } from '../../codec/primitive/i32.js'
 export const i32 = (le?: boolean) => codec({ name: 'i32', size: I32_S, wr: i32wr(le), ww: i32ww(le) })

@@ -18,14 +18,7 @@ export type Sizer<T, C> = (o: CompileOptions) => Size<T, C>
 export type JitSize = (c: JitCursor, val: string) => Gen<{}, string>
 export type JitSizer = (o: CompileOptions) => JitSize
 
-export type RuntimeCursor = {
-  buf: Uint8Array
-  pos: number
-  // Only exists in the browser
-  view: DataView
-  // Only exists in Node.js
-  buffer: Buffer
-}
+export type RuntimeCursor = { buf: Uint8Array; view: DataView; buffer: Buffer; pos: number }
 
 export type JitCursor = {
   buf: string
@@ -50,9 +43,8 @@ export type CodecImpls<T> = {
 }
 
 export type Codec<T> = { name: string } & Partial<CodecImpls<T>>
-export type FixedSize<T, N extends number = number> = Codec<T> & { size: N }
-
 export type TypeOf<T extends Codec<any>> = T extends Codec<infer A> ? A : never
+export type FixedSize<T, N extends number = number> = Codec<T> & { size: N }
 
 export type Model<T> = {
   measure: (value: T) => number
