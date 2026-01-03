@@ -39,8 +39,9 @@ export const f64 = (le?: boolean) => codec({ name: 'f64', size: F64_S, jnr: f64j
 import { uintjs, uintjnr, uintjnw } from '../../codec/primitive/uint.js'
 export const uint = () => codec({ name: 'uint', js: uintjs(), jnr: uintjnr(), jnw: uintjnw() })
 
-import { strjs, strjnr, strjnw } from '../../codec/raw/str.js'
-export const str = () => codec({ name: 'str', js: strjs(), jnr: strjnr(), jnw: strjnw() })
+import { strjs, strjnr, strjnw, StringOptions } from '../../codec/raw/str.js'
+export const str = (opts?: StringOptions) =>
+  codec({ name: 'str', js: strjs(opts), jnr: strjnr(opts), jnw: strjnw(opts) })
 
 import { bytesjs, bytesjnr, bytesjnw } from '../../codec/raw/bytes.js'
 export const bytes = () => codec({ name: 'bytes', js: bytesjs(), jnr: bytesjnr(), jnw: bytesjnw() })

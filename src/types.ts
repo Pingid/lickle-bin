@@ -60,7 +60,18 @@ export type Model<T> = {
   decode: (buffer: Uint8Array, offset?: number) => T
 }
 
-export const codec: <const C extends Codec<any>>(c: C) => C = (c) => c
+export const codec: <const C extends Codec<any>>(c: C) => C = (c) => ({
+  ...(isFixedSize(c) ? fixed(c.size) : {}),
+  ...c,
+})
+
+const fixed = (size: number): Pick<Codec<any>, 's' | 'js'> => ({
+  s: () => () => size,
+  js: () =>
+    function* s() {
+      return `${size}`
+    },
+})
 
 export const isFixedSize = (c: Codec<any>): c is FixedSize<any> => 'size' in c && typeof (c as any).size === 'number'
 export type CompileOptions = {

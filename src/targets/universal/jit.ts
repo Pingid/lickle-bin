@@ -52,9 +52,10 @@ import { uint as uintb } from '../browser/jit.js'
 import { uint as uintn } from '../node/jit.js'
 export const uint = () => codec({ ...uintb(), ...uintn() })
 
+import { StringOptions } from '../../codec/raw/str.js'
 import { str as strb } from '../browser/jit.js'
 import { str as strn } from '../node/jit.js'
-export const str = () => codec({ ...strb(), ...strn() })
+export const str = (opts?: StringOptions) => codec({ ...strb(opts), ...strn(opts) })
 
 import { bytes as bytesb } from '../browser/jit.js'
 import { bytes as bytesn } from '../node/jit.js'

@@ -211,22 +211,27 @@ type ViewWrite = Exclude<ViewMethods, ViewRead>
 type BufferRead = { [K in keyof Buffer]: K extends `read${string}` ? K : never }[keyof Buffer]
 type BufferWrite = { [K in keyof Buffer]: K extends `write${string}` ? K : never }[keyof Buffer]
 
-export const genericUtf8Length = (str: string) => {
+export const genericUtf8Length = (str: string): number => {
   let len = 0
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i)
-    if (code < 0x80) len += 1
-    else if (code < 0x800) len += 2
-    else if (code < 0xd800 || code >= 0xe000) len += 3
-    else {
-      if (i + 1 < str.length) {
+  const strLen = str.length
+  for (let i = 0; i < strLen; i++) {
+    const c = str.charCodeAt(i)
+    if (c < 0x80) {
+      len += 1
+    } else if (c < 0x800) {
+      len += 2
+    } else if (c >= 0xd800 && c <= 0xdfff) {
+      // Surrogate pair handling
+      if (i + 1 < strLen) {
         const next = str.charCodeAt(i + 1)
         if (next >= 0xdc00 && next <= 0xdfff) {
-          i++
           len += 4
+          i++ // Skip the second half of the pair
           continue
         }
       }
+      len += 3 // Lone surrogate
+    } else {
       len += 3
     }
   }

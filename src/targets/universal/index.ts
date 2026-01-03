@@ -52,9 +52,10 @@ import { uint as ruint } from './runtime.js'
 import { uint as juint } from './jit.js'
 export const uint = () => codec({ ...juint(), ...ruint() })
 
+import { StringOptions } from '../../codec/raw/str.js'
 import { str as rstr } from './runtime.js'
 import { str as jstr } from './jit.js'
-export const str = () => codec({ ...jstr(), ...rstr() })
+export const str = (opts?: StringOptions) => codec({ ...jstr(opts), ...rstr(opts) })
 
 import { bytes as rbytes } from './runtime.js'
 import { bytes as jbytes } from './jit.js'
