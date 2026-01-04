@@ -4,7 +4,7 @@ import { stmt, ref, unique } from '../../jit/index.js'
 
 export const F32_S = 4
 
-export const f32wr =
+export const f32_web_reader =
   (le?: boolean): Reader<number, RuntimeCursor> =>
   () => {
     return (c) => {
@@ -18,7 +18,7 @@ export const f32wr =
     }
   }
 
-export const f32ww =
+export const f32_web_writer =
   (le?: boolean): Writer<number, RuntimeCursor> =>
   () => {
     return (c, v) => {
@@ -31,7 +31,7 @@ export const f32ww =
     }
   }
 
-export const f32jwr =
+export const f32_web_jit_reader =
   (le?: boolean): JitReader =>
   () =>
     function* f32jwr(c) {
@@ -46,7 +46,8 @@ export const f32jwr =
       c.advance(F32_S)
       return v
     }
-export const f32jww =
+
+export const f32_web_jit_writer =
   (le?: boolean): JitWriter =>
   () =>
     function* f32jww(c, v) {
@@ -60,8 +61,8 @@ export const f32jww =
       c.advance(F32_S)
     }
 
-export const f32nr = f32wr
-export const f32nw = f32ww
+export const f32_node_reader = f32_web_reader
+export const f32_node_writer = f32_web_writer
 
-export const f32jnr = f32jwr
-export const f32jnw = f32jww
+export const f32_node_jit_reader = f32_web_jit_reader
+export const f32_node_jit_writer = f32_web_jit_writer

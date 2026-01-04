@@ -1,14 +1,14 @@
 import {
-  uintnr,
-  uintnw,
-  uintjnr,
-  uintjnw,
-  uintjs,
-  uintjwr,
-  uintjww,
-  uints,
-  uintwr,
-  uintww,
+  uint_node_reader,
+  uint_node_writer,
+  uint_node_jit_reader,
+  uint_node_jit_writer,
+  uint_web_jit_sizer,
+  uint_web_jit_reader,
+  uint_web_jit_writer,
+  uint_web_sizer,
+  uint_web_reader,
+  uint_web_writer,
   varintLength,
 } from '../primitive/uint.js'
 import {
@@ -31,7 +31,7 @@ export type StringOptions = { length?: Codec<number> }
 
 const SHIFT_THRESHOLD = 4096
 
-export const strs =
+export const str_web_sizer =
   (opts?: StringOptions): Sizer<string, RuntimeCursor> =>
   (o) => {
     const lenSizer = lenCodec(opts).s!(o)
@@ -41,7 +41,7 @@ export const strs =
     }
   }
 
-export const strjs =
+export const str_web_jit_sizer =
   (opts?: StringOptions): JitSizer =>
   (o) => {
     const lenSizer = lenCodec(opts).js!(o)
@@ -52,7 +52,7 @@ export const strjs =
     }
   }
 
-export const strwr =
+export const str_web_reader =
   (opts?: StringOptions): Reader<string, RuntimeCursor> =>
   (o) => {
     const lenReader = lenCodec(opts).wr!(o)
@@ -77,7 +77,7 @@ export const strwr =
     }
   }
 
-export const strww =
+export const str_web_writer =
   (opts?: StringOptions): Writer<string, RuntimeCursor> =>
   (o) => {
     const lc = lenCodec(opts)
@@ -120,7 +120,7 @@ export const strww =
     }
   }
 
-export const strjwr =
+export const str_web_jit_reader =
   (opts?: StringOptions): JitReader =>
   (o) => {
     const lc = lenCodec(opts)
@@ -156,7 +156,7 @@ export const strjwr =
     }
   }
 
-export const strjww =
+export const str_web_jit_writer =
   (opts?: StringOptions): JitWriter =>
   (o) => {
     const lc = lenCodec(opts)
@@ -209,10 +209,10 @@ export const strjww =
     }
   }
 
-export const strnr =
+export const str_node_reader =
   (opts?: StringOptions): Reader<string, RuntimeCursor> =>
   (o) => {
-    const lenReader = opts?.length?.nr?.(o) ?? uintnr()(o)
+    const lenReader = opts?.length?.nr?.(o) ?? uint_node_reader()(o)
     return (c) => {
       const len = lenReader(c)
       if (o.maxBytesLength !== Infinity && len > o.maxBytesLength)
@@ -224,10 +224,10 @@ export const strnr =
     }
   }
 
-export const strnw =
+export const str_node_writer =
   (opts?: StringOptions): Writer<string, RuntimeCursor> =>
   (o) => {
-    const lenWriter = opts?.length?.nw?.(o) ?? uintnw()(o)
+    const lenWriter = opts?.length?.nw?.(o) ?? uint_node_writer()(o)
     return (c, v) => {
       const len = Buffer.byteLength(v)
       lenWriter(c, len)
@@ -236,10 +236,10 @@ export const strnw =
     }
   }
 
-export const strjnr =
+export const str_node_jit_reader =
   (opts?: StringOptions): JitReader =>
   (o) => {
-    const lenReader = opts?.length?.jnr?.(o) ?? uintjnr()(o)
+    const lenReader = opts?.length?.jnr?.(o) ?? uint_node_jit_reader()(o)
     return function* (c) {
       const len = yield* const_('len', `${yield* lenReader(c)}`)
       if (o.maxBytesLength !== Infinity) {
@@ -253,10 +253,10 @@ export const strjnr =
     }
   }
 
-export const strjnw =
+export const str_node_jit_writer =
   (opts?: StringOptions): JitWriter =>
   (o) => {
-    const lenWriter = opts?.length?.jnw?.(o) ?? uintjnw()(o)
+    const lenWriter = opts?.length?.jnw?.(o) ?? uint_node_jit_writer()(o)
     return function* (c, v) {
       const len = yield* const_('len', `Buffer.byteLength(${v})`)
       yield* lenWriter(c, len)
@@ -266,18 +266,21 @@ export const strjnw =
     }
   }
 
+export const str_node_sizer = str_web_sizer
+export const str_node_jit_sizer = str_web_jit_sizer
+
 const lenCodec = (opts?: StringOptions) => opts?.length ?? uint()
 const uint = () =>
   codec({
     name: 'uint',
-    s: uints(),
-    js: uintjs(),
-    wr: uintwr(),
-    ww: uintww(),
-    nr: uintnr(),
-    nw: uintnw(),
-    jnr: uintjnr(),
-    jnw: uintjnw(),
-    jwr: uintjwr(),
-    jww: uintjww(),
+    s: uint_web_sizer(),
+    js: uint_web_jit_sizer(),
+    wr: uint_web_reader(),
+    ww: uint_web_writer(),
+    nr: uint_node_reader(),
+    nw: uint_node_writer(),
+    jnr: uint_node_jit_reader(),
+    jnw: uint_node_jit_writer(),
+    jwr: uint_web_jit_reader(),
+    jww: uint_web_jit_writer(),
   })

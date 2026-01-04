@@ -1,8 +1,6 @@
 import {
-  codec,
   isFixedSize,
   Codec,
-  CompileOptions,
   FixedSize,
   Reader,
   RuntimeCursor,
@@ -22,83 +20,27 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
 export type FixedSizeStruct<S extends StructShape> = FixedSize<Prettify<InferStruct<S>>> & { shape: S }
 export type Struct<S extends StructShape> = Codec<Prettify<InferStruct<S>>> & { shape: S }
 
-type StructFactory = {
-  <S extends Record<string, FixedSize<any>>>(shape: S): FixedSizeStruct<S>
-  <S extends StructShape>(shape: S): Struct<S>
-}
+type FieldDecoder = { key: string; decode: (c: RuntimeCursor) => any }
 
-export const struct: StructFactory = (s: Record<string, Codec<any>>) => {
-  const keys: string[] = []
+const computeFixedSize = (s: StructShape, keys: string[]) => {
   let isFixed = true
   let size = 0
-
-  for (const key in s) {
-    keys.push(key)
+  for (const key of keys) {
     if (isFixed && isFixedSize(s[key]!)) {
       size += s[key]!.size
     } else isFixed = false
   }
+  return { isFixed, size }
+}
 
-  const rr: Reader<any, RuntimeCursor> = (o: CompileOptions) => {
-    const readers = keys.map((key) => (o.target === 'node' ? s[key]!.nr!(o) : s[key]!.wr!(o)))
-    if (o.debug) {
-      return (c: RuntimeCursor) => {
-        const res: any = {}
-        for (let i = 0; i < keys.length; i++) {
-          res[keys[i]!] = ctx(keys[i]!, () => readers[i]!(c))
-        }
-        return res
-      }
-    }
-    return optimizedRead(keys.map((key, i) => ({ key, decode: readers[i]! })))
-  }
+export const struct_web_sizer =
+  <S extends StructShape>(s: S): Sizer<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  (o) => {
+    const keys = Object.keys(s)
+    const { isFixed, size } = computeFixedSize(s, keys)
 
-  const rw: Writer<any, RuntimeCursor> = (o) => {
-    const writers = keys.map((key) => (o.target === 'node' ? s[key]!.nw!(o) : s[key]!.ww!(o)))
-    return (c: RuntimeCursor, val: any) => {
-      for (let i = 0; i < keys.length; i++) {
-        const key = keys[i]!
-        if (o.debug) ctx(key, () => writers[i]!(c, val[key]))
-        else writers[i]!(c, val[key])
-      }
-    }
-  }
+    if (isFixed) return () => size
 
-  const jr: JitReader = (o) => {
-    const readers = keys.map((key) => (o.target === 'node' ? s[key]!.jnr!(o) : s[key]!.jwr!(o)))
-    return function* (c) {
-      const values: Record<string, string> = {}
-      for (let i = 0; i < keys.length; i++) {
-        yield* withDebug(o, keys[i]!, function* () {
-          values[keys[i]!] = yield* readers[i]!(c)
-        })
-      }
-      const literal = `{ ${Object.entries(values)
-        .map(([k, v]) => `${JSON.stringify(k)}: ${v}`)
-        .join(', ')} }`
-      return literal
-    }
-  }
-
-  const jw: JitWriter = (o) => {
-    const writers = keys.map((key) => (o.target === 'node' ? s[key]!.jnw!(o) : s[key]!.jww!(o)))
-    return function* (c, val) {
-      for (let i = 0; i < keys.length; i++) {
-        const key = keys[i]!
-        const writer = writers[i]!
-        yield* withDebug(o, key, function* () {
-          yield* writer(c, `${val}[${JSON.stringify(key)}]`)
-        })
-      }
-    }
-  }
-
-  const sizer: Sizer<any, RuntimeCursor> = (o) => {
-    if (isFixed) {
-      return () => {
-        return size
-      }
-    }
     const sizers = keys.map((key) => {
       const field = s[key]!
       return field.s ? field.s(o) : null
@@ -110,13 +52,18 @@ export const struct: StructFactory = (s: Record<string, Codec<any>>) => {
         const key = keys[i]!
         const field = s[key]!
         if (isFixedSize(field)) sum += field.size
-        else sum += sizers[i]!(c, val[key])
+        else sum += sizers[i]!(c, (val as any)[key])
       }
       return sum
     }
   }
 
-  const jitSizer: JitSizer = (o) => {
+export const struct_web_jit_sizer =
+  <S extends StructShape>(s: S): JitSizer =>
+  (o) => {
+    const keys = Object.keys(s)
+    const { isFixed, size } = computeFixedSize(s, keys)
+
     if (isFixed) {
       return function* () {
         return `${size}`
@@ -148,23 +95,140 @@ export const struct: StructFactory = (s: Record<string, Codec<any>>) => {
     }
   }
 
-  return codec({
-    name: 'struct',
-    size: isFixed ? size : undefined,
-    wr: rr,
-    ww: rw,
-    nr: rr,
-    nw: rw,
-    jwr: jr,
-    jww: jw,
-    jnr: jr,
-    jnw: jw,
-    s: sizer,
-    js: jitSizer,
-  }) as any
-}
+export const struct_web_reader =
+  <S extends StructShape>(s: S): Reader<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  (o) => {
+    const keys = Object.keys(s)
+    const readers = keys.map((key) => s[key]!.wr!(o))
+    if (o.debug) {
+      return (c: RuntimeCursor) => {
+        const res: any = {}
+        for (let i = 0; i < keys.length; i++) {
+          res[keys[i]!] = ctx(keys[i]!, () => readers[i]!(c))
+        }
+        return res
+      }
+    }
+    return optimizedRead(keys.map((key, i) => ({ key, decode: readers[i]! })))
+  }
 
-type FieldDecoder = { key: string; decode: (c: RuntimeCursor) => any }
+export const struct_web_writer =
+  <S extends StructShape>(s: S): Writer<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  (o) => {
+    const keys = Object.keys(s)
+    const writers = keys.map((key) => s[key]!.ww!(o))
+    return (c: RuntimeCursor, val: any) => {
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        if (o.debug) ctx(key, () => writers[i]!(c, val[key]))
+        else writers[i]!(c, val[key])
+      }
+    }
+  }
+
+export const struct_web_jit_reader =
+  <S extends StructShape>(s: S): JitReader =>
+  (o) => {
+    const keys = Object.keys(s)
+    const readers = keys.map((key) => s[key]!.jwr!(o))
+    return function* (c) {
+      const values: Record<string, string> = {}
+      for (let i = 0; i < keys.length; i++) {
+        yield* withDebug(o, keys[i]!, function* () {
+          values[keys[i]!] = yield* readers[i]!(c)
+        })
+      }
+      const literal = `{ ${Object.entries(values)
+        .map(([k, v]) => `${JSON.stringify(k)}: ${v}`)
+        .join(', ')} }`
+      return literal
+    }
+  }
+
+export const struct_web_jit_writer =
+  <S extends StructShape>(s: S): JitWriter =>
+  (o) => {
+    const keys = Object.keys(s)
+    const writers = keys.map((key) => s[key]!.jww!(o))
+    return function* (c, val) {
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        const writer = writers[i]!
+        yield* withDebug(o, key, function* () {
+          yield* writer(c, `${val}[${JSON.stringify(key)}]`)
+        })
+      }
+    }
+  }
+
+export const struct_node_sizer = struct_web_sizer
+export const struct_node_jit_sizer = struct_web_jit_sizer
+
+export const struct_node_reader =
+  <S extends StructShape>(s: S): Reader<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  (o) => {
+    const keys = Object.keys(s)
+    const readers = keys.map((key) => s[key]!.nr!(o))
+    if (o.debug) {
+      return (c: RuntimeCursor) => {
+        const res: any = {}
+        for (let i = 0; i < keys.length; i++) {
+          res[keys[i]!] = ctx(keys[i]!, () => readers[i]!(c))
+        }
+        return res
+      }
+    }
+    return optimizedRead(keys.map((key, i) => ({ key, decode: readers[i]! })))
+  }
+
+export const struct_node_writer =
+  <S extends StructShape>(s: S): Writer<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  (o) => {
+    const keys = Object.keys(s)
+    const writers = keys.map((key) => s[key]!.nw!(o))
+    return (c: RuntimeCursor, val: any) => {
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        if (o.debug) ctx(key, () => writers[i]!(c, val[key]))
+        else writers[i]!(c, val[key])
+      }
+    }
+  }
+
+export const struct_node_jit_reader =
+  <S extends StructShape>(s: S): JitReader =>
+  (o) => {
+    const keys = Object.keys(s)
+    const readers = keys.map((key) => s[key]!.jnr!(o))
+    return function* (c) {
+      const values: Record<string, string> = {}
+      for (let i = 0; i < keys.length; i++) {
+        yield* withDebug(o, keys[i]!, function* () {
+          values[keys[i]!] = yield* readers[i]!(c)
+        })
+      }
+      const literal = `{ ${Object.entries(values)
+        .map(([k, v]) => `${JSON.stringify(k)}: ${v}`)
+        .join(', ')} }`
+      return literal
+    }
+  }
+
+export const struct_node_jit_writer =
+  <S extends StructShape>(s: S): JitWriter =>
+  (o) => {
+    const keys = Object.keys(s)
+    const writers = keys.map((key) => s[key]!.jnw!(o))
+    return function* (c, val) {
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        const writer = writers[i]!
+        yield* withDebug(o, key, function* () {
+          yield* writer(c, `${val}[${JSON.stringify(key)}]`)
+        })
+      }
+    }
+  }
 
 const optimizedRead = (fields: FieldDecoder[]) => {
   const len = fields.length
@@ -248,7 +312,6 @@ const optimizedRead = (fields: FieldDecoder[]) => {
     })
   }
 
-  // Fallback for larger structs
   return (c: RuntimeCursor) => {
     const res: any = {}
     for (let i = 0; i < len; i++) {

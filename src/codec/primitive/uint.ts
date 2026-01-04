@@ -4,15 +4,15 @@ import { ErrorCode, fail } from '../../error.js'
 
 const RANGE = [0, 4294967295] as const
 
-export const uints = (): Sizer<number, RuntimeCursor> => () => (_c, v) => varintLength(v)
+export const uint_web_sizer = (): Sizer<number, RuntimeCursor> => () => (_c, v) => varintLength(v)
 
-export const uintjs = (): JitSizer => () => {
+export const uint_web_jit_sizer = (): JitSizer => () => {
   return function* jitSize(_c, v) {
     return yield* jitVarintLength(v)
   }
 }
 
-export const uintwr = (): Reader<number, RuntimeCursor> => (o) => {
+export const uint_web_reader = (): Reader<number, RuntimeCursor> => (o) => {
   return (c) => {
     let result = 0
     let shift = 0
@@ -28,7 +28,7 @@ export const uintwr = (): Reader<number, RuntimeCursor> => (o) => {
   }
 }
 
-export const uintww = (): Writer<number, RuntimeCursor> => (o) => {
+export const uint_web_writer = (): Writer<number, RuntimeCursor> => (o) => {
   return (c, v) => {
     if (o.strictRange && (v < RANGE[0] || v > RANGE[1])) fail(ErrorCode.OVERFLOW, `Value ${v} out of range`)
 
@@ -42,7 +42,7 @@ export const uintww = (): Writer<number, RuntimeCursor> => (o) => {
   }
 }
 
-export const uintjwr = (): JitReader => (o) => {
+export const uint_web_jit_reader = (): JitReader => (o) => {
   return function* jitRead(c) {
     const v = yield* unique('v')
     const shift = yield* unique('shift')
@@ -59,7 +59,6 @@ export const uintjwr = (): JitReader => (o) => {
       yield* stmt`${v} = ${byte} & 0x7f`
       yield* stmt`${shift} = 7`
       yield* while_('true', function* () {
-        // Same pattern inside the loop
         yield* stmt`${byte} = ${c.buf}[${c.offset()}]`
         c.advance(1)
         yield* stmt`${v} += (${byte} & 0x7f) * 2 ** ${shift}`
@@ -73,7 +72,7 @@ export const uintjwr = (): JitReader => (o) => {
   }
 }
 
-export const uintjww = (): JitWriter => (o) => {
+export const uint_web_jit_writer = (): JitWriter => (o) => {
   return function* jitWrite(c, v) {
     if (o.strictRange) yield* rangeCheck(v, RANGE[0], RANGE[1], ErrorCode.OVERFLOW)
 
@@ -96,7 +95,11 @@ export const uintjww = (): JitWriter => (o) => {
   }
 }
 
-export const uintnr = (): Reader<number, RuntimeCursor> => (o) => {
+export const uint_node_sizer = uint_web_sizer
+
+export const uint_node_jit_sizer = uint_web_jit_sizer
+
+export const uint_node_reader = (): Reader<number, RuntimeCursor> => (o) => {
   return (c) => {
     let result = 0
     let shift = 0
@@ -112,7 +115,7 @@ export const uintnr = (): Reader<number, RuntimeCursor> => (o) => {
   }
 }
 
-export const uintnw = (): Writer<number, RuntimeCursor> => (o) => {
+export const uint_node_writer = (): Writer<number, RuntimeCursor> => (o) => {
   return (c, v) => {
     if (o.strictRange && (v < RANGE[0] || v > RANGE[1])) fail(ErrorCode.OVERFLOW, `Value ${v} out of range`)
 
@@ -126,7 +129,7 @@ export const uintnw = (): Writer<number, RuntimeCursor> => (o) => {
   }
 }
 
-export const uintjnr = (): JitReader => (o) => {
+export const uint_node_jit_reader = (): JitReader => (o) => {
   return function* jitRead(c) {
     const v = yield* unique('v')
     const shift = yield* unique('shift')
@@ -156,7 +159,7 @@ export const uintjnr = (): JitReader => (o) => {
   }
 }
 
-export const uintjnw = (): JitWriter => (o) => {
+export const uint_node_jit_writer = (): JitWriter => (o) => {
   return function* jitWrite(c, v) {
     if (o.strictRange) yield* rangeCheck(v, RANGE[0], RANGE[1], ErrorCode.OVERFLOW)
 

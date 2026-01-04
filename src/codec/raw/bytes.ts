@@ -1,25 +1,37 @@
-import { uintnr, uintnw, uintjnr, uintjnw, uintjs, uintjwr, uintjww, uints, uintwr, uintww } from '../primitive/uint.js'
+import {
+  uint_node_reader,
+  uint_node_writer,
+  uint_node_jit_reader,
+  uint_node_jit_writer,
+  uint_web_sizer,
+  uint_web_jit_sizer,
+  uint_web_reader,
+  uint_web_writer,
+  uint_web_jit_reader,
+  uint_web_jit_writer,
+  uint_node_sizer,
+} from '../primitive/uint.js'
 import { JitReader, JitSizer, JitWriter, Reader, RuntimeCursor, Sizer, Writer } from '../../types.js'
 import { const_, ref, stmt } from '../../jit/index.js'
 import { ErrorCode, fail } from '../../error.js'
 
-export const bytess = (): Sizer<Uint8Array, RuntimeCursor> => (o) => {
-  const lenSizer = uints()(o)
+export const bytes_web_sizer = (): Sizer<Uint8Array, RuntimeCursor> => (o) => {
+  const lenSizer = uint_web_sizer()(o)
   return (c, v) => {
     return lenSizer(c, v.length) + v.length
   }
 }
 
-export const bytesjs = (): JitSizer => (o) => {
-  const lenSizer = uintjs()(o)
+export const bytes_web_jit_sizer = (): JitSizer => (o) => {
+  const lenSizer = uint_web_jit_sizer()(o)
   return function* (c, v) {
     const len = yield* const_('len', `${v}.length`)
     return (yield* lenSizer(c, len)) + ` + ${len}`
   }
 }
 
-export const byteswr = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
-  const lenReader = uintwr()(o)
+export const bytes_web_reader = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
+  const lenReader = uint_web_reader()(o)
   return (c) => {
     const len = lenReader(c)
     if (o.maxBytesLength !== Infinity && len > o.maxBytesLength)
@@ -30,8 +42,8 @@ export const byteswr = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
   }
 }
 
-export const bytesww = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
-  const lenWriter = uintww()(o)
+export const bytes_web_writer = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
+  const lenWriter = uint_web_writer()(o)
   return (c, v) => {
     lenWriter(c, v.length)
     c.buf.set(v, c.pos)
@@ -39,8 +51,8 @@ export const bytesww = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
   }
 }
 
-export const bytesjwr = (): JitReader => (o) => {
-  const lenReader = uintjwr()(o)
+export const bytes_web_jit_reader = (): JitReader => (o) => {
+  const lenReader = uint_web_jit_reader()(o)
   return function* (c) {
     const l = yield* lenReader(c)
     const len = yield* const_('len', `${l}`)
@@ -58,8 +70,8 @@ export const bytesjwr = (): JitReader => (o) => {
   }
 }
 
-export const bytesjww = (): JitWriter => (o) => {
-  const lenWriter = uintjww()(o)
+export const bytes_web_jit_writer = (): JitWriter => (o) => {
+  const lenWriter = uint_web_jit_writer()(o)
   return function* (c, v) {
     const len = yield* const_('len', `${v}.length`)
     yield* lenWriter(c, `${v}.length`)
@@ -68,8 +80,17 @@ export const bytesjww = (): JitWriter => (o) => {
   }
 }
 
-export const bytesnr = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
-  const lenReader = uintnr()(o)
+export const bytes_node_sizer = (): Sizer<Uint8Array, RuntimeCursor> => (o) => {
+  const lenSizer = uint_node_sizer()(o)
+  return (c, v) => {
+    return lenSizer(c, v.length) + v.length
+  }
+}
+
+export const bytes_node_jit_sizer = bytes_web_jit_sizer
+
+export const bytes_node_reader = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
+  const lenReader = uint_node_reader()(o)
   return (c) => {
     const len = lenReader(c)
     if (o.maxBytesLength !== Infinity && len > o.maxBytesLength)
@@ -81,8 +102,8 @@ export const bytesnr = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
   }
 }
 
-export const bytesnw = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
-  const lenWriter = uintnw()(o)
+export const bytes_node_writer = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
+  const lenWriter = uint_node_writer()(o)
   return (c, v) => {
     lenWriter(c, v.length)
     c.buffer.set(v, c.pos)
@@ -90,8 +111,8 @@ export const bytesnw = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
   }
 }
 
-export const bytesjnr = (): JitReader => (o) => {
-  const lenReader = uintjnr()(o)
+export const bytes_node_jit_reader = (): JitReader => (o) => {
+  const lenReader = uint_node_jit_reader()(o)
   return function* (c) {
     const len = yield* const_('len', `${yield* lenReader(c)}`)
     if (o.maxBytesLength !== Infinity) {
@@ -107,8 +128,8 @@ export const bytesjnr = (): JitReader => (o) => {
   }
 }
 
-export const bytesjnw = (): JitWriter => (o) => {
-  const lenWriter = uintjnw()(o)
+export const bytes_node_jit_writer = (): JitWriter => (o) => {
+  const lenWriter = uint_node_jit_writer()(o)
   return function* (c, v) {
     const len = yield* const_('len', `${v}.length`)
     yield* lenWriter(c, len)

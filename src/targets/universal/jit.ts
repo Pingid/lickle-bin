@@ -66,3 +66,24 @@ import { list as listb } from '../browser/jit.js'
 import { list as listn } from '../node/jit.js'
 export const list = <T>(inner: Codec<T>, opts: ListOptions = {}) =>
   codec({ ...listb(inner, opts), ...listn(inner, opts) })
+
+import { FixedSize } from '../../types.js'
+import { FixedSizeStruct, Struct } from '../../codec/composite/struct.js'
+import { struct as structb } from '../browser/jit.js'
+import { struct as structn } from '../node/jit.js'
+type StructFactory = {
+  <S extends Record<string, FixedSize<any>>>(shape: S): FixedSizeStruct<S>
+  <S extends Record<string, Codec<any>>>(shape: S): Struct<S>
+}
+export const struct: StructFactory = <S extends Record<string, Codec<any>>>(s: S) =>
+  codec({ ...structb(s), ...structn(s) }) as any
+
+import { FixedSizeTuple, Tuple } from '../../codec/composite/tuple.js'
+import { tuple as tupleb } from '../browser/jit.js'
+import { tuple as tuplen } from '../node/jit.js'
+type TupleFactory = {
+  <const S extends FixedSize<any>[]>(shape: S): FixedSizeTuple<S>
+  <const S extends Codec<any>[]>(shape: S): Tuple<S>
+}
+export const tuple: TupleFactory = <const S extends Codec<any>[]>(s: S) =>
+  codec({ ...tupleb(s), ...tuplen(s) }) as any

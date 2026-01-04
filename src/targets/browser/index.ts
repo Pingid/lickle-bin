@@ -20,7 +20,9 @@ import { u16 as ru16 } from './runtime.js'
 import { u16 as ju16 } from './jit.js'
 export const u16 = (le?: boolean) => codec({ ...ju16(le), ...ru16(le) })
 
-export { f16_web as f16 } from '../../codec/primitive/f16.js'
+import { f16 as rf16 } from './runtime.js'
+import { f16 as jf16 } from './jit.js'
+export const f16 = (le?: boolean) => codec({ ...jf16(le), ...rf16(le) })
 
 import { i32 as ri32 } from './runtime.js'
 import { i32 as ji32 } from './jit.js'
@@ -63,3 +65,24 @@ import { list as rlist } from './runtime.js'
 import { list as jlist } from './jit.js'
 export const list = <T>(inner: Codec<T>, opts: ListOptions = {}) =>
   codec({ ...jlist(inner, opts), ...rlist(inner, opts) })
+
+import { FixedSize } from '../../types.js'
+import { FixedSizeStruct, Struct } from '../../codec/composite/struct.js'
+import { struct as rstruct } from './runtime.js'
+import { struct as jstruct } from './jit.js'
+type StructFactory = {
+  <S extends Record<string, FixedSize<any>>>(shape: S): FixedSizeStruct<S>
+  <S extends Record<string, Codec<any>>>(shape: S): Struct<S>
+}
+export const struct: StructFactory = <S extends Record<string, Codec<any>>>(s: S) =>
+  codec({ ...jstruct(s), ...rstruct(s) }) as any
+
+import { FixedSizeTuple, Tuple } from '../../codec/composite/tuple.js'
+import { tuple as rtuple } from './runtime.js'
+import { tuple as jtuple } from './jit.js'
+type TupleFactory = {
+  <const S extends FixedSize<any>[]>(shape: S): FixedSizeTuple<S>
+  <const S extends Codec<any>[]>(shape: S): Tuple<S>
+}
+export const tuple: TupleFactory = <const S extends Codec<any>[]>(s: S) =>
+  codec({ ...jtuple(s), ...rtuple(s) }) as any
