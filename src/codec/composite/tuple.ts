@@ -3,7 +3,7 @@ import {
   Codec,
   FixedSize,
   Reader,
-  RuntimeCursor,
+  Cursor,
   Writer,
   JitReader,
   JitWriter,
@@ -31,7 +31,7 @@ const computeFixedSize = (s: Codec<any>[]) => {
 }
 
 export const tuple_web_sizer =
-  <S extends Codec<any>[]>(s: S): Sizer<InferTuple<S>, RuntimeCursor> =>
+  <S extends Codec<any>[]>(s: S): Sizer<InferTuple<S>, Cursor> =>
   (o) => {
     const { isFixed, size } = computeFixedSize(s)
     if (isFixed) return () => size
@@ -75,7 +75,7 @@ export const tuple_web_jit_sizer =
   }
 
 export const tuple_web_reader =
-  <S extends Codec<any>[]>(s: S): Reader<InferTuple<S>, RuntimeCursor> =>
+  <S extends Codec<any>[]>(s: S): Reader<InferTuple<S>, Cursor> =>
   (o) => {
     const readers = s.map((c) => c.wr!(o))
     return (c) => {
@@ -89,7 +89,7 @@ export const tuple_web_reader =
   }
 
 export const tuple_web_writer =
-  <S extends Codec<any>[]>(s: S): Writer<InferTuple<S>, RuntimeCursor> =>
+  <S extends Codec<any>[]>(s: S): Writer<InferTuple<S>, Cursor> =>
   (o) => {
     const writers = s.map((c) => c.ww!(o))
     return (c, val) => {
@@ -134,7 +134,7 @@ export const tuple_node_sizer = tuple_web_sizer
 export const tuple_node_jit_sizer = tuple_web_jit_sizer
 
 export const tuple_node_reader =
-  <S extends Codec<any>[]>(s: S): Reader<InferTuple<S>, RuntimeCursor> =>
+  <S extends Codec<any>[]>(s: S): Reader<InferTuple<S>, Cursor> =>
   (o) => {
     const readers = s.map((c) => c.nr!(o))
     return (c) => {
@@ -148,7 +148,7 @@ export const tuple_node_reader =
   }
 
 export const tuple_node_writer =
-  <S extends Codec<any>[]>(s: S): Writer<InferTuple<S>, RuntimeCursor> =>
+  <S extends Codec<any>[]>(s: S): Writer<InferTuple<S>, Cursor> =>
   (o) => {
     const writers = s.map((c) => c.nw!(o))
     return (c, val) => {

@@ -19,7 +19,7 @@ import {
   JitSizer,
   JitWriter,
   Reader,
-  RuntimeCursor,
+  Cursor,
   Sizer,
   Writer,
 } from '../../types.js'
@@ -32,7 +32,7 @@ export type StringOptions = { length?: Codec<number> }
 const SHIFT_THRESHOLD = 4096
 
 export const str_web_sizer =
-  (opts?: StringOptions): Sizer<string, RuntimeCursor> =>
+  (opts?: StringOptions): Sizer<string, Cursor> =>
   (o) => {
     const lenSizer = lenCodec(opts).s!(o)
     return (c, v) => {
@@ -53,7 +53,7 @@ export const str_web_jit_sizer =
   }
 
 export const str_web_reader =
-  (opts?: StringOptions): Reader<string, RuntimeCursor> =>
+  (opts?: StringOptions): Reader<string, Cursor> =>
   (o) => {
     const lenReader = lenCodec(opts).wr!(o)
     return (c) => {
@@ -78,7 +78,7 @@ export const str_web_reader =
   }
 
 export const str_web_writer =
-  (opts?: StringOptions): Writer<string, RuntimeCursor> =>
+  (opts?: StringOptions): Writer<string, Cursor> =>
   (o) => {
     const lc = lenCodec(opts)
     const lenWriter = lc.ww!(o)
@@ -210,7 +210,7 @@ export const str_web_jit_writer =
   }
 
 export const str_node_reader =
-  (opts?: StringOptions): Reader<string, RuntimeCursor> =>
+  (opts?: StringOptions): Reader<string, Cursor> =>
   (o) => {
     const lenReader = opts?.length?.nr?.(o) ?? uint_node_reader()(o)
     return (c) => {
@@ -225,7 +225,7 @@ export const str_node_reader =
   }
 
 export const str_node_writer =
-  (opts?: StringOptions): Writer<string, RuntimeCursor> =>
+  (opts?: StringOptions): Writer<string, Cursor> =>
   (o) => {
     const lenWriter = opts?.length?.nw?.(o) ?? uint_node_writer()(o)
     return (c, v) => {

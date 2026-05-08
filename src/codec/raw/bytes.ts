@@ -11,11 +11,11 @@ import {
   uint_web_jit_writer,
   uint_node_sizer,
 } from '../primitive/uint.js'
-import { JitReader, JitSizer, JitWriter, Reader, RuntimeCursor, Sizer, Writer } from '../../types.js'
+import { JitReader, JitSizer, JitWriter, Reader, Cursor, Sizer, Writer } from '../../types.js'
 import { const_, ref, stmt } from '../../jit/index.js'
 import { ErrorCode, fail } from '../../error.js'
 
-export const bytes_web_sizer = (): Sizer<Uint8Array, RuntimeCursor> => (o) => {
+export const bytes_web_sizer = (): Sizer<Uint8Array, Cursor> => (o) => {
   const lenSizer = uint_web_sizer()(o)
   return (c, v) => {
     return lenSizer(c, v.length) + v.length
@@ -30,7 +30,7 @@ export const bytes_web_jit_sizer = (): JitSizer => (o) => {
   }
 }
 
-export const bytes_web_reader = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
+export const bytes_web_reader = (): Reader<Uint8Array, Cursor> => (o) => {
   const lenReader = uint_web_reader()(o)
   return (c) => {
     const len = lenReader(c)
@@ -42,7 +42,7 @@ export const bytes_web_reader = (): Reader<Uint8Array, RuntimeCursor> => (o) => 
   }
 }
 
-export const bytes_web_writer = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
+export const bytes_web_writer = (): Writer<Uint8Array, Cursor> => (o) => {
   const lenWriter = uint_web_writer()(o)
   return (c, v) => {
     lenWriter(c, v.length)
@@ -80,7 +80,7 @@ export const bytes_web_jit_writer = (): JitWriter => (o) => {
   }
 }
 
-export const bytes_node_sizer = (): Sizer<Uint8Array, RuntimeCursor> => (o) => {
+export const bytes_node_sizer = (): Sizer<Uint8Array, Cursor> => (o) => {
   const lenSizer = uint_node_sizer()(o)
   return (c, v) => {
     return lenSizer(c, v.length) + v.length
@@ -89,7 +89,7 @@ export const bytes_node_sizer = (): Sizer<Uint8Array, RuntimeCursor> => (o) => {
 
 export const bytes_node_jit_sizer = bytes_web_jit_sizer
 
-export const bytes_node_reader = (): Reader<Uint8Array, RuntimeCursor> => (o) => {
+export const bytes_node_reader = (): Reader<Uint8Array, Cursor> => (o) => {
   const lenReader = uint_node_reader()(o)
   return (c) => {
     const len = lenReader(c)
@@ -102,7 +102,7 @@ export const bytes_node_reader = (): Reader<Uint8Array, RuntimeCursor> => (o) =>
   }
 }
 
-export const bytes_node_writer = (): Writer<Uint8Array, RuntimeCursor> => (o) => {
+export const bytes_node_writer = (): Writer<Uint8Array, Cursor> => (o) => {
   const lenWriter = uint_node_writer()(o)
   return (c, v) => {
     lenWriter(c, v.length)

@@ -1,4 +1,4 @@
-import { JitReader, JitWriter, Reader, RuntimeCursor, Writer } from '../../types.js'
+import { JitReader, JitWriter, Reader, Cursor, Writer } from '../../types.js'
 import { stmt, ref, unique } from '../../jit/index.js'
 import { ErrorCode, fail } from '../../error.js'
 
@@ -13,7 +13,7 @@ export const viewReader =
     size: number,
     range?: readonly [number, number],
     le?: boolean,
-  ): Reader<T, RuntimeCursor> =>
+  ): Reader<T, Cursor> =>
   (o) => {
     if (o.strictRange && range) {
       const [lower, upper] = range
@@ -36,7 +36,7 @@ export const bufferReader =
     m: K,
     size: number,
     range?: readonly [number, number],
-  ): Reader<T, RuntimeCursor> =>
+  ): Reader<T, Cursor> =>
   (o) => {
     if (o.strictRange && range) {
       const [lower, upper] = range
@@ -88,7 +88,7 @@ export const viewWriter =
     m: K,
     size: number,
     le?: boolean,
-  ): Writer<T, RuntimeCursor> =>
+  ): Writer<T, Cursor> =>
   () => {
     return (c, v) => {
       ;(c.view[m] as any)(c.pos, v, le)
@@ -97,10 +97,7 @@ export const viewWriter =
   }
 
 export const bufferWriter =
-  <T extends number | bigint = number, K extends BufferWrite = BufferWrite>(
-    m: K,
-    size: number,
-  ): Writer<T, RuntimeCursor> =>
+  <T extends number | bigint = number, K extends BufferWrite = BufferWrite>(m: K, size: number): Writer<T, Cursor> =>
   () => {
     return (c, v) => {
       ;(c.buffer as any)[m](v, c.pos)

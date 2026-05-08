@@ -1,11 +1,11 @@
-import { JitReader, JitWriter, Reader, RuntimeCursor, Writer } from '../../types.js'
+import { JitReader, JitWriter, Reader, Cursor, Writer } from '../../types.js'
 import { SCRATCH_VIEW, SCRATCH_BUF } from '../helpers/index.js'
 import { stmt, ref, unique } from '../../jit/index.js'
 
 export const F32_S = 4
 
 export const f32_web_reader =
-  (le?: boolean): Reader<number, RuntimeCursor> =>
+  (le?: boolean): Reader<number, Cursor> =>
   () => {
     return (c) => {
       SCRATCH_BUF[0] = c.buf[c.pos]!
@@ -19,7 +19,7 @@ export const f32_web_reader =
   }
 
 export const f32_web_writer =
-  (le?: boolean): Writer<number, RuntimeCursor> =>
+  (le?: boolean): Writer<number, Cursor> =>
   () => {
     return (c, v) => {
       SCRATCH_VIEW.setFloat32(0, v, le)

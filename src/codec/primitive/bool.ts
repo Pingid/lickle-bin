@@ -1,15 +1,15 @@
-import { Reader, Writer, JitReader, JitWriter, RuntimeCursor } from '../../types.js'
+import { Reader, Writer, JitReader, JitWriter, Cursor } from '../../types.js'
 import { stmt, unique } from '../../jit/index.js'
 
 export const BOOL_S = 1
 
-export const bool_web_reader: Reader<boolean, RuntimeCursor> = () => (c) => {
+export const bool_web_reader: Reader<boolean, Cursor> = () => (c) => {
   const v = c.buf[c.pos] !== 0
   c.pos += 1
   return v
 }
 
-export const bool_web_writer: Writer<boolean, RuntimeCursor> = () => (c, val) => {
+export const bool_web_writer: Writer<boolean, Cursor> = () => (c, val) => {
   c.buf[c.pos] = val ? 1 : 0
   c.pos += 1
 }

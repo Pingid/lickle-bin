@@ -3,7 +3,7 @@ import {
   Codec,
   FixedSize,
   Reader,
-  RuntimeCursor,
+  Cursor,
   Writer,
   JitReader,
   JitWriter,
@@ -20,7 +20,7 @@ type Prettify<T> = { [K in keyof T]: T[K] } & {}
 export type FixedSizeStruct<S extends StructShape> = FixedSize<Prettify<InferStruct<S>>> & { shape: S }
 export type Struct<S extends StructShape> = Codec<Prettify<InferStruct<S>>> & { shape: S }
 
-type FieldDecoder = { key: string; decode: (c: RuntimeCursor) => any }
+type FieldDecoder = { key: string; decode: (c: Cursor) => any }
 
 const computeFixedSize = (s: StructShape, keys: string[]) => {
   let isFixed = true
@@ -34,7 +34,7 @@ const computeFixedSize = (s: StructShape, keys: string[]) => {
 }
 
 export const struct_web_sizer =
-  <S extends StructShape>(s: S): Sizer<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  <S extends StructShape>(s: S): Sizer<Prettify<InferStruct<S>>, Cursor> =>
   (o) => {
     const keys = Object.keys(s)
     const { isFixed, size } = computeFixedSize(s, keys)
@@ -96,12 +96,12 @@ export const struct_web_jit_sizer =
   }
 
 export const struct_web_reader =
-  <S extends StructShape>(s: S): Reader<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  <S extends StructShape>(s: S): Reader<Prettify<InferStruct<S>>, Cursor> =>
   (o) => {
     const keys = Object.keys(s)
     const readers = keys.map((key) => s[key]!.wr!(o))
     if (o.debug) {
-      return (c: RuntimeCursor) => {
+      return (c: Cursor) => {
         const res: any = {}
         for (let i = 0; i < keys.length; i++) {
           res[keys[i]!] = ctx(keys[i]!, () => readers[i]!(c))
@@ -113,11 +113,11 @@ export const struct_web_reader =
   }
 
 export const struct_web_writer =
-  <S extends StructShape>(s: S): Writer<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  <S extends StructShape>(s: S): Writer<Prettify<InferStruct<S>>, Cursor> =>
   (o) => {
     const keys = Object.keys(s)
     const writers = keys.map((key) => s[key]!.ww!(o))
-    return (c: RuntimeCursor, val: any) => {
+    return (c: Cursor, val: any) => {
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i]!
         if (o.debug) ctx(key, () => writers[i]!(c, val[key]))
@@ -165,12 +165,12 @@ export const struct_node_sizer = struct_web_sizer
 export const struct_node_jit_sizer = struct_web_jit_sizer
 
 export const struct_node_reader =
-  <S extends StructShape>(s: S): Reader<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  <S extends StructShape>(s: S): Reader<Prettify<InferStruct<S>>, Cursor> =>
   (o) => {
     const keys = Object.keys(s)
     const readers = keys.map((key) => s[key]!.nr!(o))
     if (o.debug) {
-      return (c: RuntimeCursor) => {
+      return (c: Cursor) => {
         const res: any = {}
         for (let i = 0; i < keys.length; i++) {
           res[keys[i]!] = ctx(keys[i]!, () => readers[i]!(c))
@@ -182,11 +182,11 @@ export const struct_node_reader =
   }
 
 export const struct_node_writer =
-  <S extends StructShape>(s: S): Writer<Prettify<InferStruct<S>>, RuntimeCursor> =>
+  <S extends StructShape>(s: S): Writer<Prettify<InferStruct<S>>, Cursor> =>
   (o) => {
     const keys = Object.keys(s)
     const writers = keys.map((key) => s[key]!.nw!(o))
-    return (c: RuntimeCursor, val: any) => {
+    return (c: Cursor, val: any) => {
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i]!
         if (o.debug) ctx(key, () => writers[i]!(c, val[key]))
@@ -235,17 +235,17 @@ const optimizedRead = (fields: FieldDecoder[]) => {
 
   if (len === 1) {
     const f0 = fields[0]!
-    return (c: RuntimeCursor) => ({ [f0.key]: f0.decode(c) })
+    return (c: Cursor) => ({ [f0.key]: f0.decode(c) })
   }
 
   if (len === 2) {
     const [f0, f1] = fields
-    return (c: RuntimeCursor) => ({ [f0!.key]: f0!.decode(c), [f1!.key]: f1!.decode(c) })
+    return (c: Cursor) => ({ [f0!.key]: f0!.decode(c), [f1!.key]: f1!.decode(c) })
   }
 
   if (len === 3) {
     const [f0, f1, f2] = fields
-    return (c: RuntimeCursor) => ({
+    return (c: Cursor) => ({
       [f0!.key]: f0!.decode(c),
       [f1!.key]: f1!.decode(c),
       [f2!.key]: f2!.decode(c),
@@ -254,7 +254,7 @@ const optimizedRead = (fields: FieldDecoder[]) => {
 
   if (len === 4) {
     const [f0, f1, f2, f3] = fields
-    return (c: RuntimeCursor) => ({
+    return (c: Cursor) => ({
       [f0!.key]: f0!.decode(c),
       [f1!.key]: f1!.decode(c),
       [f2!.key]: f2!.decode(c),
@@ -264,7 +264,7 @@ const optimizedRead = (fields: FieldDecoder[]) => {
 
   if (len === 5) {
     const [f0, f1, f2, f3, f4] = fields
-    return (c: RuntimeCursor) => ({
+    return (c: Cursor) => ({
       [f0!.key]: f0!.decode(c),
       [f1!.key]: f1!.decode(c),
       [f2!.key]: f2!.decode(c),
@@ -275,7 +275,7 @@ const optimizedRead = (fields: FieldDecoder[]) => {
 
   if (len === 6) {
     const [f0, f1, f2, f3, f4, f5] = fields
-    return (c: RuntimeCursor) => ({
+    return (c: Cursor) => ({
       [f0!.key]: f0!.decode(c),
       [f1!.key]: f1!.decode(c),
       [f2!.key]: f2!.decode(c),
@@ -287,7 +287,7 @@ const optimizedRead = (fields: FieldDecoder[]) => {
 
   if (len === 7) {
     const [f0, f1, f2, f3, f4, f5, f6] = fields
-    return (c: RuntimeCursor) => ({
+    return (c: Cursor) => ({
       [f0!.key]: f0!.decode(c),
       [f1!.key]: f1!.decode(c),
       [f2!.key]: f2!.decode(c),
@@ -300,7 +300,7 @@ const optimizedRead = (fields: FieldDecoder[]) => {
 
   if (len === 8) {
     const [f0, f1, f2, f3, f4, f5, f6, f7] = fields
-    return (c: RuntimeCursor) => ({
+    return (c: Cursor) => ({
       [f0!.key]: f0!.decode(c),
       [f1!.key]: f1!.decode(c),
       [f2!.key]: f2!.decode(c),
@@ -312,7 +312,7 @@ const optimizedRead = (fields: FieldDecoder[]) => {
     })
   }
 
-  return (c: RuntimeCursor) => {
+  return (c: Cursor) => {
     const res: any = {}
     for (let i = 0; i < len; i++) {
       res[fields[i]!.key] = fields[i]!.decode(c)

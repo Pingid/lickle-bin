@@ -1,14 +1,4 @@
-import {
-  isFixedSize,
-  Codec,
-  Reader,
-  RuntimeCursor,
-  Writer,
-  JitReader,
-  JitWriter,
-  Sizer,
-  JitSizer,
-} from '../../types.js'
+import { isFixedSize, Codec, Reader, Cursor, Writer, JitReader, JitWriter, Sizer, JitSizer } from '../../types.js'
 import {
   uint_web_reader,
   uint_web_writer,
@@ -29,7 +19,7 @@ import { ctx, ErrorCode, fail } from '../../error.js'
 export type ListOptions = { length?: Codec<number> }
 
 export const list_web_sizer =
-  <T>(inner: Codec<T>, opts: ListOptions = {}): Sizer<T[], RuntimeCursor> =>
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Sizer<T[], Cursor> =>
   (o) => {
     const lenSizer = opts.length
       ? isFixedSize(opts.length)
@@ -78,7 +68,7 @@ export const list_web_jit_sizer =
   }
 
 export const list_web_reader =
-  <T>(inner: Codec<T>, opts: ListOptions = {}): Reader<T[], RuntimeCursor> =>
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Reader<T[], Cursor> =>
   (o) => {
     const lenReader = opts.length?.wr ? opts.length?.wr(o) : uint_web_reader()(o)
     const innerReader = inner.wr!(o)
@@ -98,7 +88,7 @@ export const list_web_reader =
   }
 
 export const list_web_writer =
-  <T>(inner: Codec<T>, opts: ListOptions = {}): Writer<T[], RuntimeCursor> =>
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Writer<T[], Cursor> =>
   (o) => {
     const lenWriter = opts.length?.ww ? opts.length?.ww(o) : uint_web_writer()(o)
     const innerWriter = inner.ww!(o)
@@ -159,7 +149,7 @@ export const list_web_jit_writer =
   }
 
 export const list_node_sizer =
-  <T>(inner: Codec<T>, opts: ListOptions = {}): Sizer<T[], RuntimeCursor> =>
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Sizer<T[], Cursor> =>
   (o) => {
     const lenSizer = opts.length
       ? isFixedSize(opts.length)
@@ -208,7 +198,7 @@ export const list_node_jit_sizer =
   }
 
 export const list_node_reader =
-  <T>(inner: Codec<T>, opts: ListOptions = {}): Reader<T[], RuntimeCursor> =>
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Reader<T[], Cursor> =>
   (o) => {
     const lenReader = opts.length?.nr ? opts.length?.nr(o) : uint_node_reader()(o)
     const innerReader = inner.nr!(o)
@@ -228,7 +218,7 @@ export const list_node_reader =
   }
 
 export const list_node_writer =
-  <T>(inner: Codec<T>, opts: ListOptions = {}): Writer<T[], RuntimeCursor> =>
+  <T>(inner: Codec<T>, opts: ListOptions = {}): Writer<T[], Cursor> =>
   (o) => {
     const lenWriter = opts.length?.nw ? opts.length?.nw(o) : uint_node_writer()(o)
     const innerWriter = inner.nw!(o)

@@ -18,7 +18,7 @@ export type Sizer<T, C> = (o: CompileOptions) => Size<T, C>
 export type JitSize = (c: JitCursor, val: string) => Gen<{}, string>
 export type JitSizer = (o: CompileOptions) => JitSize
 
-export type RuntimeCursor = { buf: Uint8Array; view: DataView; buffer: Buffer; pos: number }
+export type Cursor = { buf: Uint8Array; view: DataView; buffer: Buffer; pos: number }
 
 export type JitCursor = {
   buf: string
@@ -29,12 +29,34 @@ export type JitCursor = {
   flush: () => void
 }
 
+export type WebRuntimeSizer<T> = { name: string; s: Sizer<T, Cursor> }
+export type WebRuntimeReader<T> = WebRuntimeSizer<T> & { wr: Read<T, Cursor> }
+export type WebRuntimeWriter<T> = WebRuntimeSizer<T> & { ww: Write<T, Cursor> }
+export type WebRuntimeReaderWriter<T> = WebRuntimeSizer<T> & { wr: Read<T, Cursor>; ww: Write<T, Cursor> }
+
+export type WebJitSizer = { name: string; js: JitSizer }
+export type WebJitReader = WebJitSizer & { jwr: JitReader }
+export type WebJitWriter = WebJitSizer & { jww: JitWriter }
+export type WebJitReaderWriter = WebJitSizer & { jwr: JitReader; jww: JitWriter }
+
+export type NodeRuntimeSizer<T> = { name: string; s: Sizer<T, Cursor> }
+export type NodeRuntimeReader<T> = NodeRuntimeSizer<T> & { nr: Read<T, Cursor> }
+export type NodeRuntimeWriter<T> = NodeRuntimeSizer<T> & { nw: Write<T, Cursor> }
+export type NodeRuntimeReaderWriter<T> = NodeRuntimeSizer<T> & { nr: Read<T, Cursor>; nw: Write<T, Cursor> }
+
+export type NodeJitSizer = { name: string; js: JitSizer }
+export type NodeJitReader = NodeJitSizer & { jnr: JitReader }
+export type NodeJitWriter = NodeJitSizer & { jnw: JitWriter }
+export type NodeJitReaderWriter = NodeJitSizer & { jnr: JitReader; jnw: JitWriter }
+
+export type Codec<T> = { name: string } & Partial<CodecImpls<T>>
+
 export type CodecImpls<T> = {
-  s: Sizer<T, RuntimeCursor>
-  wr: Reader<T, RuntimeCursor> // Web Read
-  ww: Writer<T, RuntimeCursor> // Web Write
-  nr: Reader<T, RuntimeCursor> // Node Read
-  nw: Writer<T, RuntimeCursor> // Node Write
+  s: Sizer<T, Cursor>
+  wr: Reader<T, Cursor> // Web Read
+  ww: Writer<T, Cursor> // Web Write
+  nr: Reader<T, Cursor> // Node Read
+  nw: Writer<T, Cursor> // Node Write
   js: JitSizer // JIT Sizer
   jwr: JitReader // JIT Web Read
   jww: JitWriter // JIT Web Write
@@ -42,7 +64,6 @@ export type CodecImpls<T> = {
   jnw: JitWriter // JIT Node Write
 }
 
-export type Codec<T> = { name: string } & Partial<CodecImpls<T>>
 export type TypeOf<T extends Codec<any>> = T extends Codec<infer A> ? A : never
 export type FixedSize<T, N extends number = number> = Codec<T> & { size: N }
 

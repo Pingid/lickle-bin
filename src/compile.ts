@@ -1,4 +1,4 @@
-import { Codec, CompileOptions, Model, RuntimeCursor, JitCursor } from './types.js'
+import { Codec, CompileOptions, Model, Cursor, JitCursor } from './types.js'
 import { compiler, if_, let_, ref, scope, Scope, stmt } from './jit/index.js'
 
 const isNode = typeof Buffer !== 'undefined'
@@ -56,19 +56,19 @@ const DEFAULT_OPTS: CompileOptions = {
   debug: false,
 }
 
-const createNodeCursor = (buf: Uint8Array, offset: number): RuntimeCursor => ({
+const createNodeCursor = (buf: Uint8Array, offset: number): Cursor => ({
   buf,
   pos: offset,
   view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
   buffer: Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength),
 })
 
-const createWebCursor = (buf: Uint8Array, offset: number): RuntimeCursor =>
+const createWebCursor = (buf: Uint8Array, offset: number): Cursor =>
   ({
     buf,
     pos: offset,
     view: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
-  }) as RuntimeCursor
+  }) as Cursor
 
 export const compile = <T>(
   rootCodec: Codec<T>,
@@ -98,7 +98,7 @@ export const compile = <T>(
     const fixed = (rootCodec as any).size
     measure = () => fixed
   } else if (rtSize) {
-    const dummy = { buf: new Uint8Array(0), pos: 0 } as RuntimeCursor
+    const dummy = { buf: new Uint8Array(0), pos: 0 } as Cursor
     measure = (val: T) => rtSize(dummy, val)
   } else {
     throw new Error(`Codec "${rootCodec.name}" must be FixedSize or provide a Sizer (s).`)

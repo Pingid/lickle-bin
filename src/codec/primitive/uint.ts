@@ -1,10 +1,10 @@
 import { stmt, unique, if_, else_, while_, rangeCheck, WithScope, Gen, else_if, let_ } from '../../jit/index.js'
-import { JitReader, JitSizer, JitWriter, Reader, RuntimeCursor, Sizer, Writer } from '../../types.js'
+import { JitReader, JitSizer, JitWriter, Reader, Cursor, Sizer, Writer } from '../../types.js'
 import { ErrorCode, fail } from '../../error.js'
 
 const RANGE = [0, 4294967295] as const
 
-export const uint_web_sizer = (): Sizer<number, RuntimeCursor> => () => (_c, v) => varintLength(v)
+export const uint_web_sizer = (): Sizer<number, Cursor> => () => (_c, v) => varintLength(v)
 
 export const uint_web_jit_sizer = (): JitSizer => () => {
   return function* jitSize(_c, v) {
@@ -12,7 +12,7 @@ export const uint_web_jit_sizer = (): JitSizer => () => {
   }
 }
 
-export const uint_web_reader = (): Reader<number, RuntimeCursor> => (o) => {
+export const uint_web_reader = (): Reader<number, Cursor> => (o) => {
   return (c) => {
     let result = 0
     let shift = 0
@@ -28,7 +28,7 @@ export const uint_web_reader = (): Reader<number, RuntimeCursor> => (o) => {
   }
 }
 
-export const uint_web_writer = (): Writer<number, RuntimeCursor> => (o) => {
+export const uint_web_writer = (): Writer<number, Cursor> => (o) => {
   return (c, v) => {
     if (o.strictRange && (v < RANGE[0] || v > RANGE[1])) fail(ErrorCode.OVERFLOW, `Value ${v} out of range`)
 
@@ -99,7 +99,7 @@ export const uint_node_sizer = uint_web_sizer
 
 export const uint_node_jit_sizer = uint_web_jit_sizer
 
-export const uint_node_reader = (): Reader<number, RuntimeCursor> => (o) => {
+export const uint_node_reader = (): Reader<number, Cursor> => (o) => {
   return (c) => {
     let result = 0
     let shift = 0
@@ -115,7 +115,7 @@ export const uint_node_reader = (): Reader<number, RuntimeCursor> => (o) => {
   }
 }
 
-export const uint_node_writer = (): Writer<number, RuntimeCursor> => (o) => {
+export const uint_node_writer = (): Writer<number, Cursor> => (o) => {
   return (c, v) => {
     if (o.strictRange && (v < RANGE[0] || v > RANGE[1])) fail(ErrorCode.OVERFLOW, `Value ${v} out of range`)
 

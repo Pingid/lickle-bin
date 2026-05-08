@@ -52,21 +52,21 @@ type Model<T> = {
 
 ## Built-in codecs
 
-| Codec                          | Encodes              | Notes                                                              |
-| ------------------------------ | -------------------- | ------------------------------------------------------------------ |
-| `t.bool()`                     | `boolean`            | 1 byte (0/1)                                                       |
-| `t.i8()` / `t.u8()`            | `number`             | 1 byte                                                             |
-| `t.i16(le?)` / `t.u16(le?)`    | `number`             | 2 bytes; `le=true` for little-endian (default big-endian)          |
-| `t.i32(le?)` / `t.u32(le?)`    | `number`             | 4 bytes                                                            |
-| `t.i64(le?)` / `t.u64(le?)`    | `bigint`             | 8 bytes                                                            |
-| `t.f16(le?)`                   | `number`             | 2 bytes (IEEE 754 half-precision; needs `DataView.setFloat16`)     |
-| `t.f32(le?)` / `t.f64(le?)`    | `number`             | 4 / 8 bytes                                                        |
-| `t.uint()`                     | `number`             | LEB128 varint, non-negative                                        |
-| `t.str(opts?)`                 | `string`             | UTF-8; default length prefix is `uint`. Pass `{ length }` to override |
-| `t.bytes()`                    | `Uint8Array`         | Length-prefixed                                                    |
-| `t.list(inner, opts?)`         | `Array<T>`           | Length-prefixed; pass `{ length }` to override prefix codec        |
-| `t.tuple([a, b, ...])`         | `[A, B, ...]`        | Fixed-arity, heterogeneous                                         |
-| `t.struct({ k: codec, ... })`  | `{ k: T, ... }`      | Field order matches insertion order                                |
+| Codec                         | Encodes         | Notes                                                                 |
+| ----------------------------- | --------------- | --------------------------------------------------------------------- |
+| `t.bool()`                    | `boolean`       | 1 byte (0/1)                                                          |
+| `t.i8()` / `t.u8()`           | `number`        | 1 byte                                                                |
+| `t.i16(le?)` / `t.u16(le?)`   | `number`        | 2 bytes; `le=true` for little-endian (default big-endian)             |
+| `t.i32(le?)` / `t.u32(le?)`   | `number`        | 4 bytes                                                               |
+| `t.i64(le?)` / `t.u64(le?)`   | `bigint`        | 8 bytes                                                               |
+| `t.f16(le?)`                  | `number`        | 2 bytes (IEEE 754 half-precision; needs `DataView.setFloat16`)        |
+| `t.f32(le?)` / `t.f64(le?)`   | `number`        | 4 / 8 bytes                                                           |
+| `t.uint()`                    | `number`        | LEB128 varint, non-negative                                           |
+| `t.str(opts?)`                | `string`        | UTF-8; default length prefix is `uint`. Pass `{ length }` to override |
+| `t.bytes()`                   | `Uint8Array`    | Length-prefixed                                                       |
+| `t.list(inner, opts?)`        | `Array<T>`      | Length-prefixed; pass `{ length }` to override prefix codec           |
+| `t.tuple([a, b, ...])`        | `[A, B, ...]`   | Fixed-arity, heterogeneous                                            |
+| `t.struct({ k: codec, ... })` | `{ k: T, ... }` | Field order matches insertion order                                   |
 
 ## Example: nested schema
 
@@ -89,8 +89,8 @@ const model = t.compile(Chat)
 `str` and `list` length-prefix their content with `uint` (varint) by default. Pass any number codec via `length` to change that:
 
 ```ts
-const tags = t.list(t.str(), { length: t.u32() })   // 4-byte fixed-width prefix
-const ascii = t.str({ length: t.u8() })             // 1-byte prefix; up to 255 bytes
+const tags = t.list(t.str(), { length: t.u32() }) // 4-byte fixed-width prefix
+const ascii = t.str({ length: t.u8() }) // 1-byte prefix; up to 255 bytes
 ```
 
 ## Type inference
@@ -104,15 +104,15 @@ type User = t.TypeOf<typeof User>
 
 ```ts
 t.compile(schema, {
-  mode: 'jit',           // 'jit' (default) compiles a specialized function via new Function;
-                         // 'runtime' uses an interpreter (use this in CSP-restricted environments).
-  target: 'node',        // 'node' uses Buffer when available; 'web' uses DataView only.
-                         // Defaults to 'node' if Buffer exists, else 'web'.
-  strictRange: false,    // true: writing 300 to a u8 throws; false: silently wraps to 44.
-  maxListLength: 1_000_000,        // refuses to allocate lists larger than this on decode.
-  maxBytesLength: 10 * 1024 ** 3,  // same for str/bytes byte length.
-  debug: false,          // wraps each field/index access so errors carry a `.users[4].age` path.
-                         // Significant performance cost; off by default.
+  mode: 'jit', // 'jit' (default) compiles a specialized function via new Function;
+  // 'runtime' uses an interpreter (use this in CSP-restricted environments).
+  target: 'node', // 'node' uses Buffer when available; 'web' uses DataView only.
+  // Defaults to 'node' if Buffer exists, else 'web'.
+  strictRange: false, // true: writing 300 to a u8 throws; false: silently wraps to 44.
+  maxListLength: 1_000_000, // refuses to allocate lists larger than this on decode.
+  maxBytesLength: 10 * 1024 ** 3, // same for str/bytes byte length.
+  debug: false, // wraps each field/index access so errors carry a `.users[4].age` path.
+  // Significant performance cost; off by default.
 })
 ```
 
