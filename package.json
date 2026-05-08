@@ -23,22 +23,25 @@
   },
   "files": [
     "lib",
-    "src",
     "README.md",
     "package.json",
     "!**/*.test.*",
-    "tsconfig.json"
+    "!**/.DS_Store"
   ],
+  "engines": {
+    "node": ">=22"
+  },
   "keywords": [
     "binary",
     "encoding",
     "decoding"
   ],
   "scripts": {
-    "build": "npm run typecheck && npm run esm && npm run cjs",
+    "build": "npm run clean && npm run typecheck && npm run esm && npm run cjs",
+    "clean": "rm -rf lib",
     "format": "prettier --write .",
-    "esm": "tsc -p ./tsconfig.esm.json",
-    "cjs": "tsc -p ./tsconfig.cjs.json",
+    "esm": "tsc -p ./tsconfig.esm.json && node -e \"require('fs').writeFileSync('lib/esm/package.json', JSON.stringify({type:'module'}))\"",
+    "cjs": "tsc -p ./tsconfig.cjs.json && node -e \"require('fs').writeFileSync('lib/cjs/package.json', JSON.stringify({type:'commonjs'}))\"",
     "typecheck": "tsc --noEmit",
     "bench": "tsx bench/bench.ts",
     "bench:compare": "tsx ./bin/perf.ts",

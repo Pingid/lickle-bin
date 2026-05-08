@@ -2,5 +2,8 @@
   "name": "@lickle/bin",
   "version": "0.3.0",
   "license": "MIT",
-  "exports": "./src/index.ts"
+  "exports": "./src/index.ts",
+  "publish": {
+    "exclude": ["**/*.test.ts", "test/", "bench/", "bin/", "dev/", ".worktrees/"]
+  }
 }
