@@ -11,7 +11,7 @@ import {
   JitSizer,
 } from '../../types.js'
 import { ctx } from '../../error.js'
-import { stmt, let_, withDebug } from '../../jit/index.js'
+import { let_, withDebug } from '../../jit/index.js'
 
 type StructShape = Record<string, Codec<any>>
 type InferStruct<S extends StructShape> = { [K in keyof S]: S[K] extends Codec<infer U> ? U : never }
@@ -76,9 +76,8 @@ export const struct_web_jit_sizer =
     })
 
     return function* (c, val) {
-      const sum = yield* let_('sum', '0')
       let fixed = 0
-      let variable: string[] = []
+      const variable: string[] = []
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i]!
         const field = s[key]!
@@ -89,9 +88,8 @@ export const struct_web_jit_sizer =
           variable.push(fieldSize)
         }
       }
-      const all = [...variable, fixed]
-      if (variable.length || fixed) yield* stmt`${sum} += (${all.join(' + ')})`
-      return sum
+      const all = variable.length || fixed ? [...variable, fixed].join(' + ') : '0'
+      return yield* let_('sum', all)
     }
   }
 

@@ -94,6 +94,9 @@ export const list_web_writer =
     const innerWriter = inner.ww!(o)
     return (c, val) => {
       const len = val.length
+      if (o.maxListLength !== Infinity && len > o.maxListLength) {
+        fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${o.maxListLength}`)
+      }
       lenWriter(c, len)
       for (let i = 0; i < len; i++) {
         if (o.debug) ctx(i, () => innerWriter(c, val[i]!))
@@ -138,6 +141,13 @@ export const list_web_jit_writer =
 
     return function* (c, val) {
       const len = yield* let_('len', `${val}.length`)
+
+      if (o.maxListLength !== Infinity) {
+        yield* if_(`${len} > ${o.maxListLength}`, function* () {
+          yield* panic(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${o.maxListLength}`)
+        })
+      }
+
       yield* lenWriter(c, len)
 
       yield* forIndex(len, function* (i) {
@@ -225,6 +235,9 @@ export const list_node_writer =
 
     return (c, val) => {
       const len = val.length
+      if (o.maxListLength !== Infinity && len > o.maxListLength) {
+        fail(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${o.maxListLength}`)
+      }
       lenWriter(c, len)
       for (let i = 0; i < len; i++) {
         if (o.debug) ctx(i, () => innerWriter(c, val[i]!))
@@ -269,6 +282,13 @@ export const list_node_jit_writer =
 
     return function* (c, val) {
       const len = yield* let_('len', `${val}.length`)
+
+      if (o.maxListLength !== Infinity) {
+        yield* if_(`${len} > ${o.maxListLength}`, function* () {
+          yield* panic(ErrorCode.OVERFLOW, `List length ${len} exceeds max ${o.maxListLength}`)
+        })
+      }
+
       yield* lenWriter(c, len)
 
       yield* forIndex(len, function* (i) {

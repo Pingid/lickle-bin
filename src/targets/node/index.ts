@@ -52,9 +52,10 @@ import { uint as ruint } from './runtime.js'
 import { uint as juint } from './jit.js'
 export const uint = () => codec({ ...juint(), ...ruint() })
 
+import { StringOptions } from '../../codec/raw/str.js'
 import { str as rstr } from './runtime.js'
 import { str as jstr } from './jit.js'
-export const str = () => codec({ ...jstr(), ...rstr() })
+export const str = (opts?: StringOptions) => codec({ ...jstr(opts), ...rstr(opts) })
 
 import { bytes as rbytes } from './runtime.js'
 import { bytes as jbytes } from './jit.js'
@@ -65,6 +66,11 @@ import { list as rlist } from './runtime.js'
 import { list as jlist } from './jit.js'
 export const list = <T>(inner: Codec<T>, opts: ListOptions = {}) =>
   codec({ ...jlist(inner, opts), ...rlist(inner, opts) })
+
+import { Option } from '../../codec/composite/option.js'
+import { option as roption } from './runtime.js'
+import { option as joption } from './jit.js'
+export const option = <T>(inner: Codec<T>) => codec({ ...joption(inner), ...roption(inner) }) as Codec<Option<T>>
 
 import { FixedSize } from '../../types.js'
 import { FixedSizeStruct, Struct } from '../../codec/composite/struct.js'

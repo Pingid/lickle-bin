@@ -67,6 +67,11 @@ import { list as listn } from '../node/jit.js'
 export const list = <T>(inner: Codec<T>, opts: ListOptions = {}) =>
   codec({ ...listb(inner, opts), ...listn(inner, opts) })
 
+import { Option } from '../../codec/composite/option.js'
+import { option as optionb } from '../browser/jit.js'
+import { option as optionn } from '../node/jit.js'
+export const option = <T>(inner: Codec<T>) => codec({ ...optionb(inner), ...optionn(inner) }) as Codec<Option<T>>
+
 import { FixedSize } from '../../types.js'
 import { FixedSizeStruct, Struct } from '../../codec/composite/struct.js'
 import { struct as structb } from '../browser/jit.js'

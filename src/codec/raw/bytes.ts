@@ -96,7 +96,7 @@ export const bytes_node_reader = (): Reader<Uint8Array, Cursor> => (o) => {
     if (o.maxBytesLength !== Infinity && len > o.maxBytesLength)
       fail(ErrorCode.OVERFLOW, `Bytes length ${len} exceeds max ${o.maxBytesLength}`)
 
-    const res = c.buf.subarray(c.pos, c.pos + len)
+    const res = new Uint8Array(c.buf.buffer, c.buf.byteOffset + c.pos, len)
     c.pos += len
     return res
   }
@@ -122,7 +122,10 @@ export const bytes_node_jit_reader = (): JitReader => (o) => {
       }\`)`
     }
 
-    const res = yield* const_('res', `new Uint8Array(${c.buf}.subarray(${c.offset()}, ${c.offset()} + ${len}))`)
+    const res = yield* const_(
+      'res',
+      `new Uint8Array(${c.buf}.buffer, ${c.buf}.byteOffset + ${c.offset()}, ${len})`,
+    )
     c.advance(len)
     return res
   }

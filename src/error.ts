@@ -5,6 +5,7 @@ export const enum ErrorCode {
 
 export class BinError extends Error {
   public readonly path: (string | number)[] = []
+  readonly #originalMessage: string
 
   constructor(
     public readonly code: ErrorCode,
@@ -13,21 +14,15 @@ export class BinError extends Error {
   ) {
     super(message)
     this.name = 'BinError'
+    this.#originalMessage = message
   }
 
   pushPath(key: string | number) {
     this.path.unshift(key)
-    this.recomputeMessage()
-  }
-
-  private recomputeMessage() {
     const p = this.path.map((k) => (typeof k === 'number' ? `[${k}]` : `.${k}`)).join('')
     const at = this.offset != null ? ` at byte ${this.offset}` : ''
-    this.message = `[${this.code}] ${this.originalMessage} (in ${p || 'root'})${at}`
+    this.message = `[${this.code}] ${this.#originalMessage} (in ${p || 'root'})${at}`
   }
-
-  // Store original message so we don't duplicate text when recomputing
-  private originalMessage = this.message
 }
 
 export const fail = (code: ErrorCode, msg: string, offset?: number): never => {

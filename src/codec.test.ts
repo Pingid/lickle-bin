@@ -35,6 +35,26 @@ describe('variabl', () => {
   it('bytes', () => assertEncodeDecode(t.bytes(), new Uint8Array([1, 2, 3])))
 })
 
+describe('option', () => {
+  it('present u32', () => assertEncodeDecode(t.option(t.u32()), 42))
+  it('null u32', () => assertEncodeDecode(t.option(t.u32()), null))
+  it('present str', () => assertEncodeDecode(t.option(t.str()), 'hi'))
+  it('null str', () => assertEncodeDecode(t.option(t.str()), null))
+  it('struct field', () =>
+    assertEncodeDecode(t.struct({ a: t.option(t.str()), b: t.u8() }), { a: null, b: 7 }))
+})
+
+describe('regressions', () => {
+  it('str with 2-byte varint length prefix round-trips', () => {
+    const long = 'x'.repeat(200)
+    assertEncodeDecode(t.struct({ s: t.str(), n: t.u8() }), { s: long, n: 9 })
+  })
+  it('list writer rejects len > maxListLength', () => {
+    const m = t.compile(t.list(t.u8()), { maxListLength: 2 })
+    expect(() => m.encode([1, 2, 3])).toThrow(/exceeds max 2/)
+  })
+})
+
 describe('composite fixed size', () => {
   it('list', () => assertEncodeDecode(t.list(t.u8()), [1, 2, 3]))
   it('tuple', () => assertEncodeDecode(t.tuple([t.u8(), t.u8()]), [1, 2]))

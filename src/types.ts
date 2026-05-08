@@ -96,20 +96,15 @@ export type CompileOptions = {
    */
   strictRange: boolean
   /**
-   * If true, enables detailed error paths (e.g. ".users[4].age").
-   * heavily impacts performance.
-   * @default false
-   */
-  /**
    * SECURITY: Max allowed elements in Arrays/Maps.
    * Prevents "Allocation failed" crashes.
    * @default 1_000_000
    */
   maxListLength: number
   /**
-   * SECURITY: Max allowed bytes for a single String.
+   * SECURITY: Max allowed bytes for a single String/Bytes value.
    * Prevents "Allocation failed" crashes.
-   * @default 10GB
+   * @default 10 * 1024 ** 3 (10 GiB)
    */
   maxBytesLength: number
   /**

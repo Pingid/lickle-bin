@@ -92,6 +92,20 @@ export const struct: StructFactory = <S extends Record<string, Codec<any>>>(s: S
   }) as any
 
 import {
+  option_web_jit_sizer,
+  option_web_jit_reader,
+  option_web_jit_writer,
+  Option,
+} from '../../codec/composite/option.js'
+export const option = <T>(inner: Codec<T>) =>
+  codec({
+    name: 'option',
+    js: option_web_jit_sizer(inner),
+    jwr: option_web_jit_reader(inner),
+    jww: option_web_jit_writer(inner),
+  }) as Codec<Option<T>>
+
+import {
   tuple_web_jit_sizer,
   tuple_web_jit_reader,
   tuple_web_jit_writer,

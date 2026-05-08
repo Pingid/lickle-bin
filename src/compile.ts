@@ -3,6 +3,19 @@ import { compiler, if_, let_, ref, scope, Scope, stmt } from './jit/index.js'
 
 const isNode = typeof Buffer !== 'undefined'
 
+let cspBlocksJit: boolean | null = null
+const jitAvailable = (): boolean => {
+  if (cspBlocksJit !== null) return !cspBlocksJit
+  try {
+    new Function('return 1')()
+    cspBlocksJit = false
+    return true
+  } catch {
+    cspBlocksJit = true
+    return false
+  }
+}
+
 const createJitCursor = (c: Scope, pos: string, buf: string): JitCursor => {
   let staticOffset = 0
   let directMode = false
@@ -75,7 +88,7 @@ export const compile = <T>(
   userOpts: { mode?: 'jit' | 'runtime' } & Partial<CompileOptions> = {},
 ): Model<T> => {
   const opts = { ...DEFAULT_OPTS, ...userOpts }
-  const mode = opts.mode ?? 'jit'
+  const mode = (opts.mode ?? 'jit') === 'jit' && jitAvailable() ? 'jit' : 'runtime'
   const useNode = opts.target === 'node' && isNode
 
   // --- 1. Resolve Runtime Implementation ---

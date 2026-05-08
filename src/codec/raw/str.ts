@@ -115,7 +115,7 @@ export const str_web_writer =
       const actualLen = varintLength(result.written)
       c.buf.copyWithin(start + actualLen, start + 1, start + 1 + result.written)
       lenWriter(c, result.written)
-      c.pos = start + result.written
+      c.pos = start + actualLen + result.written
       return
     }
   }

@@ -69,6 +69,10 @@ export const struct: StructFactory = <S extends Record<string, Codec<any>>>(s: S
     nw: struct_node_writer(s),
   }) as any
 
+import { option_node_sizer, option_node_reader, option_node_writer, Option } from '../../codec/composite/option.js'
+export const option = <T>(inner: Codec<T>) =>
+  codec({ name: 'option', s: option_node_sizer(inner), nr: option_node_reader(inner), nw: option_node_writer(inner) }) as Codec<Option<T>>
+
 import { tuple_node_sizer, tuple_node_reader, tuple_node_writer, FixedSizeTuple, Tuple } from '../../codec/composite/tuple.js'
 type TupleFactory = {
   <const S extends FixedSize<any>[]>(shape: S): FixedSizeTuple<S>
