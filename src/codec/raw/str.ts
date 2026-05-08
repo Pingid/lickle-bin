@@ -173,8 +173,13 @@ export const str_web_jit_writer =
       }
     }
 
-    // PATH B & C: Variable-size prefix (e.g., Varint)
+    // PATH B & C: Variable-size prefix (e.g., Varint).
+    // Flush any pending static offset BEFORE the conditionals: an inner branch
+    // that flushes only mutates the compile-time state, but the flush itself
+    // would be emitted inside that branch — siblings would then see a stale
+    // staticOffset=0 at code-gen while runtime pos is still un-advanced.
     return function* (c, v) {
+      c.flush()
       const vLen = yield* const_('vLen', `${v}.length`)
       const encoder = yield* ref(TEXT_ENCODER)
 

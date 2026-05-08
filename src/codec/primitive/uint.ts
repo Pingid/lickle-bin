@@ -183,12 +183,19 @@ export const uint_node_jit_writer = (): JitWriter => (o) => {
   }
 }
 
+// LEB128 varint length thresholds: each byte carries 7 bits, so the n-byte cap
+// is 2^(7n). For JS `number` (≤ MAX_SAFE_INTEGER = 2^53-1) we never need more
+// than 8 bytes; the 9-byte fallback is just a safe upper bound for anything
+// larger that someone might still pass in.
 export const varintLength = (v: number): number => {
   if (v < 128) return 1
   if (v < 16384) return 2
   if (v < 2097152) return 3
   if (v < 268435456) return 4
   if (v < 34359738368) return 5
+  if (v < 4398046511104) return 6
+  if (v < 562949953421312) return 7
+  if (v < 72057594037927936) return 8
   return 9
 }
 
@@ -208,6 +215,15 @@ export function* jitVarintLength(v: string): Gen<WithScope, string> {
   })
   yield* else_if(`${v} < 34359738368`, function* () {
     yield* stmt`${len} = 5`
+  })
+  yield* else_if(`${v} < 4398046511104`, function* () {
+    yield* stmt`${len} = 6`
+  })
+  yield* else_if(`${v} < 562949953421312`, function* () {
+    yield* stmt`${len} = 7`
+  })
+  yield* else_if(`${v} < 72057594037927936`, function* () {
+    yield* stmt`${len} = 8`
   })
   yield* else_(function* () {
     yield* stmt`${len} = 9`

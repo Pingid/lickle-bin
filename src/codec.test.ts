@@ -49,6 +49,13 @@ describe('regressions', () => {
     const long = 'x'.repeat(200)
     assertEncodeDecode(t.struct({ s: t.str(), n: t.u8() }), { s: long, n: 9 })
   })
+  it('str preceded by fixed-size field uses correct offset (>=128 bytes)', () => {
+    // Reproduces Bug 2: u8 sets staticOffset=1, then str's inner-else branch
+    // (written>=128) clobbered byte 0 because the cursor wasn't flushed.
+    const long = 'x'.repeat(200)
+    assertEncodeDecode(t.struct({ a: t.u8(), b: t.str() }), { a: 1, b: long })
+    assertEncodeDecode(t.struct({ a: t.u32(), b: t.str() }), { a: 0xdeadbeef, b: long })
+  })
   it('list writer rejects len > maxListLength', () => {
     const m = t.compile(t.list(t.u8()), { maxListLength: 2 })
     expect(() => m.encode([1, 2, 3])).toThrow(/exceeds max 2/)
