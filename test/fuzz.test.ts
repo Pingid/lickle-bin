@@ -169,22 +169,15 @@ const schemaKitchenSink = b.struct({
 // 3. The Fuzz Test
 // =========================================
 const assertSymmetric = (data: any) => {
-  // 1. Measure
-  const size = schemaKitchenSink.s(data)
+  const size = b.measure(schemaKitchenSink, data)
   expect(size).toBeGreaterThanOrEqual(0)
 
-  // 2. Encode
   const encoded = b.encode(schemaKitchenSink, data)
   expect(encoded.length).toBe(size)
 
-  // 3. Decode
-  const decoded = b.decode(schemaKitchenSink, encoded)
+  const [decoded] = b.decode(schemaKitchenSink, encoded)
 
-  // Normalize buffers for comparison
-  const cleanDecoded = toPlain(decoded)
-  const cleanData = toPlain(data)
-
-  expect(cleanDecoded).toEqual(cleanData)
+  expect(toPlain(decoded)).toEqual(toPlain(data))
 }
 
 describe('Fuzz Testing: Kitchen Sink', () => {

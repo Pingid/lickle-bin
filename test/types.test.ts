@@ -17,7 +17,7 @@ export const test = b.struct({
   bigUint64Num: b.bigUint64({ cast: 'number' }),
 
   utf8: b.utf8(),
-  utf8Fixed: b.utf8({ fixed: 3 }),
+  utf8Fixed: b.utf8({ sized: 3 }),
   optional1: b.optional(b.utf8()),
   optional2: b.optional(b.utf8()),
 
@@ -44,8 +44,7 @@ export const test = b.struct({
 })
 
 it('should encode and decode', () => {
-  type Encode = b.Infer<typeof test>['encode']
-  const value: Encode = {
+  const value: b.Decoded<typeof test> = {
     uint8: 10,
     uint16: 10,
     uint32: 10,
@@ -73,81 +72,79 @@ it('should encode and decode', () => {
     intersection: { a: 'foo', b: 'bar' },
   }
   const encoded = b.encode(test, value)
-  const decoded = b.decode(test, encoded)
+  const [decoded] = b.decode(test, encoded)
   expect(decoded).toEqual(value)
 })
+
+// it('should encode and decode with sized codecs', () => {
+//   const l = b.imap(
+//     b.uint32(),
+//     (n) => n.toString(),
+//     (n) => Number(n),
+//   )
+// })
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type Assert<T extends true> = T
 
 export type EncodeTypeInferTests = [
-  Assert<Equal<b.Infer<typeof test.schema.uint8>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.uint16>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.uint32>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.int8>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.int16>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.int32>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.float32>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.float64>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.bigInt64>['encode'], bigint>>,
-  Assert<Equal<b.Infer<typeof test.schema.bigUint64>['encode'], bigint>>,
-  Assert<Equal<b.Infer<typeof test.schema.bigInt64Num>['encode'], 10>>,
-  Assert<Equal<b.Infer<typeof test.schema.bigUint64Num>['encode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.utf8>['encode'], string>>,
-  Assert<Equal<b.Infer<typeof test.schema.utf8Fixed>['encode'], string>>,
-  Assert<Equal<b.Infer<typeof test.schema.optional1>['encode'], string | undefined>>,
-  Assert<Equal<b.Infer<typeof test.schema.optional2>['encode'], string | undefined>>,
-  Assert<Equal<b.Infer<typeof test.schema.nullable1>['encode'], string | null>>,
-  Assert<Equal<b.Infer<typeof test.schema.nullable2>['encode'], string | null>>,
-  Assert<Equal<b.Infer<typeof test.schema.array>['encode'], string[]>>,
-  Assert<Equal<b.Infer<typeof test.schema.tuple>['encode'], [1, 2, 3]>>,
-  Assert<Equal<b.Infer<typeof test.schema.struct>['encode'], { a: string; b: string; optional?: string }>>,
-  Assert<Equal<b.Infer<typeof test.schema.partial>['encode'], { a?: string; b?: string; optional?: string }>>,
+  // Assert<Equal<b.Infer<typeof test>['encode'], Encode>>,
+
+  Assert<Equal<b.Encodable<typeof test.shape.uint8>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.uint16>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.uint32>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.int8>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.int16>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.int32>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.float32>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.float64>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.bigInt64>, bigint>>,
+  Assert<Equal<b.Encodable<typeof test.shape.bigUint64>, bigint>>,
+  Assert<Equal<b.Encodable<typeof test.shape.bigInt64Num>, 10>>,
+  Assert<Equal<b.Encodable<typeof test.shape.bigUint64Num>, number>>,
+  Assert<Equal<b.Encodable<typeof test.shape.utf8>, string>>,
+  Assert<Equal<b.Encodable<typeof test.shape.utf8Fixed>, string>>,
+  Assert<Equal<b.Encodable<typeof test.shape.optional1>, string | undefined>>,
+  Assert<Equal<b.Encodable<typeof test.shape.optional2>, string | undefined>>,
+  Assert<Equal<b.Encodable<typeof test.shape.nullable1>, string | null>>,
+  Assert<Equal<b.Encodable<typeof test.shape.nullable2>, string | null>>,
+  Assert<Equal<b.Encodable<typeof test.shape.array>, string[]>>,
+  Assert<Equal<b.Encodable<typeof test.shape.tuple>, [1, 2, 3]>>,
+  Assert<Equal<b.Encodable<typeof test.shape.struct>, { a: string; b: string; optional?: string }>>,
+  Assert<Equal<b.Encodable<typeof test.shape.partial>, { a?: string; b?: string; optional?: string }>>,
   Assert<
-    Equal<
-      b.Infer<typeof test.schema.taggedUnion>['encode'],
-      ['two', number[]] | ['one', { type: number; name: string }]
-    >
+    Equal<b.Encodable<typeof test.shape.taggedUnion>, ['two', number[]] | ['one', { type: number; name: string }]>
   >,
-  Assert<
-    Equal<b.Infer<typeof test.schema.descriminatedUnion>['encode'], { tag: 'a'; a: string } | { tag: 'b'; b: string }>
-  >,
-  Assert<Equal<b.Infer<typeof test.schema.json>['encode'], { a: string; b: number }>>,
-  Assert<Equal<b.Infer<typeof test.schema.intersection>['encode'], { a: string; b?: string }>>,
+  Assert<Equal<b.Encodable<typeof test.shape.descriminatedUnion>, { tag: 'a'; a: string } | { tag: 'b'; b: string }>>,
+  Assert<Equal<b.Encodable<typeof test.shape.json>, { a: string; b: number }>>,
+  Assert<Equal<b.Encodable<typeof test.shape.intersection>, { a: string; b?: string }>>,
 ]
 
 export type DecodeTypeInferTests = [
-  Assert<Equal<b.Infer<typeof test.schema.uint8>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.uint16>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.uint32>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.int8>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.int16>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.int32>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.float32>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.float64>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.bigInt64>['decode'], bigint>>,
-  Assert<Equal<b.Infer<typeof test.schema.bigUint64>['decode'], bigint>>,
-  Assert<Equal<b.Infer<typeof test.schema.bigInt64Num>['decode'], 10>>,
-  Assert<Equal<b.Infer<typeof test.schema.bigUint64Num>['decode'], number>>,
-  Assert<Equal<b.Infer<typeof test.schema.utf8>['decode'], string>>,
-  Assert<Equal<b.Infer<typeof test.schema.utf8Fixed>['decode'], string>>,
-  Assert<Equal<b.Infer<typeof test.schema.optional1>['decode'], string | undefined>>,
-  Assert<Equal<b.Infer<typeof test.schema.optional2>['decode'], string | undefined>>,
-  Assert<Equal<b.Infer<typeof test.schema.nullable1>['decode'], string | null>>,
-  Assert<Equal<b.Infer<typeof test.schema.nullable2>['decode'], string | null>>,
-  Assert<Equal<b.Infer<typeof test.schema.array>['decode'], string[]>>,
-  Assert<Equal<b.Infer<typeof test.schema.tuple>['decode'], [1, 2, 3]>>,
-  Assert<Equal<b.Infer<typeof test.schema.struct>['decode'], { a: string; b: string; optional?: string }>>,
-  Assert<Equal<b.Infer<typeof test.schema.partial>['decode'], { a?: string; b?: string; optional?: string }>>,
-  Assert<
-    Equal<
-      b.Infer<typeof test.schema.taggedUnion>['decode'],
-      ['two', number[]] | ['one', { type: number; name: string }]
-    >
-  >,
-  Assert<
-    Equal<b.Infer<typeof test.schema.descriminatedUnion>['decode'], { tag: 'a'; a: string } | { tag: 'b'; b: string }>
-  >,
-  Assert<Equal<b.Infer<typeof test.schema.json>['decode'], { a: string; b: number }>>,
-  Assert<Equal<b.Infer<typeof test.schema.intersection>['decode'], { a: string; b?: string }>>,
+  Assert<Equal<b.Decoded<typeof test.shape.uint8>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.uint16>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.uint32>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.int8>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.int16>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.int32>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.float32>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.float64>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.bigInt64>, bigint>>,
+  Assert<Equal<b.Decoded<typeof test.shape.bigUint64>, bigint>>,
+  Assert<Equal<b.Decoded<typeof test.shape.bigInt64Num>, 10>>,
+  Assert<Equal<b.Decoded<typeof test.shape.bigUint64Num>, number>>,
+  Assert<Equal<b.Decoded<typeof test.shape.utf8>, string>>,
+  Assert<Equal<b.Decoded<typeof test.shape.utf8Fixed>, string>>,
+  Assert<Equal<b.Decoded<typeof test.shape.optional1>, string | undefined>>,
+  Assert<Equal<b.Decoded<typeof test.shape.optional2>, string | undefined>>,
+  Assert<Equal<b.Decoded<typeof test.shape.nullable1>, string | null>>,
+  Assert<Equal<b.Decoded<typeof test.shape.nullable2>, string | null>>,
+  Assert<Equal<b.Decoded<typeof test.shape.array>, string[]>>,
+  Assert<Equal<b.Decoded<typeof test.shape.tuple>, [1, 2, 3]>>,
+  Assert<Equal<b.Decoded<typeof test.shape.struct>, { a: string; b: string; optional?: string }>>,
+  Assert<Equal<b.Decoded<typeof test.shape.partial>, { a?: string; b?: string; optional?: string }>>,
+  Assert<Equal<b.Decoded<typeof test.shape.taggedUnion>, ['two', number[]] | ['one', { type: number; name: string }]>>,
+  Assert<Equal<b.Decoded<typeof test.shape.descriminatedUnion>, { tag: 'a'; a: string } | { tag: 'b'; b: string }>>,
+  Assert<Equal<b.Decoded<typeof test.shape.json>, { a: string; b: number }>>,
+  Assert<Equal<b.Decoded<typeof test.shape.intersection>, { a: string; b?: string }>>,
 ]
