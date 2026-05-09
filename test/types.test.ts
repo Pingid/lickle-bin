@@ -44,13 +44,6 @@ export const test = b.struct({
 })
 
 it('should encode and decode', () => {
-  const t = b.struct({
-    a: b.uint8(),
-    b: b.taggedUnion({ a: b.utf8(), b: b.utf8() }),
-  })
-
-  // type L = b.Infer<typeof t>['encode']
-
   type Encode = b.Infer<typeof test>['encode']
   const value: Encode = {
     uint8: 10,

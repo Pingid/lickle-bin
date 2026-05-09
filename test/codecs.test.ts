@@ -127,12 +127,48 @@ describe('nullable', () => {
   })
 })
 
-describe('array', () => {
+describe('list', () => {
   it('empty', () => expect(rt(b.list(b.uint16()), [])).toEqual([]))
   it('many items', () => expect(rt(b.list(b.uint16()), [1, 2, 3, 4, 5])).toEqual([1, 2, 3, 4, 5]))
-  it('nested arrays', () => {
+  it('nested lists', () => {
     const c = b.list(b.list(b.uint8()))
     expect(rt(c, [[1, 2], [], [3]])).toEqual([[1, 2], [], [3]])
+  })
+})
+
+describe('array (fixed-length)', () => {
+  it('round-trips a fixed-length array of fixed-size items', () => {
+    const c = b.array(3, b.uint8())
+    expect(rt(c, [1, 2, 3])).toEqual([1, 2, 3])
+  })
+  it('numeric .s equals len * inner.s (no length prefix)', () => {
+    const c = b.array(4, b.uint16())
+    expect(c.s).toBe(8)
+    expect(b.encode(c, [1, 2, 3, 4]).length).toBe(8)
+  })
+  it('encodes contiguously without a length prefix', () => {
+    const c = b.array(3, b.uint8())
+    expect(b.encode(c, [0xaa, 0xbb, 0xcc])).toEqual(new Uint8Array([0xaa, 0xbb, 0xcc]))
+  })
+  it('len of 0 yields zero-byte codec', () => {
+    const c = b.array(0, b.uint8())
+    expect(c.s).toBe(0)
+    expect(b.encode(c, [])).toEqual(new Uint8Array([]))
+    expect(rt(c, [])).toEqual([])
+  })
+  it('encoder returns bytes written', () => {
+    const c = b.array(3, b.uint16())
+    expect(c.e(b.writer(), [1, 2, 3])).toBe(6)
+  })
+  it('composes inside a struct as a fixed-size field', () => {
+    const c = b.struct({ tag: b.uint8(), bytes: b.array(4, b.uint8()) })
+    expect(c.s).toBe(5)
+    expect(rt(c, { tag: 1, bytes: [10, 20, 30, 40] })).toEqual({ tag: 1, bytes: [10, 20, 30, 40] })
+  })
+  it('nested fixed arrays remain fixed-size', () => {
+    const c = b.array(2, b.array(3, b.uint8()))
+    expect(c.s).toBe(6)
+    expect(rt(c, [[1, 2, 3], [4, 5, 6]])).toEqual([[1, 2, 3], [4, 5, 6]])
   })
 })
 

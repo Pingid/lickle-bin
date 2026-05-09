@@ -323,7 +323,7 @@ export const nullable = <D, E = D>(inner: BinCode<D, E>): DynamicSize<D | null, 
     d: (r) => (Uint8.d(r) === 0 ? null : inner.d(r)!),
   })
 
-/** Creates a codec for an array of items, prefixed by the array's length. */
+/** Creates a dynamic-length codec for a list of items, prefixed by the list's length. */
 export const list = <D, E = D>(
   inner: BinCode<D, E>,
   p?: { length?: FixedSize<number, number> | DynamicSize<number> },
@@ -343,24 +343,23 @@ export const list = <D, E = D>(
   })
 }
 
-export const array = <I extends FixedSize<number, any, any>, L extends number = number>(
+/** Creates a fixed-size codec for a fixed-length array of fixed-size items, with no length prefix. */
+export const array = <D, E = D, L extends number = number>(
   len: L,
-  inner: I,
-): FixedSize<number, I[] & { length: L }> => {
-  return {
-    s: len * inner.s,
-    e: (w, v) => {
-      let n = 0
-      for (let i = 0; i < len; i++) n += inner.e(w, v[i])
-      return n
-    },
-    d: (r) => {
-      const results = new Array(len)
-      for (let i = 0; i < len; i++) results[i] = inner.d(r)
-      return results as any
-    },
-  }
-}
+  inner: FixedSize<number, D, E>,
+): FixedSize<number, D[] & { length: L }, E[] & { length: L }> => ({
+  s: len * inner.s,
+  e: (w, v) => {
+    let n = 0
+    for (let i = 0; i < len; i++) n += inner.e(w, v[i]!)
+    return n
+  },
+  d: (r) => {
+    const results = new Array(len)
+    for (let i = 0; i < len; i++) results[i] = inner.d(r)
+    return results as any
+  },
+})
 
 type StructDecode<O> = Compute<
   {
@@ -514,7 +513,7 @@ export const descriminatedUnion = <
  *
  * @example Set<string> as an array of strings
  * ```ts
- * const set = b.transform(b.array(b.utf8()), {
+ * const set = b.transform(b.list(b.utf8()), {
  *   encode: (s: Set<string>) => [...s],
  *   decode: (a) => new Set(a),
  * })
@@ -545,7 +544,7 @@ export const transform: {
  * ```ts
  * type Tree = { value: number; children: Tree[] }
  * const tree: b.BinCode<Tree> = b.lazy(() =>
- *   b.struct({ value: b.uint32(), children: b.array(tree) }),
+ *   b.struct({ value: b.uint32(), children: b.list(tree) }),
  * )
  * b.decode(tree, b.encode(tree, { value: 1, children: [{ value: 2, children: [] }] }))
  * ```
