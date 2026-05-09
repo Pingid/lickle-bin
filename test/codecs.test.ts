@@ -308,7 +308,7 @@ describe('intersection', () => {
 
 describe('taggedUnion', () => {
   it('all variants round-trip', () => {
-    const c = b.taggedUnion({ n: b.uint8(), s: b.utf8(), a: b.list(b.bool()) })
+    const c = b.tagged({ n: b.uint8(), s: b.utf8(), a: b.list(b.bool()) })
     expect(rt(c, ['n', 42])).toEqual(['n', 42])
     expect(rt(c, ['s', 'hi'])).toEqual(['s', 'hi'])
     expect(rt(c, ['a', [true, false]])).toEqual(['a', [true, false]])
@@ -317,7 +317,7 @@ describe('taggedUnion', () => {
 
 describe('descriminatedUnion', () => {
   it('all variants round-trip', () => {
-    const c = b.descriminatedUnion('tag', [
+    const c = b.discriminated('tag', [
       b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
       b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
     ])
@@ -396,8 +396,8 @@ describe('lazy', () => {
   it('supports mutually recursive schemas', () => {
     type A = { tag: 'a'; b?: B | undefined }
     type B = { tag: 'b'; a?: A | undefined }
-    const a: b.DynamicSize<A> = b.lazy(() => b.struct({ tag: b.literal('a' as const), b: b.optional(bRef) }))
-    const bRef: b.DynamicSize<B> = b.lazy(() => b.struct({ tag: b.literal('b' as const), a: b.optional(a) }))
+    const a: b.Dynamic<A> = b.lazy(() => b.struct({ tag: b.literal('a' as const), b: b.optional(bRef) }))
+    const bRef: b.Dynamic<B> = b.lazy(() => b.struct({ tag: b.literal('b' as const), a: b.optional(a) }))
     const v: A = { tag: 'a', b: { tag: 'b', a: { tag: 'a' } } }
     expect(rt(a, v)).toEqual(v)
   })
@@ -515,9 +515,9 @@ describe('encoder returns bytes written', () => {
     expect(b.tuple(b.uint8(), b.utf8()).e(b.writer(), [1, 'hi'])).toBe(1 + 4 + 2)
   })
   it('unions return 1 + inner', () => {
-    expect(b.taggedUnion({ n: b.uint8(), s: b.utf8() }).e(b.writer(), ['n', 7])).toBe(1 + 1)
-    expect(b.taggedUnion({ n: b.uint8(), s: b.utf8() }).e(b.writer(), ['s', 'x'])).toBe(1 + 4 + 1)
-    const du = b.descriminatedUnion('tag', [
+    expect(b.tagged({ n: b.uint8(), s: b.utf8() }).e(b.writer(), ['n', 7])).toBe(1 + 1)
+    expect(b.tagged({ n: b.uint8(), s: b.utf8() }).e(b.writer(), ['s', 'x'])).toBe(1 + 4 + 1)
+    const du = b.discriminated('tag', [
       b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
       b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
     ])

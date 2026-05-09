@@ -29,12 +29,12 @@ export const test = b.struct({
   struct: b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) }),
   partial: b.partial(b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) })),
 
-  taggedUnion: b.taggedUnion({
+  taggedUnion: b.tagged({
     one: b.struct({ type: b.uint8(), name: b.utf8() }),
     two: b.list(b.uint8()),
   }),
 
-  descriminatedUnion: b.descriminatedUnion('tag', [
+  descriminatedUnion: b.discriminated('tag', [
     b.struct({ tag: b.literal('a'), a: b.utf8() }),
     b.struct({ tag: b.literal('b'), b: b.utf8() }),
   ]),
