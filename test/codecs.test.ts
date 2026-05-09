@@ -238,6 +238,169 @@ describe('read/write helpers', () => {
   })
 })
 
+describe('lazy', () => {
+  it('round-trips a recursive tree', () => {
+    type Tree = { v: number; c: Tree[] }
+    const tree: b.BinCode<Tree> = b.lazy(() => b.struct({ v: b.uint32(), c: b.array(tree) }))
+    const v: Tree = { v: 1, c: [{ v: 2, c: [{ v: 3, c: [] }] }, { v: 4, c: [] }] }
+    expect(rt(tree, v)).toEqual(v)
+  })
+  it('inner thunk is invoked lazily and only once', () => {
+    let calls = 0
+    const c = b.lazy(() => {
+      calls++
+      return b.uint8()
+    })
+    expect(calls).toBe(0)
+    b.encode(c, 1)
+    b.encode(c, 2)
+    b.decode(c, new Uint8Array([3]))
+    expect(calls).toBe(1)
+  })
+  it('supports mutually recursive schemas', () => {
+    type A = { tag: 'a'; b?: B | undefined }
+    type B = { tag: 'b'; a?: A | undefined }
+    const a: b.DynamicSize<A> = b.lazy(() => b.struct({ tag: b.literal('a' as const), b: b.optional(bRef) }))
+    const bRef: b.DynamicSize<B> = b.lazy(() => b.struct({ tag: b.literal('b' as const), a: b.optional(a) }))
+    const v: A = { tag: 'a', b: { tag: 'b', a: { tag: 'a' } } }
+    expect(rt(a, v)).toEqual(v)
+  })
+})
+
+describe('transform', () => {
+  it('round-trips Date through float64', () => {
+    const date = b.transform(b.float64(), {
+      encode: (d: Date) => d.getTime(),
+      decode: (n) => new Date(n),
+    })
+    const v = new Date('2026-05-09T15:30:00Z')
+    expect(rt(date, v)).toEqual(v)
+  })
+  it('preserves fixed size when wrapping a fixed codec', () => {
+    const date = b.transform(b.float64(), {
+      encode: (d: Date) => d.getTime(),
+      decode: (n) => new Date(n),
+    })
+    expect(date.s).toBe(8)
+    expect(b.encode(date, new Date()).length).toBe(8)
+  })
+  it('produces dynamic size when wrapping a dynamic codec', () => {
+    const set = b.transform(b.array(b.utf8()), {
+      encode: (s: Set<string>) => [...s],
+      decode: (a) => new Set(a),
+    })
+    expect(typeof set.s).toBe('function')
+    const v = new Set(['x', 'y', 'z'])
+    expect(rt(set, v)).toEqual(v)
+  })
+  it('composes inside a struct', () => {
+    const date = b.transform(b.float64(), {
+      encode: (d: Date) => d.getTime(),
+      decode: (n) => new Date(n),
+    })
+    const c = b.struct({ id: b.uint32(), at: date })
+    const v = { id: 1, at: new Date('2026-01-01T00:00:00Z') }
+    expect(rt(c, v)).toEqual(v)
+  })
+})
+
+describe('flexibility extras', () => {
+  it('decode honours offset', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const enc = b.encode(c, { a: 7, b: 0x1234 })
+    const padded = new Uint8Array(enc.length + 5)
+    padded.set(enc, 5)
+    expect(b.decode(c, padded, 5)).toEqual({ a: 7, b: 0x1234 })
+  })
+  it('encode accepts an optional writer', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const w = b.writer(c.s)
+    const out = b.encode(c, { a: 0xff, b: 0xabcd }, w)
+    expect(out).toEqual(new Uint8Array([0xff, 0xab, 0xcd]))
+  })
+  it('encode auto-preallocates buffer for fixed-size codecs', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const out = b.encode(c, { a: 1, b: 2 })
+    expect(out.length).toBe(c.s)
+    expect(rt(c, { a: 1, b: 2 })).toEqual({ a: 1, b: 2 })
+  })
+  it('array supports custom length codec', () => {
+    const c = b.array(b.uint8(), { length: b.uint8() })
+    const out = b.encode(c, [1, 2, 3])
+    expect(out).toEqual(new Uint8Array([3, 1, 2, 3]))
+    expect(b.decode(c, out)).toEqual([1, 2, 3])
+  })
+  it('bytes supports custom length codec', () => {
+    const c = b.bytes({ length: b.uint16() })
+    const v = new Uint8Array([0xaa, 0xbb])
+    const out = b.encode(c, v)
+    expect(out).toEqual(new Uint8Array([0, 2, 0xaa, 0xbb]))
+    expect(b.decode(c, out)).toEqual(v)
+  })
+  it('utf8 supports custom length codec', () => {
+    const c = b.utf8({ length: b.uint8() })
+    const out = b.encode(c, 'hi')
+    expect(out).toEqual(new Uint8Array([2, 0x68, 0x69]))
+    expect(b.decode(c, out)).toBe('hi')
+  })
+})
+
+describe('encoder returns bytes written', () => {
+  it('primitives return their fixed size', () => {
+    expect(b.uint8().e(b.writer(), 5)).toBe(1)
+    expect(b.uint16().e(b.writer(), 5)).toBe(2)
+    expect(b.uint32().e(b.writer(), 0xdeadbeef)).toBe(4)
+    expect(b.float64().e(b.writer(), 1)).toBe(8)
+    expect(b.bool().e(b.writer(), true)).toBe(1)
+  })
+  it('utf8 returns 4 + byte length', () => {
+    expect(b.utf8().e(b.writer(), 'hi')).toBe(4 + 2)
+    expect(b.utf8().e(b.writer(), '🦄')).toBe(4 + 4)
+  })
+  it('bytes returns 4 + length (dynamic) and n (fixed)', () => {
+    expect(b.bytes().e(b.writer(), new Uint8Array([1, 2, 3]))).toBe(4 + 3)
+    expect(b.bytes({ fixed: 4 }).e(b.writer(), new Uint8Array([1, 2, 3, 4]))).toBe(4)
+  })
+  it('literal returns 0', () => {
+    expect(b.literal('x').e(b.writer(), 'x')).toBe(0)
+  })
+  it('optional/nullable presence prefix accounted for', () => {
+    expect(b.optional(b.utf8()).e(b.writer(), undefined)).toBe(1)
+    expect(b.optional(b.utf8()).e(b.writer(), 'x')).toBe(1 + 4 + 1)
+    expect(b.nullable(b.utf8()).e(b.writer(), null)).toBe(1)
+    expect(b.nullable(b.utf8()).e(b.writer(), 'x')).toBe(1 + 4 + 1)
+  })
+  it('array returns 4 + sum of items', () => {
+    expect(b.array(b.uint16()).e(b.writer(), [1, 2, 3])).toBe(4 + 6)
+    expect(b.array(b.utf8()).e(b.writer(), ['a', 'bc'])).toBe(4 + (4 + 1) + (4 + 2))
+  })
+  it('struct/tuple return sum of fields', () => {
+    expect(b.struct({ a: b.uint8(), b: b.utf8() }).e(b.writer(), { a: 1, b: 'hi' })).toBe(1 + 4 + 2)
+    expect(b.tuple(b.uint8(), b.utf8()).e(b.writer(), [1, 'hi'])).toBe(1 + 4 + 2)
+  })
+  it('unions return 1 + inner', () => {
+    expect(b.taggedUnion({ n: b.uint8(), s: b.utf8() }).e(b.writer(), ['n', 7])).toBe(1 + 1)
+    expect(b.taggedUnion({ n: b.uint8(), s: b.utf8() }).e(b.writer(), ['s', 'x'])).toBe(1 + 4 + 1)
+    const du = b.descriminatedUnion('tag', [
+      b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
+      b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
+    ])
+    expect(du.e(b.writer(), { tag: 'a', v: 5 })).toBe(1 + 0 + 1)
+    expect(du.e(b.writer(), { tag: 'b', v: 'x' })).toBe(1 + 0 + 4 + 1)
+  })
+  it('matches resulting Uint8Array length for arbitrary nested codec', () => {
+    const c = b.struct({
+      n: b.uint32(),
+      s: b.utf8(),
+      a: b.array(b.uint16()),
+      o: b.optional(b.utf8()),
+    })
+    const v = { n: 5, s: 'hello', a: [1, 2, 3], o: 'opt' }
+    const w = b.writer()
+    expect(c.e(w, v)).toBe(w.flush().length)
+  })
+})
+
 describe('fixed-size composites', () => {
   it('struct: numeric .s when all fields fixed', () => {
     const c = b.struct({ a: b.uint8(), b: b.uint16() })

@@ -11,13 +11,13 @@ export type Compute<T> = { [K in keyof T]: T[K] } & {}
 
 /** A buffer with a position pointer. */
 export type Cursor = { buf: Uint8Array; pos: number }
-/** Writes bytes to a buffer. */
-export type Writer = { write: (size: number, fn: (dv: DataView, offset: number) => void) => void }
+/** Writes bytes to a buffer, returning the number of bytes written. */
+export type Writer = { write: (size: number, fn: (dv: DataView, offset: number) => void) => number }
 /** Reads bytes from a buffer. */
 export type Reader = { read: <R>(size: number, fn: (dv: DataView, offset: number, end: number) => R) => R }
 
-/** Encodes a value. */
-export type Encoder<E> = { e: (writer: Writer, value: E) => void }
+/** Encodes a value, returning the number of bytes written. */
+export type Encoder<E> = { e: (writer: Writer, value: E) => number }
 /** Decodes a value. */
 export type Decoder<D> = { d: (reader: Reader) => D }
 
@@ -203,16 +203,21 @@ export const bool = (): FixedSize<1, boolean> => Bool
 /** Returns a Uint8Array view onto a DataView's range, without copying. */
 const u8 = (dv: DataView, o: number, n: number) => new Uint8Array(dv.buffer, dv.byteOffset + o, n)
 
-/** Codec for a dynamic-sized UTF-8 encoded string with max length of 2^32-1. */
-export const Utf8: DynamicSize<string> = {
-  s: (v) => _te.encode(v).length + Uint32.s,
+/** Builds a length-prefixed UTF-8 string codec using the provided length codec. */
+const lpUtf8 = (length: FixedSize<number, number> | DynamicSize<number>): DynamicSize<string> => ({
+  s: (v) => {
+    const n = _te.encode(v).length
+    return size(length, n) + n
+  },
   e: (w, v) => {
     const b = _te.encode(v)
-    Uint32.e(w, b.length)
-    w.write(b.length, (dv, o) => u8(dv, o, b.length).set(b))
+    return length.e(w, b.length) + w.write(b.length, (dv, o) => u8(dv, o, b.length).set(b))
   },
-  d: (r) => r.read(Uint32.d(r), (dv, o, e) => _td.decode(u8(dv, o, e - o))),
-}
+  d: (r) => r.read(length.d(r), (dv, o, e) => _td.decode(u8(dv, o, e - o))),
+})
+
+/** Codec for a dynamic-sized UTF-8 encoded string with max length of 2^32-1. */
+export const Utf8: DynamicSize<string> = lpUtf8(Uint32)
 
 /** Creates a codec for a dynamic-sized UTF-8 encoded string with max length of 2^32-1. */
 export const utf8: {
@@ -220,7 +225,9 @@ export const utf8: {
   <const O extends string = string>(): DynamicSize<O>
   <const N extends number = number>(p: { fixed: N }): FixedSize<N, string>
   <const O extends string = string, N extends number = number>(p: { fixed: N }): FixedSize<N, O>
-} = (p?: { fixed?: number }) => {
+  (p: { length: FixedSize<number, number> | DynamicSize<number> }): DynamicSize<string>
+  <const O extends string = string>(p: { length: FixedSize<number, number> | DynamicSize<number> }): DynamicSize<O>
+} = (p?: { fixed?: number; length?: FixedSize<number, number> | DynamicSize<number> }) => {
   if (typeof p?.fixed === 'number') {
     const n = p.fixed
     const tp: FixedSize<number, string> = {
@@ -230,6 +237,7 @@ export const utf8: {
     }
     return tp as any
   }
+  if (p?.length) return lpUtf8(p.length) as any
   return Utf8
 }
 
@@ -240,18 +248,22 @@ export const json = <T>(): DynamicSize<T, T> => ({
   d: (r) => JSON.parse(Utf8.d(r)) as T,
 })
 
+/** Builds a length-prefixed byte array codec using the provided length codec. */
+const lpBytes = (length: FixedSize<number, number> | DynamicSize<number>): DynamicSize<Uint8Array> => ({
+  s: (v) => size(length, v.length) + v.length,
+  e: (w, v) => length.e(w, v.length) + w.write(v.length, (dv, o) => u8(dv, o, v.length).set(v)),
+  d: (r) => r.read(length.d(r), (dv, o, e) => u8(dv, o, e - o).slice()),
+})
+
 /** Codec for a dynamic or fixed-size byte array. */
-export const Bytes: DynamicSize<Uint8Array> = {
-  s: (v) => v.length + Uint32.s,
-  e: (w, v) => (Uint32.e(w, v.length), w.write(v.length, (dv, o) => u8(dv, o, v.length).set(v))),
-  d: (r) => r.read(Uint32.d(r), (dv, o, e) => u8(dv, o, e - o).slice()),
-}
+export const Bytes: DynamicSize<Uint8Array> = lpBytes(Uint32)
 
 /** Creates a codec for a dynamic or fixed-size byte array. */
 export const bytes: {
   (): DynamicSize<Uint8Array>
   <const N extends number = number>(p: { fixed: N }): FixedSize<N, Uint8Array>
-} = (p?: { fixed?: number }) => {
+  (p: { length: FixedSize<number, number> | DynamicSize<number> }): DynamicSize<Uint8Array>
+} = (p?: { fixed?: number; length?: FixedSize<number, number> | DynamicSize<number> }) => {
   if (typeof p?.fixed === 'number') {
     const n = p.fixed
     const tp: FixedSize<number, Uint8Array> = {
@@ -261,13 +273,14 @@ export const bytes: {
     }
     return tp as any
   }
+  if (p?.length) return lpBytes(p.length)
   return Bytes
 }
 
 /** Creates a zero-sized codec for a literal value that is not stored in the buffer. */
 export const literal = <const O>(value: O): Literal<O> => ({
   s: 0,
-  e: () => {},
+  e: () => 0,
   d: () => value,
   value,
 })
@@ -275,39 +288,38 @@ export const literal = <const O>(value: O): Literal<O> => ({
 /** Wraps a codec to make its value optional, prefixed by a byte indicating presence. */
 export const optional = <D, E = D>(inner: BinCode<D, E>): Optional<D, E> => ({
   optional: true,
-  e: (w, v) => {
-    if (typeof v === 'undefined') return Uint8.e(w, 0)
-    Uint8.e(w, 1)
-    return inner.e(w, v)
-  },
+  e: (w, v) => (typeof v === 'undefined' ? Uint8.e(w, 0) : Uint8.e(w, 1) + inner.e(w, v)),
   d: (r) => (Uint8.d(r) === 0 ? undefined : inner.d(r)),
   s: (v) => Uint8.s + (typeof v === 'undefined' ? 0 : size(inner, v)),
 })
 
 /** Wraps a codec to make its value nullable, prefixed by a byte indicating presence. */
 export const nullable = <D, E = D>(inner: BinCode<D, E>): DynamicSize<D | null, E | null> => ({
-  e: (w, v) => {
-    if (v === null) return Uint8.e(w, 0)
-    Uint8.e(w, 1)
-    return inner.e(w, v)
-  },
+  e: (w, v) => (v === null ? Uint8.e(w, 0) : Uint8.e(w, 1) + inner.e(w, v)),
   d: (r) => (Uint8.d(r) === 0 ? null : inner.d(r)!),
   s: (v) => Uint8.s + (v === null ? 0 : size(inner, v)),
 })
 
 /** Creates a codec for an array of items, prefixed by the array's length. */
-export const array = <D, E = D>(inner: BinCode<D, E>): DynamicSize<D[], E[]> => ({
-  s: (v) => Uint32.s + v.reduce((acc, item) => acc + size(inner, item), 0),
-  e: (w, v) => {
-    Uint32.e(w, v.length)
-    for (const item of v) inner.e(w, item)
-  },
-  d: (r) => {
-    const results = new Array(Uint32.d(r))
-    for (let i = 0; i < results.length; i++) results[i] = inner.d(r)
-    return results
-  },
-})
+export const array = <D, E = D>(
+  inner: BinCode<D, E>,
+  p?: { length?: FixedSize<number, number> | DynamicSize<number> },
+): DynamicSize<D[], E[]> => {
+  const length = p?.length ?? Uint32
+  return {
+    s: (v) => size(length, v.length) + v.reduce((acc, item) => acc + size(inner, item), 0),
+    e: (w, v) => {
+      let n = length.e(w, v.length)
+      for (const item of v) n += inner.e(w, item)
+      return n
+    },
+    d: (r) => {
+      const results = new Array(length.d(r))
+      for (let i = 0; i < results.length; i++) results[i] = inner.d(r)
+      return results
+    },
+  }
+}
 
 type StructDecode<O> = Compute<
   {
@@ -324,9 +336,7 @@ export const struct: {
   <const T extends Record<string, FixedSize<number, any, any>>>(
     shape: T,
   ): SchemaFixed<T, StructDecode<T>, StructEncode<T>>
-  <const T extends Record<string, BinCode<any>>>(
-    shape: T,
-  ): SchemaDynamic<T, StructDecode<T>, StructEncode<T>>
+  <const T extends Record<string, BinCode<any>>>(shape: T): SchemaDynamic<T, StructDecode<T>, StructEncode<T>>
 } = (shape: Record<string, BinCode<any>>): any => {
   const ks = Object.keys(shape)
   const fixed = ks.every((k) => typeof shape[k]!.s === 'number')
@@ -335,7 +345,9 @@ export const struct: {
     schema: shape,
     s: fixed ? total : (v: any) => ks.reduce((a, k) => a + size(shape[k]!, v[k]), 0),
     e: (w: Writer, v: any) => {
-      for (const k of ks) shape[k]!.e(w, v[k])
+      let n = 0
+      for (const k of ks) n += shape[k]!.e(w, v[k])
+      return n
     },
     d: (r: Reader) => {
       const o: any = {}
@@ -348,11 +360,8 @@ export const struct: {
 /** Creates a codec for a partial object, where some fields may be missing. */
 export const partial = <S extends Record<string, any>, D, E = D>(
   inner: SchemaFixed<S, D, E> | SchemaDynamic<S, D, E>,
-): SchemaDynamic<
-  { [K in keyof S]: Optional<Infer<S[K]>['encode'], Infer<S[K]>['decode']> },
-  Partial<D>,
-  Partial<E>
-> => struct(Object.fromEntries(Object.entries(inner.schema).map(([key, value]) => [key, optional(value)]))) as any
+): SchemaDynamic<{ [K in keyof S]: Optional<Infer<S[K]>['encode'], Infer<S[K]>['decode']> }, Partial<D>, Partial<E>> =>
+  struct(Object.fromEntries(Object.entries(inner.schema).map(([key, value]) => [key, optional(value)]))) as any
 
 type UnionToIntersection<U> = (U extends any ? (x: U) => void : never) extends (x: infer I) => void ? I : never
 
@@ -391,7 +400,9 @@ export const tuple: {
     schema: shape,
     s: fixed ? total : (v: any[]) => v.reduce((a, item, i) => a + size(shape[i]!, item), 0),
     e: (w: Writer, v: any[]) => {
-      for (let i = 0; i < shape.length; i++) shape[i]!.e(w, v[i])
+      let n = 0
+      for (let i = 0; i < shape.length; i++) n += shape[i]!.e(w, v[i])
+      return n
     },
     d: (r: Reader) => {
       const result: any = []
@@ -413,10 +424,7 @@ export function taggedUnion<const T extends Record<string, BinCode<any>>>(
   return {
     schema: shape,
     s: (v) => Uint8.s + size(shape[v[0] as keyof T]!, v[1]),
-    e: (w, [tag, value]) => {
-      Uint8.e(w, keys.indexOf(tag as keyof T))
-      shape[tag as keyof T]!.e(w, value)
-    },
+    e: (w, [tag, value]) => Uint8.e(w, keys.indexOf(tag as keyof T)) + shape[tag as keyof T]!.e(w, value),
     d: (r) => {
       const tag = Uint8.d(r)
       return [keys[tag]!, shape[keys[tag]!]!.d(r)]
@@ -427,10 +435,7 @@ export function taggedUnion<const T extends Record<string, BinCode<any>>>(
 /** Creates a codec for a discriminated union, prefixed by a byte indicating the type. */
 export const descriminatedUnion = <
   T extends string,
-  S extends (
-    | SchemaFixed<{ [K in T]: Literal<any> }, any, any>
-    | SchemaDynamic<{ [K in T]: Literal<any> }, any, any>
-  )[],
+  S extends (SchemaFixed<{ [K in T]: Literal<any> }, any, any> | SchemaDynamic<{ [K in T]: Literal<any> }, any, any>)[],
 >(
   tag: T,
   schema: S,
@@ -444,14 +449,111 @@ export const descriminatedUnion = <
     },
     e: (w, v) => {
       const idx = keys.indexOf((v as any)[tag])
-      Uint8.e(w, idx)
-      schema[idx]!.e(w, v)
+      return Uint8.e(w, idx) + schema[idx]!.e(w, v)
     },
     d: (r) => schema[Uint8.d(r)]!.d(r),
   }
 }
 
-/** Creates a writer for assembling binary data, either fixed-size or dynamic. */
+/**
+ * Wraps an inner codec with a pair of mapping functions, producing a codec
+ * for the outer type. Preserves the inner codec's fixed/dynamic-ness.
+ *
+ * Use this to round-trip rich runtime types through a primitive wire format
+ * (e.g. `Date` <-> `number`, `Map` <-> array of tuples, branded ids, etc.).
+ *
+ * @example Date as a 64-bit float (millis since epoch)
+ * ```ts
+ * const date = b.transform(b.float64(), {
+ *   encode: (d: Date) => d.getTime(),
+ *   decode: (n) => new Date(n),
+ * })
+ * b.decode(date, b.encode(date, new Date())) // Date
+ * ```
+ *
+ * @example Set<string> as an array of strings
+ * ```ts
+ * const set = b.transform(b.array(b.utf8()), {
+ *   encode: (s: Set<string>) => [...s],
+ *   decode: (a) => new Set(a),
+ * })
+ * ```
+ */
+export const transform: {
+  <const N extends number, O, I>(
+    inner: FixedSize<N, I>,
+    fn: { encode: (v: O) => I; decode: (v: I) => O },
+  ): FixedSize<N, O>
+  <O, I>(inner: BinCode<I>, fn: { encode: (v: O) => I; decode: (v: I) => O }): DynamicSize<O>
+} = (inner: BinCode<any>, fn: { encode: (v: any) => any; decode: (v: any) => any }): any => ({
+  s: typeof inner.s === 'number' ? inner.s : (v: any) => size(inner, fn.encode(v)),
+  e: (w: Writer, v: any) => inner.e(w, fn.encode(v)),
+  d: (r: Reader) => fn.decode(inner.d(r)),
+})
+
+/**
+ * Defers construction of an inner codec until first use, enabling recursive
+ * (self-referential) schemas. The thunk is invoked once and the result cached.
+ *
+ * Lazy codecs are always treated as dynamic-size: the inner codec is not
+ * available at definition time so a numeric `.s` cannot be exposed.
+ *
+ * @example Recursive tree
+ * ```ts
+ * type Tree = { value: number; children: Tree[] }
+ * const tree: b.BinCode<Tree> = b.lazy(() =>
+ *   b.struct({ value: b.uint32(), children: b.array(tree) }),
+ * )
+ * b.decode(tree, b.encode(tree, { value: 1, children: [{ value: 2, children: [] }] }))
+ * ```
+ *
+ * @example Mutually recursive schemas
+ * ```ts
+ * const a: b.BinCode<A> = b.lazy(() => b.struct({ tag: b.literal('a'), child: b.optional(bRef) }))
+ * const bRef: b.BinCode<B> = b.lazy(() => b.struct({ tag: b.literal('b'), child: b.optional(a) }))
+ * ```
+ */
+export const lazy = <D, E = D>(fn: () => BinCode<D, E>): DynamicSize<D, E> => {
+  let inner: BinCode<D, E> | undefined
+  const get = () => (inner ??= fn())
+  return {
+    s: (v) => size(get(), v),
+    e: (w, v) => get().e(w, v),
+    d: (r) => get().d(r) as D,
+  }
+}
+
+/**
+ * Creates a writer for assembling binary data.
+ *
+ * - When `size` is provided, the writer pre-allocates a single contiguous
+ *   `Uint8Array` of that size. Use this when the total byte count is known up
+ *   front (e.g. via a `FixedSize` codec's `.s`) — it's the fastest path and
+ *   avoids any intermediate allocation.
+ * - When `size` is omitted, the writer keeps a list of per-write chunks and
+ *   concatenates them on `flush()`. Use this when the total length is unknown
+ *   ahead of time.
+ *
+ * The returned object is a {@link Writer} plus a `flush()` method that
+ *  yields the assembled `Uint8Array`. Each call to `write` returns the number
+ *  of bytes it wrote.
+ *
+ * @example Pre-allocated for a fixed-size codec
+ * ```ts
+ * const c = b.struct({ a: b.uint8(), b: b.uint16() }) // c.s === 3
+ * const w = b.writer(c.s)
+ * c.e(w, { a: 0xff, b: 0x1234 })
+ * w.flush() // Uint8Array([0xff, 0x12, 0x34])
+ * ```
+ *
+ * @example Dynamic when size is unknown
+ * ```ts
+ * const w = b.writer()
+ * b.uint8().e(w, 1)
+ * b.utf8().e(w, 'hi')
+ * w.flush() // 1 byte + 4-byte length prefix + "hi"
+ * ```
+ */
 export const writer = (size?: number): Writer & { flush: () => Uint8Array } => {
   if (typeof size === 'number') {
     const buf = new Uint8Array(size)
@@ -461,6 +563,7 @@ export const writer = (size?: number): Writer & { flush: () => Uint8Array } => {
       write: (n, fn) => {
         fn(dv, pos)
         pos += n
+        return n
       },
       flush: () => buf,
     }
@@ -473,6 +576,7 @@ export const writer = (size?: number): Writer & { flush: () => Uint8Array } => {
       fn(new DataView(chunk.buffer), 0)
       bufs.push(chunk)
       len += n
+      return n
     },
     flush() {
       const out = new Uint8Array(len)
@@ -486,7 +590,29 @@ export const writer = (size?: number): Writer & { flush: () => Uint8Array } => {
   }
 }
 
-/** Creates a reader for parsing binary data from a Uint8Array. */
+/**
+ * Creates a reader for parsing binary data from a `Uint8Array`.
+ *
+ * The reader exposes the underlying `buf` plus a mutable `pos` cursor that
+ * advances after each `read` call. Pass `offset` to start reading at any
+ * non-zero position — useful for skipping framing headers or decoding a
+ * region in the middle of a larger buffer.
+ *
+ * @example Decoding from the start
+ * ```ts
+ * const enc = b.encode(b.uint32(), 0xdeadbeef)
+ * const r = b.reader(enc)
+ * b.uint32().d(r) // 0xdeadbeef
+ * r.pos           // 4
+ * ```
+ *
+ * @example Decoding from a non-zero offset
+ * ```ts
+ * const padded = new Uint8Array([0, 0, 0, 0, 0xde, 0xad, 0xbe, 0xef])
+ * const r = b.reader(padded, 4)
+ * b.uint32().d(r) // 0xdeadbeef
+ * ```
+ */
 export const reader = (buf: Uint8Array, offset: number = 0): Reader & Cursor => {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
   return {
@@ -500,29 +626,121 @@ export const reader = (buf: Uint8Array, offset: number = 0): Reader & Cursor => 
   }
 }
 
-/** Encodes a value into a Uint8Array using the provided codec. */
-export const encode = <T>(bincode: BinCode<T>, value: T): Uint8Array => {
-  const w = writer()
+/**
+ * Encodes a value into a `Uint8Array` using the provided codec.
+ *
+ * If `w` is omitted, a writer is created automatically. When the codec has a
+ * fixed size (`typeof bincode.s === 'number'`), the writer pre-allocates a
+ * single buffer of that size. Otherwise it falls back to chunked allocation.
+ *
+ * Pass an explicit `w` when you want to write into a buffer you control —
+ * e.g. to share allocation across multiple encodings, or to encode into a
+ * larger framing buffer.
+ *
+ * @example Basic round-trip
+ * ```ts
+ * const c = b.struct({ id: b.uint32(), name: b.utf8() })
+ * const bytes = b.encode(c, { id: 42, name: 'alice' })
+ * b.decode(c, bytes) // { id: 42, name: 'alice' }
+ * ```
+ *
+ * @example Reusing a writer
+ * ```ts
+ * const w = b.writer(c.s)         // pre-allocated for a fixed codec
+ * b.encode(c, value, w)
+ * ```
+ */
+export const encode = <T>(
+  bincode: BinCode<T>,
+  value: T,
+  w: Writer & { flush: () => Uint8Array } = writer(typeof bincode.s === 'number' ? bincode.s : undefined),
+): Uint8Array => {
   bincode.e(w, value)
   return w.flush()
 }
 
-/** Decodes a value from a Uint8Array using the provided codec. */
-export const decode = <T>(bincode: BinCode<T>, value: Uint8Array): T => bincode.d(reader(value)) as T
+/**
+ * Decodes a value from a `Uint8Array` using the provided codec.
+ *
+ * Pass `offset` to start decoding at any non-zero position in the buffer —
+ * useful when the value is preceded by a header or framing bytes you want
+ * to skip.
+ *
+ * @example Basic decode
+ * ```ts
+ * const c = b.struct({ a: b.uint8(), b: b.uint16() })
+ * const bytes = b.encode(c, { a: 7, b: 0x1234 })
+ * b.decode(c, bytes) // { a: 7, b: 0x1234 }
+ * ```
+ *
+ * @example Decoding past a header
+ * ```ts
+ * const padded = new Uint8Array(bytes.length + 5)
+ * padded.set(bytes, 5)
+ * b.decode(c, padded, 5) // { a: 7, b: 0x1234 }
+ * ```
+ */
+export const decode = <T>(bincode: BinCode<T>, value: Uint8Array, offset: number = 0): T =>
+  bincode.d(reader(value, offset)) as T
 
-/** Reads a sequence of values from a reader using the provided codecs. */
+/**
+ * Reads a sequence of values from a reader using the provided codecs.
+ *
+ * Each codec is applied in order; the reader's `pos` advances after each.
+ * Returns a tuple `[reader, ...values]`, with the reader first so it can be
+ * threaded into a follow-up `read` call.
+ *
+ * Useful for decoding heterogeneous fields stored back-to-back without
+ * wrapping them in a `struct`/`tuple` codec.
+ *
+ * @example Read multiple values inline
+ * ```ts
+ * const r = b.reader(buf)
+ * const [, version, payload] = b.read(r, b.uint8(), b.utf8())
+ * ```
+ *
+ * @example Continue reading from the same cursor
+ * ```ts
+ * const r = b.reader(buf)
+ * const [, header] = b.read(r, b.uint32())
+ * const [, body]   = b.read(r, b.bytes()) // r.pos picks up where the first read left off
+ * ```
+ */
 export const read = <const A extends BinCode<any, any>[], R extends Reader>(
   reader: R,
   ...codes: A
 ): [R, ...{ [K in keyof A]: Infer<A[K]>['decode'] }] => {
-  const result: any = []
+  const result: any = [reader]
   for (let i = 0; i < codes.length; i++) {
     result.push(codes[i]!.d(reader))
   }
-  return [reader, ...result] as any
+  return result as any
 }
 
-/** Writes a value to a writer using the provided codec. */
+/**
+ * Writes a value to a writer using the provided codec, returning the writer
+ * so calls can be chained.
+ *
+ * Lower-level than {@link encode} — `write` does not allocate or flush; it
+ * just appends bytes to an existing writer. Pair it with {@link read} when
+ * you want to lay out heterogeneous fields back-to-back.
+ *
+ * @example Compose a buffer from multiple codecs
+ * ```ts
+ * const w = b.writer()
+ * b.write(w, b.uint8(), 1)
+ * b.write(w, b.utf8(), 'hi')
+ * const buf = w.flush()
+ * ```
+ *
+ * @example Round-trip with `read`
+ * ```ts
+ * const w = b.writer()
+ * b.write(w, b.uint8(), 1)
+ * b.write(w, b.utf8(), 'hi')
+ * const [, n, s] = b.read(b.reader(w.flush()), b.uint8(), b.utf8())
+ * ```
+ */
 export const write = <E, W extends Writer>(writer: W, codec: Encoder<E>, value: E): W => {
   codec.e(writer, value)
   return writer
