@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 
-import * as b from './index.js'
+import * as b from '../src/index.js'
 
 export const test = b.struct({
   uint8: b.uint8(),
