@@ -106,9 +106,9 @@ describe('literal', () => {
 describe('optional', () => {
   it('present and absent', () => {
     const c = b.optional(b.utf8())
-    expect(rt(c, undefined)).toBe(undefined)
-    expect(rt(c, 'x')).toBe('x')
-    expect(b.encode(c, undefined)).toEqual(new Uint8Array([0]))
+    expect(rt<string | undefined>(c, undefined)).toBe(undefined)
+    expect(rt<string | undefined>(c, 'x')).toBe('x')
+    expect(b.encode<string | undefined>(c, undefined)).toEqual(new Uint8Array([0]))
     expect(b.encode(c, 'x')[0]).toBe(1)
   })
   it('size: 1 byte for absent, 1 + inner for present', () => {
@@ -235,5 +235,49 @@ describe('read/write helpers', () => {
     expect(n).toBe(7)
     expect(s).toBe('hi')
     expect(flag).toBe(true)
+  })
+})
+
+describe('fixed-size composites', () => {
+  it('struct: numeric .s when all fields fixed', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    expect(c.s).toBe(3)
+    expect(rt(c, { a: 1, b: 2 })).toEqual({ a: 1, b: 2 })
+    expect(b.encode(c, { a: 1, b: 2 }).length).toBe(3)
+  })
+  it('struct: function .s when any field is dynamic', () => {
+    const c = b.struct({ a: b.uint8(), b: b.utf8() })
+    expect(typeof c.s).toBe('function')
+    expect(c.s({ a: 1, b: 'hi' })).toBe(1 + 4 + 2)
+  })
+  it('struct: nested all-fixed remains fixed', () => {
+    const inner = b.struct({ a: b.uint8(), b: b.uint16() })
+    const outer = b.struct({ inner })
+    expect(outer.s).toBe(3)
+    expect(rt(outer, { inner: { a: 1, b: 2 } })).toEqual({ inner: { a: 1, b: 2 } })
+  })
+  it('tuple: numeric .s when all elements fixed', () => {
+    const c = b.tuple(b.uint8(), b.uint32())
+    expect(c.s).toBe(5)
+    expect(rt(c, [1, 2])).toEqual([1, 2])
+  })
+  it('tuple: function .s when any element is dynamic', () => {
+    const c = b.tuple(b.uint8(), b.utf8())
+    expect(typeof c.s).toBe('function')
+  })
+  it('intersection: numeric .s when all schemas fixed', () => {
+    const c = b.intersection([b.struct({ a: b.uint8() }), b.struct({ b: b.uint16() })])
+    expect(c.s).toBe(3)
+    expect(rt(c, { a: 1, b: 2 })).toEqual({ a: 1, b: 2 })
+  })
+  it('intersection: function .s when any schema is dynamic', () => {
+    const c = b.intersection([b.struct({ a: b.uint8() }), b.struct({ b: b.utf8() })])
+    expect(typeof c.s).toBe('function')
+  })
+  it('fixed codecs are usable with writer(size)', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const w = b.writer(c.s)
+    c.e(w, { a: 0xff, b: 0x1234 })
+    expect(w.flush()).toEqual(new Uint8Array([0xff, 0x12, 0x34]))
   })
 })

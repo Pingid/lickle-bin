@@ -32,8 +32,10 @@ export type DynamicSize<D, E = D> = BinCodec<D, E> & { s: (s: E) => number }
 export type Optional<D, E = D> = DynamicSize<D | undefined, E | undefined> & { optional: true }
 /** Codec for a literal value that is not stored in the buffer. */
 export type Literal<V> = FixedSize<0, V> & { value: V }
-/** Codec with schema metadata. */
-export type Schema<S, D, E = D> = DynamicSize<D, E> & { schema: S }
+/** Codec with schema metadata and fixed byte size. */
+export type SchemaFixed<S, D, E = D> = FixedSize<number, D, E> & { schema: S }
+/** Codec with schema metadata and dynamic byte size. */
+export type SchemaDynamic<S, D, E = D> = DynamicSize<D, E> & { schema: S }
 
 /** Any supported codec type. */
 export type BinCode<D, E = D> = FixedSize<number, D, E> | DynamicSize<D, E> | Optional<D, E>
@@ -318,60 +320,91 @@ type StructEncode<O> = Compute<
   } & { -readonly [K in keyof O as O[K] extends Optional<any> ? never : K]: Infer<O[K]>['encode'] }
 >
 /** Creates a codec for an object from a shape of codecs. */
-export const struct = <const T extends Record<string, BinCode<any>>>(
-  shape: T,
-): Schema<T, StructDecode<T>, StructEncode<T>> => ({
-  schema: shape,
-  s: (v) => Object.keys(shape).reduce((acc, key) => acc + size(shape[key as keyof T]!, (v as any)[key]), 0),
-  e: (w, v) => {
-    for (const key in shape) shape[key as keyof T]!.e(w, (v as any)[key])
-  },
-  d: (r) => {
-    const result: any = {}
-    for (const key in shape) result[key] = (shape as any)[key].d(r)
-    return result
-  },
-})
+export const struct: {
+  <const T extends Record<string, FixedSize<number, any, any>>>(
+    shape: T,
+  ): SchemaFixed<T, StructDecode<T>, StructEncode<T>>
+  <const T extends Record<string, BinCode<any>>>(
+    shape: T,
+  ): SchemaDynamic<T, StructDecode<T>, StructEncode<T>>
+} = (shape: Record<string, BinCode<any>>): any => {
+  const ks = Object.keys(shape)
+  const fixed = ks.every((k) => typeof shape[k]!.s === 'number')
+  const total = fixed ? ks.reduce((a, k) => a + (shape[k]!.s as number), 0) : 0
+  return {
+    schema: shape,
+    s: fixed ? total : (v: any) => ks.reduce((a, k) => a + size(shape[k]!, v[k]), 0),
+    e: (w: Writer, v: any) => {
+      for (const k of ks) shape[k]!.e(w, v[k])
+    },
+    d: (r: Reader) => {
+      const o: any = {}
+      for (const k of ks) o[k] = shape[k]!.d(r)
+      return o
+    },
+  }
+}
 
 /** Creates a codec for a partial object, where some fields may be missing. */
 export const partial = <S extends Record<string, any>, D, E = D>(
-  inner: Schema<S, D, E>,
-): Schema<{ [K in keyof S]: Optional<Infer<S[K]>['encode'], Infer<S[K]>['decode']> }, Partial<D>, Partial<E>> =>
-  struct(Object.fromEntries(Object.entries(inner.schema).map(([key, value]) => [key, optional(value)]))) as any
+  inner: SchemaFixed<S, D, E> | SchemaDynamic<S, D, E>,
+): SchemaDynamic<
+  { [K in keyof S]: Optional<Infer<S[K]>['encode'], Infer<S[K]>['decode']> },
+  Partial<D>,
+  Partial<E>
+> => struct(Object.fromEntries(Object.entries(inner.schema).map(([key, value]) => [key, optional(value)]))) as any
 
 type UnionToIntersection<U> = (U extends any ? (x: U) => void : never) extends (x: infer I) => void ? I : never
 
 /** Creates a codec for the intersection of multiple struct schemas. */
-export const intersection = <T extends Schema<Record<string, any>, any, any>[]>(
-  schemas: T,
-): Schema<
-  Compute<UnionToIntersection<T[number]['schema']>>,
-  StructDecode<Compute<UnionToIntersection<T[number]['schema']>>>,
-  StructEncode<Compute<UnionToIntersection<T[number]['schema']>>>
-> => {
-  return struct(Object.fromEntries(schemas.map((s) => Object.entries(s.schema)).flat())) as any
+export const intersection: {
+  <T extends SchemaFixed<Record<string, FixedSize<number, any, any>>, any, any>[]>(
+    schemas: T,
+  ): SchemaFixed<
+    Compute<UnionToIntersection<T[number]['schema']>>,
+    StructDecode<Compute<UnionToIntersection<T[number]['schema']>>>,
+    StructEncode<Compute<UnionToIntersection<T[number]['schema']>>>
+  >
+  <T extends (SchemaFixed<any, any, any> | SchemaDynamic<any, any, any>)[]>(
+    schemas: T,
+  ): SchemaDynamic<
+    Compute<UnionToIntersection<T[number]['schema']>>,
+    StructDecode<Compute<UnionToIntersection<T[number]['schema']>>>,
+    StructEncode<Compute<UnionToIntersection<T[number]['schema']>>>
+  >
+} = (schemas: (SchemaFixed<any, any, any> | SchemaDynamic<any, any, any>)[]): any => {
+  return struct(Object.fromEntries(schemas.map((s) => Object.entries(s.schema)).flat()) as any) as any
 }
 
 /** Creates a codec for a fixed-length array with elements of specific types. */
-export const tuple = <const T extends BinCode<any>[]>(
-  ...shape: T
-): Schema<T, { [K in keyof T]: Infer<T[K]>['decode'] }, { [K in keyof T]: Infer<T[K]>['encode'] }> => ({
-  schema: shape,
-  s: (v) => v.reduce((acc, item, i) => acc + size(shape[i]!, item), 0),
-  e: (w, v) => {
-    for (let i = 0; i < shape.length; i++) shape[i]!.e(w, v[i])
-  },
-  d: (r) => {
-    const result: any = []
-    for (let i = 0; i < shape.length; i++) result.push(shape[i]!.d(r))
-    return result
-  },
-})
+export const tuple: {
+  <const T extends FixedSize<number, any, any>[]>(
+    ...shape: T
+  ): SchemaFixed<T, { [K in keyof T]: Infer<T[K]>['decode'] }, { [K in keyof T]: Infer<T[K]>['encode'] }>
+  <const T extends BinCode<any>[]>(
+    ...shape: T
+  ): SchemaDynamic<T, { [K in keyof T]: Infer<T[K]>['decode'] }, { [K in keyof T]: Infer<T[K]>['encode'] }>
+} = (...shape: BinCode<any>[]): any => {
+  const fixed = shape.every((c) => typeof c.s === 'number')
+  const total = fixed ? shape.reduce((a, c) => a + (c.s as number), 0) : 0
+  return {
+    schema: shape,
+    s: fixed ? total : (v: any[]) => v.reduce((a, item, i) => a + size(shape[i]!, item), 0),
+    e: (w: Writer, v: any[]) => {
+      for (let i = 0; i < shape.length; i++) shape[i]!.e(w, v[i])
+    },
+    d: (r: Reader) => {
+      const result: any = []
+      for (let i = 0; i < shape.length; i++) result.push(shape[i]!.d(r))
+      return result
+    },
+  }
+}
 
 /** Creates a codec for a tagged union, prefixed by a byte indicating the type. */
 export function taggedUnion<const T extends Record<string, BinCode<any>>>(
   shape: T,
-): Schema<
+): SchemaDynamic<
   T,
   { [K in keyof T]: [K, Infer<T[K]>['decode']] }[keyof T],
   { [K in keyof T]: [K, Infer<T[K]>['encode']] }[keyof T]
@@ -392,10 +425,16 @@ export function taggedUnion<const T extends Record<string, BinCode<any>>>(
 }
 
 /** Creates a codec for a discriminated union, prefixed by a byte indicating the type. */
-export const descriminatedUnion = <T extends string, S extends Schema<{ [K in T]: Literal<any> }, any, any>[]>(
+export const descriminatedUnion = <
+  T extends string,
+  S extends (
+    | SchemaFixed<{ [K in T]: Literal<any> }, any, any>
+    | SchemaDynamic<{ [K in T]: Literal<any> }, any, any>
+  )[],
+>(
   tag: T,
   schema: S,
-): Schema<S, Infer<S[number]>['decode'], Infer<S[number]>['encode']> => {
+): SchemaDynamic<S, Infer<S[number]>['decode'], Infer<S[number]>['encode']> => {
   const keys = schema.map((s) => s.schema[tag].value)
   return {
     schema,
