@@ -140,15 +140,15 @@ const schemaKitchenSink = b.struct({
   }),
   buffers: b.struct({
     raw: b.bytes(),
-    arrayOfUint8: b.array(b.uint8()),
+    arrayOfUint8: b.list(b.uint8()),
   }),
   collections: b.struct({
-    numArray: b.array(b.int32()),
-    varintList: b.array(b.utf8()),
-    structArray: b.array(
+    numArray: b.list(b.int32()),
+    varintList: b.list(b.utf8()),
+    structArray: b.list(
       b.struct({
         id: b.uint32(),
-        tags: b.array(b.utf8()),
+        tags: b.list(b.utf8()),
         payload: b.bytes(),
       }),
     ),
@@ -156,7 +156,7 @@ const schemaKitchenSink = b.struct({
   }),
   nested: b.struct({
     level1: b.struct({
-      level2: b.array(
+      level2: b.list(
         b.struct({
           val: b.uint32(),
         }),

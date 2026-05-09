@@ -1,4 +1,4 @@
-import { it, describe, expect } from 'vitest'
+import { it, describe, expect, vi } from 'vitest'
 import * as b from '../src/index.js'
 
 const rt = <T>(c: b.BinCode<T>, v: T) => b.decode(c, b.encode(c, v))
@@ -128,10 +128,10 @@ describe('nullable', () => {
 })
 
 describe('array', () => {
-  it('empty', () => expect(rt(b.array(b.uint16()), [])).toEqual([]))
-  it('many items', () => expect(rt(b.array(b.uint16()), [1, 2, 3, 4, 5])).toEqual([1, 2, 3, 4, 5]))
+  it('empty', () => expect(rt(b.list(b.uint16()), [])).toEqual([]))
+  it('many items', () => expect(rt(b.list(b.uint16()), [1, 2, 3, 4, 5])).toEqual([1, 2, 3, 4, 5]))
   it('nested arrays', () => {
-    const c = b.array(b.array(b.uint8()))
+    const c = b.list(b.list(b.uint8()))
     expect(rt(c, [[1, 2], [], [3]])).toEqual([[1, 2], [], [3]])
   })
 })
@@ -152,7 +152,7 @@ describe('struct', () => {
     const c = b.struct({
       n: b.uint32(),
       s: b.utf8(),
-      a: b.array(b.uint16()),
+      a: b.list(b.uint16()),
       o: b.optional(b.utf8()),
     })
     const v = { n: 5, s: 'hello', a: [1, 2, 3], o: 'opt' }
@@ -178,7 +178,7 @@ describe('intersection', () => {
 
 describe('taggedUnion', () => {
   it('all variants round-trip', () => {
-    const c = b.taggedUnion({ n: b.uint8(), s: b.utf8(), a: b.array(b.bool()) })
+    const c = b.taggedUnion({ n: b.uint8(), s: b.utf8(), a: b.list(b.bool()) })
     expect(rt(c, ['n', 42])).toEqual(['n', 42])
     expect(rt(c, ['s', 'hi'])).toEqual(['s', 'hi'])
     expect(rt(c, ['a', [true, false]])).toEqual(['a', [true, false]])
@@ -241,8 +241,14 @@ describe('read/write helpers', () => {
 describe('lazy', () => {
   it('round-trips a recursive tree', () => {
     type Tree = { v: number; c: Tree[] }
-    const tree: b.BinCode<Tree> = b.lazy(() => b.struct({ v: b.uint32(), c: b.array(tree) }))
-    const v: Tree = { v: 1, c: [{ v: 2, c: [{ v: 3, c: [] }] }, { v: 4, c: [] }] }
+    const tree: b.BinCode<Tree> = b.lazy(() => b.struct({ v: b.uint32(), c: b.list(tree) }))
+    const v: Tree = {
+      v: 1,
+      c: [
+        { v: 2, c: [{ v: 3, c: [] }] },
+        { v: 4, c: [] },
+      ],
+    }
     expect(rt(tree, v)).toEqual(v)
   })
   it('inner thunk is invoked lazily and only once', () => {
@@ -285,7 +291,7 @@ describe('transform', () => {
     expect(b.encode(date, new Date()).length).toBe(8)
   })
   it('produces dynamic size when wrapping a dynamic codec', () => {
-    const set = b.transform(b.array(b.utf8()), {
+    const set = b.transform(b.list(b.utf8()), {
       encode: (s: Set<string>) => [...s],
       decode: (a) => new Set(a),
     })
@@ -325,7 +331,7 @@ describe('flexibility extras', () => {
     expect(rt(c, { a: 1, b: 2 })).toEqual({ a: 1, b: 2 })
   })
   it('array supports custom length codec', () => {
-    const c = b.array(b.uint8(), { length: b.uint8() })
+    const c = b.list(b.uint8(), { length: b.uint8() })
     const out = b.encode(c, [1, 2, 3])
     expect(out).toEqual(new Uint8Array([3, 1, 2, 3]))
     expect(b.decode(c, out)).toEqual([1, 2, 3])
@@ -371,8 +377,8 @@ describe('encoder returns bytes written', () => {
     expect(b.nullable(b.utf8()).e(b.writer(), 'x')).toBe(1 + 4 + 1)
   })
   it('array returns 4 + sum of items', () => {
-    expect(b.array(b.uint16()).e(b.writer(), [1, 2, 3])).toBe(4 + 6)
-    expect(b.array(b.utf8()).e(b.writer(), ['a', 'bc'])).toBe(4 + (4 + 1) + (4 + 2))
+    expect(b.list(b.uint16()).e(b.writer(), [1, 2, 3])).toBe(4 + 6)
+    expect(b.list(b.utf8()).e(b.writer(), ['a', 'bc'])).toBe(4 + (4 + 1) + (4 + 2))
   })
   it('struct/tuple return sum of fields', () => {
     expect(b.struct({ a: b.uint8(), b: b.utf8() }).e(b.writer(), { a: 1, b: 'hi' })).toBe(1 + 4 + 2)
@@ -392,7 +398,7 @@ describe('encoder returns bytes written', () => {
     const c = b.struct({
       n: b.uint32(),
       s: b.utf8(),
-      a: b.array(b.uint16()),
+      a: b.list(b.uint16()),
       o: b.optional(b.utf8()),
     })
     const v = { n: 5, s: 'hello', a: [1, 2, 3], o: 'opt' }
@@ -442,5 +448,73 @@ describe('fixed-size composites', () => {
     const w = b.writer(c.s)
     c.e(w, { a: 0xff, b: 0x1234 })
     expect(w.flush()).toEqual(new Uint8Array([0xff, 0x12, 0x34]))
+  })
+})
+
+describe('prepare', () => {
+  it('utf8: size matches and write produces same bytes as encode', () => {
+    const c = b.utf8()
+    const p = b.prepare(c, 'hello')
+    expect(p.size).toBe(4 + 5)
+    const w = b.writer(p.size)
+    expect(p.write(w)).toBe(p.size)
+    expect(w.flush()).toEqual(b.encode(c, 'hello'))
+  })
+  it('struct: size and bytes match a normal encode', () => {
+    const c = b.struct({ a: b.uint32(), b: b.utf8() })
+    const v = { a: 7, b: 'world' }
+    const p = b.prepare(c, v)
+    expect(p.size).toBe(4 + 4 + 5)
+    const w = b.writer(p.size)
+    p.write(w)
+    expect(w.flush()).toEqual(b.encode(c, v))
+  })
+  it('fixed codec: size short-circuits to c.s and write encodes once', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const v = { a: 1, b: 2 }
+    const p = b.prepare(c, v)
+    expect(p.size).toBe(c.s)
+    const w = b.writer(p.size)
+    p.write(w)
+    expect(w.flush()).toEqual(b.encode(c, v))
+  })
+  it('round-trip via prepare for various codecs', () => {
+    const cases: Array<[b.BinCode<any>, any]> = [
+      [b.utf8(), 'lickle'],
+      [b.list(b.uint16()), [1, 2, 3]],
+      [b.struct({ a: b.uint32(), b: b.utf8() }), { a: 9, b: 'x' }],
+      [b.tuple(b.uint8(), b.utf8()), [1, 'y']],
+      [b.optional(b.utf8()), 'maybe'],
+      [b.optional(b.utf8()), undefined],
+    ]
+    for (const [c, v] of cases) {
+      const p = b.prepare(c, v)
+      const w = b.writer(p.size)
+      p.write(w)
+      expect(b.decode(c, w.flush())).toEqual(v)
+    }
+  })
+  it('encode(b.utf8(), v) calls TextEncoder.encode exactly once', () => {
+    const spy = vi.spyOn(b._te, 'encode')
+    spy.mockClear()
+    b.encode(b.utf8(), 'single')
+    expect(spy).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
+  })
+  it('prepare(b.utf8(), v).write also calls TextEncoder.encode exactly once', () => {
+    const spy = vi.spyOn(b._te, 'encode')
+    spy.mockClear()
+    const p = b.prepare(b.utf8(), 'single')
+    p.write(b.writer(p.size))
+    expect(spy).toHaveBeenCalledTimes(1)
+    spy.mockRestore()
+  })
+  it('encode of a struct containing utf8 calls TextEncoder.encode exactly once per string', () => {
+    const spy = vi.spyOn(b._te, 'encode')
+    spy.mockClear()
+    const c = b.struct({ a: b.utf8(), b: b.utf8() })
+    b.encode(c, { a: 'one', b: 'two' })
+    expect(spy).toHaveBeenCalledTimes(2)
+    spy.mockRestore()
   })
 })

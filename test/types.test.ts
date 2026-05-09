@@ -24,14 +24,14 @@ export const test = b.struct({
   nullable1: b.nullable(b.utf8()),
   nullable2: b.nullable(b.utf8()),
 
-  array: b.array(b.utf8()),
+  array: b.list(b.utf8()),
   tuple: b.tuple(b.uint8<1>(), b.uint16<2>(), b.uint32<3>()),
   struct: b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) }),
   partial: b.partial(b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) })),
 
   taggedUnion: b.taggedUnion({
     one: b.struct({ type: b.uint8(), name: b.utf8() }),
-    two: b.array(b.uint8()),
+    two: b.list(b.uint8()),
   }),
 
   descriminatedUnion: b.descriminatedUnion('tag', [
@@ -44,6 +44,13 @@ export const test = b.struct({
 })
 
 it('should encode and decode', () => {
+  const t = b.struct({
+    a: b.uint8(),
+    b: b.taggedUnion({ a: b.utf8(), b: b.utf8() }),
+  })
+
+  // type L = b.Infer<typeof t>['encode']
+
   type Encode = b.Infer<typeof test>['encode']
   const value: Encode = {
     uint8: 10,
