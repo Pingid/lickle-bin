@@ -168,7 +168,101 @@ describe('array (fixed-length)', () => {
   it('nested fixed arrays remain fixed-size', () => {
     const c = b.array(2, b.array(3, b.uint8()))
     expect(c.s).toBe(6)
-    expect(rt(c, [[1, 2, 3], [4, 5, 6]])).toEqual([[1, 2, 3], [4, 5, 6]])
+    expect(
+      rt(c, [
+        [1, 2, 3],
+        [4, 5, 6],
+      ]),
+    ).toEqual([
+      [1, 2, 3],
+      [4, 5, 6],
+    ])
+  })
+})
+
+describe('map', () => {
+  it('round-trips a Map<string, number>', () => {
+    const c = b.map(b.utf8(), b.uint32())
+    const v = new Map([
+      ['a', 1],
+      ['b', 2],
+      ['c', 3],
+    ])
+    expect(rt(c, v)).toEqual(v)
+  })
+  it('empty map encodes to just the length prefix', () => {
+    const c = b.map(b.utf8(), b.uint8())
+    expect(b.encode(c, new Map())).toEqual(new Uint8Array([0, 0, 0, 0]))
+    expect(rt(c, new Map())).toEqual(new Map())
+  })
+  it('preserves insertion order on round-trip', () => {
+    const c = b.map(b.utf8(), b.uint8())
+    const v = new Map([
+      ['z', 1],
+      ['a', 2],
+      ['m', 3],
+    ])
+    expect([...rt(c, v).keys()]).toEqual(['z', 'a', 'm'])
+  })
+  it('supports custom length codec', () => {
+    const c = b.map(b.uint8(), b.uint8(), { length: b.uint8() })
+    const v = new Map([
+      [1, 10],
+      [2, 20],
+    ])
+    expect(b.encode(c, v)).toEqual(new Uint8Array([2, 1, 10, 2, 20]))
+    expect(rt(c, v)).toEqual(v)
+  })
+  it('encoder returns bytes written', () => {
+    const c = b.map(b.uint8(), b.uint16())
+    expect(
+      c.e(
+        b.writer(),
+        new Map([
+          [1, 100],
+          [2, 200],
+        ]),
+      ),
+    ).toBe(4 + 2 * (1 + 2))
+  })
+  it('handles complex value codecs', () => {
+    const c = b.map(b.utf8(), b.struct({ x: b.uint8(), y: b.uint8() }))
+    const v = new Map([
+      ['p', { x: 1, y: 2 }],
+      ['q', { x: 3, y: 4 }],
+    ])
+    expect(rt(c, v)).toEqual(v)
+  })
+})
+
+describe('set', () => {
+  it('round-trips a Set<number>', () => {
+    const c = b.set(b.uint16())
+    const v = new Set([1, 2, 3])
+    expect(rt(c, v)).toEqual(v)
+  })
+  it('empty set encodes to just the length prefix', () => {
+    const c = b.set(b.utf8())
+    expect(b.encode(c, new Set())).toEqual(new Uint8Array([0, 0, 0, 0]))
+    expect(rt(c, new Set())).toEqual(new Set())
+  })
+  it('preserves insertion order on round-trip', () => {
+    const c = b.set(b.utf8())
+    const v = new Set(['z', 'a', 'm'])
+    expect([...rt(c, v)]).toEqual(['z', 'a', 'm'])
+  })
+  it('supports custom length codec', () => {
+    const c = b.set(b.uint8(), { length: b.uint8() })
+    expect(b.encode(c, new Set([7, 8, 9]))).toEqual(new Uint8Array([3, 7, 8, 9]))
+  })
+  it('encoder returns bytes written', () => {
+    const c = b.set(b.uint16())
+    expect(c.e(b.writer(), new Set([1, 2, 3]))).toBe(4 + 6)
+  })
+  it('deduplicates on decode', () => {
+    const c = b.set(b.uint8())
+    const dup = new Uint8Array([0, 0, 0, 4, 1, 2, 1, 2])
+    expect(b.decode(c, dup)).toEqual(new Set([1, 2]))
   })
 })
 
@@ -529,28 +623,5 @@ describe('prepare', () => {
       p.write(w)
       expect(b.decode(c, w.flush())).toEqual(v)
     }
-  })
-  it('encode(b.utf8(), v) calls TextEncoder.encode exactly once', () => {
-    const spy = vi.spyOn(b._te, 'encode')
-    spy.mockClear()
-    b.encode(b.utf8(), 'single')
-    expect(spy).toHaveBeenCalledTimes(1)
-    spy.mockRestore()
-  })
-  it('prepare(b.utf8(), v).write also calls TextEncoder.encode exactly once', () => {
-    const spy = vi.spyOn(b._te, 'encode')
-    spy.mockClear()
-    const p = b.prepare(b.utf8(), 'single')
-    p.write(b.writer(p.size))
-    expect(spy).toHaveBeenCalledTimes(1)
-    spy.mockRestore()
-  })
-  it('encode of a struct containing utf8 calls TextEncoder.encode exactly once per string', () => {
-    const spy = vi.spyOn(b._te, 'encode')
-    spy.mockClear()
-    const c = b.struct({ a: b.utf8(), b: b.utf8() })
-    b.encode(c, { a: 'one', b: 'two' })
-    expect(spy).toHaveBeenCalledTimes(2)
-    spy.mockRestore()
   })
 })

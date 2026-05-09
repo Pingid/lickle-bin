@@ -226,16 +226,35 @@ export const Bool: FixedSize<1, boolean> = {
 export const bool = (): FixedSize<1, boolean> => Bool
 
 /** Returns a Uint8Array view onto a DataView's range, without copying. */
-const u8 = (dv: DataView, o: number, n: number) => new Uint8Array(dv.buffer, dv.byteOffset + o, n)
+const _u8 = (dv: DataView, o: number, n: number) => new Uint8Array(dv.buffer, dv.byteOffset + o, n)
+
+/** Pure UTF-8 byte counter — no allocation, no encoding. */
+const _measureUtf8 = (s: string): number => {
+  let n = 0
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    else if (c >= 0xd800 && c <= 0xdbff) {
+      // Surrogate pair → U+10000..U+10FFFF → 4 bytes; lone high surrogate → U+FFFD → 3 bytes
+      const next = s.charCodeAt(i + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        n += 4
+        i++
+      } else n += 3
+    } else n += 3
+  }
+  return n
+}
 
 /** Builds a length-prefixed UTF-8 string codec using the provided length codec. */
 const lpUtf8 = (length: FixedSize<number, number> | DynamicSize<number>): DynamicSize<string> =>
   dyn({
     e: (w, v) => {
-      const b = _te.encode(v)
-      return length.e(w, b.length) + w.write(b.length, (dv, o) => u8(dv, o, b.length).set(b))
+      const n = _measureUtf8(v)
+      return length.e(w, n) + w.write(n, (dv, o) => _te.encodeInto(v, _u8(dv, o, n)))
     },
-    d: (r) => r.read(length.d(r), (dv, o, e) => _td.decode(u8(dv, o, e - o))),
+    d: (r) => r.read(length.d(r), (dv, o, e) => _td.decode(_u8(dv, o, e - o))),
   })
 
 /** Codec for a dynamic-sized UTF-8 encoded string with max length of 2^32-1. */
@@ -254,8 +273,8 @@ export const utf8: {
     const n = p.fixed
     const tp: FixedSize<number, string> = {
       s: n,
-      e: (w, v) => w.write(n, (dv, o) => u8(dv, o, n).set(_te.encode(v))),
-      d: (r) => r.read(n, (dv, o) => _td.decode(u8(dv, o, n)).replace(/\0+$/, '')),
+      e: (w, v) => w.write(n, (dv, o) => _u8(dv, o, n).set(_te.encode(v))),
+      d: (r) => r.read(n, (dv, o) => _td.decode(_u8(dv, o, n)).replace(/\0+$/, '')),
     }
     return tp as any
   }
@@ -266,15 +285,19 @@ export const utf8: {
 /** Creates a codec for a dynamic-sized JSON encoded string. */
 export const json = <T>(): DynamicSize<T, T> =>
   dyn({
-    e: (w, v) => Utf8.e(w, JSON.stringify(v)),
+    e: (w, v) => {
+      const s = JSON.stringify(v)
+      const n = _measureUtf8(s)
+      return Uint32.e(w, n) + w.write(n, (dv, o) => _te.encodeInto(s, _u8(dv, o, n)))
+    },
     d: (r) => JSON.parse(Utf8.d(r)) as T,
   })
 
 /** Builds a length-prefixed byte array codec using the provided length codec. */
 const lpBytes = (length: FixedSize<number, number> | DynamicSize<number>): DynamicSize<Uint8Array> =>
   dyn({
-    e: (w, v) => length.e(w, v.length) + w.write(v.length, (dv, o) => u8(dv, o, v.length).set(v)),
-    d: (r) => r.read(length.d(r), (dv, o, e) => u8(dv, o, e - o).slice()),
+    e: (w, v) => length.e(w, v.length) + w.write(v.length, (dv, o) => _u8(dv, o, v.length).set(v)),
+    d: (r) => r.read(length.d(r), (dv, o, e) => _u8(dv, o, e - o).slice()),
   })
 
 /** Codec for a dynamic or fixed-size byte array. */
@@ -290,8 +313,8 @@ export const bytes: {
     const n = p.fixed
     const tp: FixedSize<number, Uint8Array> = {
       s: n,
-      e: (w, v) => w.write(n, (dv, o) => u8(dv, o, n).set(v)),
-      d: (r) => r.read(n, (dv, o) => u8(dv, o, n).slice()),
+      e: (w, v) => w.write(n, (dv, o) => _u8(dv, o, n).set(v)),
+      d: (r) => r.read(n, (dv, o) => _u8(dv, o, n).slice()),
     }
     return tp as any
   }
@@ -495,6 +518,49 @@ export const descriminatedUnion = <
   }
 }
 
+/** Creates a codec for a `Map`, prefixed by the map's size, with separate codecs for keys and values. */
+export const map = <KD, VD, KE = KD, VE = VD>(
+  key: BinCode<KD, KE>,
+  value: BinCode<VD, VE>,
+  p?: { length?: FixedSize<number, number> | DynamicSize<number> },
+): DynamicSize<Map<KD, VD>, Map<KE, VE>> => {
+  const length = p?.length ?? Uint32
+  return dyn({
+    e: (w, v) => {
+      let n = length.e(w, v.size)
+      for (const [k, val] of v) n += key.e(w, k) + value.e(w, val)
+      return n
+    },
+    d: (r) => {
+      const len = length.d(r)
+      const result = new Map<KD, VD>()
+      for (let i = 0; i < len; i++) result.set(key.d(r), value.d(r))
+      return result
+    },
+  })
+}
+
+/** Creates a codec for a `Set`, prefixed by the set's size. */
+export const set = <D, E = D>(
+  inner: BinCode<D, E>,
+  p?: { length?: FixedSize<number, number> | DynamicSize<number> },
+): DynamicSize<Set<D>, Set<E>> => {
+  const length = p?.length ?? Uint32
+  return dyn({
+    e: (w, v) => {
+      let n = length.e(w, v.size)
+      for (const item of v) n += inner.e(w, item)
+      return n
+    },
+    d: (r) => {
+      const len = length.d(r)
+      const result = new Set<D>()
+      for (let i = 0; i < len; i++) result.add(inner.d(r))
+      return result
+    },
+  })
+}
+
 /**
  * Wraps an inner codec with a pair of mapping functions, producing a codec
  * for the outer type. Preserves the inner codec's fixed/dynamic-ness.
@@ -596,6 +662,7 @@ export const lazy = <D, E = D>(fn: () => BinCode<D, E>): DynamicSize<D, E> => {
  * ```
  */
 export const writer = (size?: number): Writer & { flush: () => Uint8Array } => {
+  // Pre-sized path unchanged — already optimal.
   if (typeof size === 'number') {
     const buf = new Uint8Array(size)
     const dv = new DataView(buf.buffer)
@@ -609,25 +676,27 @@ export const writer = (size?: number): Writer & { flush: () => Uint8Array } => {
       flush: () => buf,
     }
   }
-  const bufs: Uint8Array[] = []
-  let len = 0
+
+  // Dynamic path: one buffer, doubled on demand.
+  let buf = new Uint8Array(256)
+  let dv = new DataView(buf.buffer)
+  let pos = 0
+
   return {
     write(n, fn) {
-      const chunk = new Uint8Array(n)
-      fn(new DataView(chunk.buffer), 0)
-      bufs.push(chunk)
-      len += n
+      if (pos + n > buf.length) {
+        let cap = buf.length
+        while (pos + n > cap) cap *= 2
+        const next = new Uint8Array(cap)
+        next.set(buf.subarray(0, pos))
+        buf = next
+        dv = new DataView(buf.buffer)
+      }
+      fn(dv, pos)
+      pos += n
       return n
     },
-    flush() {
-      const out = new Uint8Array(len)
-      let o = 0
-      for (const b of bufs) {
-        out.set(b, o)
-        o += b.length
-      }
-      return out
-    },
+    flush: () => buf.slice(0, pos),
   }
 }
 
