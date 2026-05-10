@@ -1,4 +1,7 @@
-import { Codec, isSized, Reader, Scalar, Sized, Writer } from './types.js'
+import { Codec, Reader, Scalar, Size, Sized, Writer } from './types.js'
+
+export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
+export const noop = () => {}
 
 /** Static byte size of `c`, or 0 if `c` is dynamic. Construction-time helper
  * for composites that need per-child pre-grow / pre-check sizes. */

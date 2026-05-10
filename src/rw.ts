@@ -1,141 +1,175 @@
-import { Codec, Decoded, Encoder, Reader, Sized, Writer } from './codec.js'
+import { Codec, Decoded, Encoder, Reader, Sized, Trace, Writer } from './types.js'
+import { isSized } from './bin.js'
 
-/** Measures the size of a value encoded by a codec. */
+export type FlushWriter = Writer & { flush: () => Uint8Array }
+
 export const measure = <T>(codec: Codec<T>, value: T): number => {
   if ('s' in codec) return (codec as Sized<number, any, any>).s
-  return codec.e({ write: (n) => n }, value)
+  const w = writer()
+  codec.e(w, value)
+  return w.pos
 }
 
-/** Encodes a value into a `Uint8Array` using the provided codec. */
-export const encode = <T>(codec: Codec<T>, value: T, w?: Writer & { flush: () => Uint8Array }): Uint8Array => {
-  const wr = w ?? writer((codec as Sized<any>).s)
+export const encode = <T>(codec: Codec<T>, value: T, w?: FlushWriter): Uint8Array => {
+  if (w) {
+    codec.e(w, value)
+    return w.flush()
+  }
+  if (isSized(codec)) {
+    const s = (codec as Sized<any>).s
+    const buf = new Uint8Array(s)
+    const wr: FlushWriter = {
+      buf,
+      dv: new DataView(buf.buffer),
+      pos: 0,
+      grow() {},
+      flush() {
+        return this.buf
+      },
+    }
+    codec.e(wr, value)
+    return buf
+  }
+  const wr = writer()
   codec.e(wr, value)
-  const result = wr.flush()
-  return result
+  return wr.flush()
 }
 
-/** Encodes a value into a `Uint8Array` using the provided codec. */
-export const encodeInto = <T>(bincode: Codec<T>, value: T, buf: Uint8Array, offset = 0): number => {
-  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
-  let pos = offset
+export const encodeInto = <T>(codec: Codec<T>, value: T, buf: Uint8Array, offset = 0): number => {
   const w: Writer = {
-    write: (n, fn) => {
-      fn(dv, pos)
-      pos += n
-      return n
+    buf,
+    dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
+    pos: offset,
+    grow() {},
+  }
+  codec.e(w, value)
+  return w.pos
+}
+
+export const write = <E, W extends Writer>(w: W, codec: Encoder<E>, value: E): void => codec.e(w, value)
+
+export const writer = (size?: number): FlushWriter => {
+  if (typeof size === 'number') {
+    const buf = new Uint8Array(size)
+    return {
+      buf,
+      dv: new DataView(buf.buffer),
+      pos: 0,
+      grow() {},
+      flush() {
+        return this.buf
+      },
+    }
+  }
+  const w: FlushWriter = {
+    buf: new Uint8Array(256),
+    dv: undefined as any,
+    pos: 0,
+    grow(n) {
+      if (this.pos + n <= this.buf.length) return
+      let cap = this.buf.length
+      while (this.pos + n > cap) cap *= 2
+      const next = new Uint8Array(cap)
+      next.set(this.buf.subarray(0, this.pos))
+      this.buf = next
+      this.dv = new DataView(next.buffer)
+    },
+    flush() {
+      return this.buf.slice(0, this.pos)
     },
   }
-  bincode.e(w, value)
-  return pos
+  w.dv = new DataView(w.buf.buffer)
+  return w
 }
 
-/** Writes a value to a writer using the provided codec */
-export const write = <E, W extends Writer>(writer: W, codec: Encoder<E>, value: E): number => codec.e(writer, value)
-
-/**
- * Decodes a value from a `Uint8Array` using the provided codec.
- *
- * The third argument is either a starting byte offset, or an options object:
- * - `offset` — starting byte offset (default `0`)
- * - `trace` — when `true`, errors are wrapped in a {@link DecodeError} carrying the field path and byte offset (default `false`, throws plain `RangeError` on overread)
- */
-export const decode = <T>(
-  codec: Codec<T>,
-  value: Uint8Array,
-  opts: number | { offset?: number; trace?: boolean } = 0,
-): [T, number] => {
+/** Decode a value from a `Uint8Array` using `codec`. The third argument is
+ * either a starting byte offset or a {@link ReaderOptions} object. For
+ * reader-first decoding (resuming a cursor), use {@link read} instead. */
+export const decode = <T>(codec: Codec<T>, value: Uint8Array, opts: ReaderOptions | number = 0): [T, number] => {
   const r = reader(value, opts)
   return [codec.d(r), r.pos]
 }
 
-/**
- * Reads a sequence of values from a reader using the provided codecs.
- *
- * @example Continue reading from the same cursor
- * ```ts
- * const r = b.reader(buf)
- * const [header] = b.read(r, b.uint32())
- * const [body]   = b.read(r, b.bytes())
- * ```
- */
 export const read = <const A extends Codec<any, any>[], R extends Reader>(
-  reader: R,
+  r: R,
   ...codes: A
-): { [K in keyof A]: Decoded<A[K]> } => codes.map((c) => c.d(reader)) as any
+): { [K in keyof A]: Decoded<A[K]> } => codes.map((c) => c.d(r)) as any
 
-/** Creates a writer for assembling binary data. */
-export const writer = (size?: number): Writer & { flush: () => Uint8Array } => {
-  if (typeof size === 'number') {
-    const buf = new Uint8Array(size)
-    const dv = new DataView(buf.buffer)
-    let pos = 0
-    return {
-      write: (n, fn) => (fn(dv, pos), (pos += n), n),
-      flush: () => buf,
-    }
-  }
-
-  let buf = new Uint8Array(256)
-  let dv = new DataView(buf.buffer)
-  let pos = 0
-  return {
-    write(n, fn) {
-      if (pos + n > buf.length) {
-        let cap = buf.length
-        while (pos + n > cap) cap *= 2
-        const next = new Uint8Array(cap)
-        next.set(buf.subarray(0, pos))
-        buf = next
-        dv = new DataView(buf.buffer)
-      }
-      fn(dv, pos)
-      pos += n
-      return n
-    },
-    flush: () => buf.slice(0, pos),
-  }
+export type ReaderOptions = {
+  /** The offset to start reading from. */
+  offset?: number
+  /**
+   * `trust: true` installs a no-op `expected`, skipping all bounds checks. Use
+   * only when you fully trust the input bytes (e.g. you produced them yourself
+   * in the same process). Saves the per-primitive method call but UB on bad input.
+   */
+  trust?: boolean
+  /**
+   * `trace: true` wraps each child decode call in a try/catch that attaches
+   * the field path and byte offset to thrown errors. Useful when debugging
+   * decoding of untrusted input. Has a small per-call cost; off by default.
+   */
+  trace?: boolean
 }
 
-export type DecodeOpts = number | { offset?: number; trace?: boolean }
-
-/** Creates a reader for parsing binary data from a `Uint8Array` */
-export const reader = (buf: Uint8Array, opts: DecodeOpts = 0): Reader => {
-  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+export const reader = (buf: Uint8Array, opts: ReaderOptions | number = 0): Reader => {
   const o = typeof opts === 'number' ? { offset: opts } : opts
-  const r: Reader = {
+  return {
+    buf,
+    dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
     pos: o.offset ?? 0,
-    read(n, fn) {
-      if (this.pos + n > dv.byteLength) throw new RangeError(`Expected ${this.pos + n} bytes, got ${dv.byteLength}`)
-      const t = fn(dv, this.pos, this.pos + n)
-      this.pos += n
-      return t
-    },
-    decode(c, _) {
-      return c.d(this)
-    },
+    end: buf.byteLength,
+    expected: o.trace ? _traceExpected : o.trust ? _noopExpected : _checkExpected,
+    trace: o.trace ? { path: [] } : undefined,
   }
-  if (o.trace)
-    r.decode = (c, seg) => {
-      const start = r.pos
-      try {
-        return c.d(r)
-      } catch (e) {
-        if (e instanceof DecodeError) {
-          if (seg) e.path.unshift(seg)
-          e._fmt()
-          throw e
-        }
-        const err = new DecodeError(seg ? [seg] : [], start, e)
-        if ('captureStackTrace' in Error) {
-          ;(Error as any).captureStackTrace(err, decode)
-        }
-        throw err
-      }
-    }
-  return r
 }
 
-/** Error thrown when decoding fails, with field-path and byte-offset context. */
+const _checkExpected = function (this: Reader, n: number) {
+  if (this.pos + n > this.end) throw new RangeError(`Expected ${this.pos + n} bytes, got ${this.end}`)
+}
+const _noopExpected = () => {}
+
+// In trace mode, `expected` throws a path-tagged DecodeError instead of a
+// plain RangeError so the failure site can be located inside the codec tree.
+const _traceExpected = function (this: Reader, n: number) {
+  if (this.pos + n > this.end) {
+    throw new DecodeError(
+      this.trace!.path.slice(),
+      this.pos,
+      new RangeError(`Expected ${this.pos + n} bytes, got ${this.end}`),
+    )
+  }
+}
+
+/**
+ * Helper for composite `d` functions to descend into a child while in trace
+ * mode. Pushes `seg` on the reader's path stack, calls `c.d(r)`, pops on
+ * success, or wraps foreign errors in a `DecodeError` on failure.
+ *
+ * Composites use this only on the trace branch; the default branch keeps
+ * direct `c.d(r)` calls so the IC at the call site stays monomorphic per
+ * composite.
+ *
+ * Note: no pre-bounds-check is performed here so that composite children
+ * keep drilling into their own structure on truncated input. Sized leaves
+ * still throw `RangeError` via DataView and we catch + wrap with the
+ * segment already on the path stack.
+ */
+export const traceChild = <T>(r: Reader, t: Trace, c: { d: (r: Reader) => T }, seg: string | number): T => {
+  t.path.push(seg)
+  const start = r.pos
+  try {
+    const v = c.d(r)
+    t.path.pop()
+    return v
+  } catch (e) {
+    if (e instanceof DecodeError) throw e
+    throw new DecodeError(t.path.slice(), start, e)
+  }
+}
+
+/** Error thrown when decoding fails (with `trace: true`), carrying the field
+ * path and byte offset where the failure occurred. */
 export class DecodeError extends Error {
   constructor(
     public path: (string | number)[],

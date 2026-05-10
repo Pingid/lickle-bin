@@ -1,26 +1,27 @@
-import { DecodeError, DecodeOpts, encodeInto, reader } from './rw.js'
+import type * as T from './types.js'
 import type * as C from './codec.js'
+import { DecodeError, encodeInto, reader, type ReaderOptions } from './rw.js'
 
 export type Viewable =
-  | C.ListShape<C.Sized<any>>
+  | C.ListShape<T.Sized<any>>
   | C.ArrayShape
-  | C.StructShape<Record<string, C.Sized<any, any>>>
-  | C.TupleShape<C.Sized<any, any>[]>
-  | C.SetShape<C.Sized<any>>
+  | C.StructShape<Record<string, T.Sized<any, any>>>
+  | C.TupleShape<T.Sized<any, any>[]>
+  | C.SetShape<T.Sized<any>>
 
 export const view: {
-  <T extends Viewable>(codec: T, buf: Uint8Array, offset?: DecodeOpts): C.Decoded<T>
-  <T extends Viewable>(codec: T): (buf: Uint8Array, offset?: DecodeOpts) => C.Decoded<T>
-} = (codec: any, buf?: Uint8Array, offset?: DecodeOpts) => {
+  <V extends Viewable>(codec: V, buf: Uint8Array, opts?: ReaderOptions | number): T.Decoded<V>
+  <V extends Viewable>(codec: V): (buf: Uint8Array, opts?: ReaderOptions | number) => T.Decoded<V>
+} = (codec: any, buf?: Uint8Array, opts?: ReaderOptions | number) => {
   const layout = getLayout(codec)
-  if (buf) return bindLayout(layout, buf, getOpts(offset), [])
-  return (buf: Uint8Array, offset?: DecodeOpts): any => bindLayout(layout, buf, getOpts(offset), [])
+  if (buf) return bindLayout(layout, buf, getOpts(opts), [])
+  return (buf: Uint8Array, opts?: ReaderOptions | number): any => bindLayout(layout, buf, getOpts(opts), [])
 }
 
 type Opts = { offset: number; trace: boolean }
 type Path = (string | number)[]
 
-const getOpts = (opts?: DecodeOpts): Opts =>
+const getOpts = (opts?: ReaderOptions | number): Opts =>
   typeof opts === 'number' ? { offset: opts, trace: false } : { offset: opts?.offset ?? 0, trace: opts?.trace ?? false }
 
 const traceDecode = <T>(fn: () => T, path: Path, offset: number): T => {
@@ -62,13 +63,15 @@ const seqProxy = (len: number, get: (i: number) => any, set?: (i: number, v: any
 const bindLayout = (layout: Layout, buf: Uint8Array, opts: Opts, path: Path): any => {
   if (layout.kind === 'leaf') {
     const at = opts.offset + layout.at
-    const read = () => layout.codec.d(reader(buf, opts.trace ? { offset: at, trace: true } : at))
+    // The view manages its own trace; pass a plain reader and let `traceDecode`
+    // wrap any RangeError / DecodeError from the codec with the view's path.
+    const read = () => layout.codec.d(reader(buf, at))
     return opts.trace ? traceDecode(read, path, at) : read()
   }
 
   if (layout.kind === 'list' || layout.kind === 'set') {
     const at = opts.offset + layout.at
-    const r = reader(buf, opts.trace ? { offset: at, trace: true } : at)
+    const r = reader(buf, at)
     const len = opts.trace ? traceDecode(() => layout.len.d(r), path, at) : layout.len.d(r)
     const start = r.pos
     const itemOpts = (i: number): Opts => ({ ...opts, offset: opts.offset + start + i * layout.item.s })
@@ -114,7 +117,7 @@ const bindSet = (layout: Layout, buf: Uint8Array, opts: Opts, value: any): void 
   }
 
   if (layout.kind === 'list') {
-    const r = reader(buf, { ...opts, offset: opts.offset + layout.at })
+    const r = reader(buf, opts.offset + layout.at)
     const len = layout.len.d(r)
     const dataStart = r.pos
     if (Array.isArray(value)) {
@@ -141,18 +144,18 @@ const bindSet = (layout: Layout, buf: Uint8Array, opts: Opts, value: any): void 
 }
 
 type Layout =
-  | { kind: 'leaf'; codec: C.Sized<any>; at: number }
+  | { kind: 'leaf'; codec: T.Sized<any>; at: number }
   | { kind: 'struct'; fields: Map<string, Layout> }
   | { kind: 'indexed'; fields: Map<string, Layout> }
-  | { kind: 'list'; item: C.Sized<any>; layout: Layout; len: C.Codec<number>; at: number }
-  | { kind: 'set'; item: C.Sized<any>; layout: Layout; len: C.Codec<number>; at: number }
+  | { kind: 'list'; item: T.Sized<any>; layout: Layout; len: T.Codec<number>; at: number }
+  | { kind: 'set'; item: T.Sized<any>; layout: Layout; len: T.Codec<number>; at: number }
 
 const layoutCache = new WeakMap<object, Layout>()
-const getLayout = (codec: Viewable | C.Sized<any>): Layout =>
+const getLayout = (codec: Viewable | T.Sized<any>): Layout =>
   layoutCache.get(codec) ?? (layoutCache.set(codec, buildLayout(codec)), layoutCache.get(codec)!)
 
-const buildLayout = (codec: Viewable | C.Sized<any>, at = 0): Layout => {
-  if (!('kind' in codec)) return { kind: 'leaf', codec: codec as C.Sized<any>, at }
+const buildLayout = (codec: Viewable | T.Sized<any>, at = 0): Layout => {
+  if (!('kind' in codec)) return { kind: 'leaf', codec: codec as T.Sized<any>, at }
 
   switch (codec.kind) {
     case 'struct': {

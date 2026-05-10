@@ -2,6 +2,12 @@ import { it, describe, expect } from 'vitest'
 import * as b from '../src/index.js'
 
 const rt = <T>(c: b.Codec<T>, v: T) => b.decode(c, b.encode(c, v))[0]
+/** Encode `v` with `c` into a fresh writer; returns the number of bytes written. */
+const wrote = <V>(c: b.Encoder<V>, v: V): number => {
+  const w = b.writer()
+  c.e(w, v)
+  return w.pos
+}
 
 describe('numeric boundaries', () => {
   it('uint min/max', () => {
@@ -58,9 +64,9 @@ describe('varint', () => {
   it('encodes 150 as 0x96 0x01 (LEB128)', () => {
     expect(b.encode(b.varint(), 150)).toEqual(new Uint8Array([0x96, 0x01]))
   })
-  it('encoder returns bytes written', () => {
-    expect(b.varint().e(b.writer(), 0)).toBe(1)
-    expect(b.varint().e(b.writer(), 0xffffffff)).toBe(5)
+  it('encoder writes the right byte count', () => {
+    expect(wrote(b.varint(), 0)).toBe(1)
+    expect(wrote(b.varint(), 0xffffffff)).toBe(5)
   })
 })
 
@@ -164,9 +170,9 @@ describe('array (fixed-length)', () => {
     expect(b.encode(c, [])).toEqual(new Uint8Array([]))
     expect(rt(c, [])).toEqual([])
   })
-  it('encoder returns bytes written', () => {
+  it('encoder writes the right byte count', () => {
     const c = b.array(3, b.uint16())
-    expect(c.e(b.writer(), [1, 2, 3])).toBe(6)
+    expect(wrote(c, [1, 2, 3])).toBe(6)
   })
   it('composes inside a struct as a fixed-size field', () => {
     const c = b.struct({ tag: b.uint8(), bytes: b.array(4, b.uint8()) })
@@ -221,11 +227,11 @@ describe('map', () => {
     expect(b.encode(c, v)).toEqual(new Uint8Array([2, 1, 10, 2, 20]))
     expect(rt(c, v)).toEqual(v)
   })
-  it('encoder returns bytes written', () => {
+  it('encoder writes the right byte count', () => {
     const c = b.map(b.uint8(), b.uint16())
     expect(
-      c.e(
-        b.writer(),
+      wrote(
+        c,
         new Map([
           [1, 100],
           [2, 200],
@@ -263,9 +269,9 @@ describe('set', () => {
     const c = b.set(b.uint8(), { length: b.uint8() })
     expect(b.encode(c, new Set([7, 8, 9]))).toEqual(new Uint8Array([3, 7, 8, 9]))
   })
-  it('encoder returns bytes written', () => {
+  it('encoder writes the right byte count', () => {
     const c = b.set(b.uint16())
-    expect(c.e(b.writer(), new Set([1, 2, 3]))).toBe(1 + 6)
+    expect(wrote(c, new Set([1, 2, 3]))).toBe(1 + 6)
   })
   it('deduplicates on decode', () => {
     const c = b.set(b.uint8())
@@ -480,46 +486,46 @@ describe('flexibility extras', () => {
   })
 })
 
-describe('encoder returns bytes written', () => {
-  it('primitives return their fixed size', () => {
-    expect(b.uint8().e(b.writer(), 5)).toBe(1)
-    expect(b.uint16().e(b.writer(), 5)).toBe(2)
-    expect(b.uint32().e(b.writer(), 0xdeadbeef)).toBe(4)
-    expect(b.float64().e(b.writer(), 1)).toBe(8)
-    expect(b.bool().e(b.writer(), true)).toBe(1)
+describe('encoder writes the right byte count', () => {
+  it('primitives write their fixed size', () => {
+    expect(wrote(b.uint8(), 5)).toBe(1)
+    expect(wrote(b.uint16(), 5)).toBe(2)
+    expect(wrote(b.uint32(), 0xdeadbeef)).toBe(4)
+    expect(wrote(b.float64(), 1)).toBe(8)
+    expect(wrote(b.bool(), true)).toBe(1)
   })
-  it('utf8 returns varint-length + byte length', () => {
-    expect(b.utf8().e(b.writer(), 'hi')).toBe(1 + 2)
-    expect(b.utf8().e(b.writer(), '🦄')).toBe(1 + 4)
+  it('utf8 writes varint-length + byte length', () => {
+    expect(wrote(b.utf8(), 'hi')).toBe(1 + 2)
+    expect(wrote(b.utf8(), '🦄')).toBe(1 + 4)
   })
-  it('bytes returns varint-length + length (dynamic) and n (fixed)', () => {
-    expect(b.bytes().e(b.writer(), new Uint8Array([1, 2, 3]))).toBe(1 + 3)
-    expect(b.bytes({ sized: 4 }).e(b.writer(), new Uint8Array([1, 2, 3, 4]))).toBe(4)
+  it('bytes writes varint-length + length (dynamic) and n (fixed)', () => {
+    expect(wrote(b.bytes(), new Uint8Array([1, 2, 3]))).toBe(1 + 3)
+    expect(wrote(b.bytes({ sized: 4 }), new Uint8Array([1, 2, 3, 4]))).toBe(4)
   })
-  it('literal returns 0', () => {
-    expect(b.literal('x').e(b.writer(), 'x')).toBe(0)
+  it('literal writes 0 bytes', () => {
+    expect(wrote(b.literal('x'), 'x')).toBe(0)
   })
   it('optional/nullable presence prefix accounted for', () => {
-    expect(b.optional(b.utf8()).e(b.writer(), undefined)).toBe(1)
-    expect(b.optional(b.utf8()).e(b.writer(), 'x')).toBe(1 + 1 + 1)
-    expect(b.nullable(b.utf8()).e(b.writer(), null)).toBe(1)
-    expect(b.nullable(b.utf8()).e(b.writer(), 'x')).toBe(1 + 1 + 1)
+    expect(wrote(b.optional(b.utf8()), undefined)).toBe(1)
+    expect(wrote(b.optional(b.utf8()), 'x')).toBe(1 + 1 + 1)
+    expect(wrote(b.nullable(b.utf8()), null)).toBe(1)
+    expect(wrote(b.nullable(b.utf8()), 'x')).toBe(1 + 1 + 1)
   })
-  it('list returns varint-length + sum of items', () => {
-    expect(b.list(b.uint16()).e(b.writer(), [1, 2, 3])).toBe(1 + 6)
-    expect(b.list(b.utf8()).e(b.writer(), ['a', 'bc'])).toBe(1 + (1 + 1) + (1 + 2))
+  it('list writes varint-length + sum of items', () => {
+    expect(wrote(b.list(b.uint16()), [1, 2, 3])).toBe(1 + 6)
+    expect(wrote(b.list(b.utf8()), ['a', 'bc'])).toBe(1 + (1 + 1) + (1 + 2))
   })
-  it('struct/tuple return sum of fields', () => {
-    expect(b.struct({ a: b.uint8(), b: b.utf8() }).e(b.writer(), { a: 1, b: 'hi' })).toBe(1 + 1 + 2)
-    expect(b.tuple(b.uint8(), b.utf8()).e(b.writer(), [1, 'hi'])).toBe(1 + 1 + 2)
+  it('struct/tuple write sum of fields', () => {
+    expect(wrote(b.struct({ a: b.uint8(), b: b.utf8() }), { a: 1, b: 'hi' })).toBe(1 + 1 + 2)
+    expect(wrote(b.tuple(b.uint8(), b.utf8()), [1, 'hi'])).toBe(1 + 1 + 2)
   })
-  it('unions return 1 + inner', () => {
+  it('tagged writes 1 + inner', () => {
     const du = b.tagged('tag', [
       b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
       b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
     ])
-    expect(du.e(b.writer(), { tag: 'a', v: 5 })).toBe(1 + 0 + 1)
-    expect(du.e(b.writer(), { tag: 'b', v: 'x' })).toBe(1 + 0 + 1 + 1)
+    expect(wrote(du, { tag: 'a', v: 5 })).toBe(1 + 0 + 1)
+    expect(wrote(du, { tag: 'b', v: 'x' })).toBe(1 + 0 + 1 + 1)
   })
   it('matches resulting Uint8Array length for arbitrary nested codec', () => {
     const c = b.struct({
@@ -530,7 +536,8 @@ describe('encoder returns bytes written', () => {
     })
     const v = { n: 5, s: 'hello', a: [1, 2, 3], o: 'opt' }
     const w = b.writer()
-    expect(c.e(w, v)).toBe(w.flush().length)
+    c.e(w, v)
+    expect(w.pos).toBe(w.flush().length)
   })
 })
 
