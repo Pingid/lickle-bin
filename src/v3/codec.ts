@@ -63,7 +63,12 @@ export const imap = <B extends Codec<any>, D>(
   inner: B,
   d: (v: Decoded<B>) => D,
   e: (v: D) => NoInfer<Encodable<B>>,
-): Compute<Omit<B, 'd' | 'e'> & Codec<D>> => ({ ...inner, e: (w, v) => inner.e(w, e(v)), d: (r) => d(inner.d(r)) })
+): Compute<Omit<B, 'd' | 'e' | 'm'> & Codec<D>> => ({
+  ...inner,
+  e: (w, v) => inner.e(w, e(v)),
+  d: (r) => d(inner.d(r)),
+  m: (v) => inner.m(e(v)),
+})
 
 export const fallback = <B extends Codec<any>>(inner: B, value: Decoded<B>): B => ({
   ...inner,
@@ -103,7 +108,7 @@ const sce = <N extends number, D = number, E = D>(
 ) => {
   const c = (le?: boolean): Sized<D, E, N> => ({
     s: n,
-    e: (w, v) => (enc(w.dv, w.pos, v, le), (w.pos += n), n),
+    e: (w, v) => (enc(w.dv, w.pos, v, le), (w.pos += n)),
     d: (r) => (_ck(r, n), (r.pos += n), dec(r.dv, r.pos - n, le)),
     m: () => n,
   })
@@ -228,15 +233,13 @@ export const varint: {
   <const O extends number = number>(): Codec<O>
 } = (): Codec<number> => ({
   e: (w, v) => {
-    // const s = v < 0x80 ? 1 : v < 0x4000 ? 2 : v < 0x200000 ? 3 : v < 0x10000000 ? 4 : 5
-    // w.grow(s)
     let o = w.pos
     while (v >= 0x80) {
       w.dv.setUint8(o++, (v & 0x7f) | 0x80)
       v >>>= 7
     }
     w.dv.setUint8(o, v)
-    w.pos += o
+    w.pos = o + 1
   },
   d: (r) => {
     let v = 0
@@ -265,7 +268,7 @@ type LenOpt = { length?: Codec<number> }
 const lpBytes = (length?: LenOpt): Codec<Uint8Array> => {
   const lc = length?.length ?? varint()
   return {
-    m: (v) => v.length,
+    m: (v) => lc.m(v.length) + v.length,
     e: (w, v) => {
       lc.e(w, v.length)
       w.buf.set(v, w.pos)
@@ -273,6 +276,7 @@ const lpBytes = (length?: LenOpt): Codec<Uint8Array> => {
     },
     d: (r) => {
       const n = lc.d(r)
+      _ck(r, n)
       const v = r.buf.subarray(r.pos, r.pos + n)
       r.pos += n
       return v
@@ -288,24 +292,24 @@ export const bytes: {
 
 const lpUtf8 = (length?: LenOpt): Codec<string> => {
   const lc = length?.length ?? varint()
-  const stack: { buf: Uint8Array; len: number }[] = []
-  let scratch = new Uint8Array(64)
+  let buf: Uint8Array | undefined
+  let len: number | undefined
   return {
     m: (v) => {
-      const maxLen = v.length * 3
-      if (scratch.length < maxLen) scratch = new Uint8Array(maxLen)
-      const { written } = te().encodeInto(v, scratch)
-      stack.push({ buf: scratch.subarray(0, written), len: written })
-      return written
+      let lclen = lc.m(v.length)
+      if (!buf) buf = new Uint8Array(v.length * 3 + lclen)
+      lc.e({ buf, dv: new DataView(buf.buffer), pos: 0 }, v.length)
+      const { written } = te().encodeInto(v, buf.subarray(lclen))
+      len = lclen + written
+      return len
     },
     e: (w) => {
-      const buf = stack.pop()!
-      lc.e(w, buf.len)
-      w.buf.set(buf.buf, w.pos)
-      w.pos += buf.len
+      w.buf.set(buf!.subarray(0, len!), w.pos)
+      w.pos += len!
     },
     d: (r) => {
       const n = lc.d(r)
+      _ck(r, n)
       const v = td().decode(r.buf.subarray(r.pos, r.pos + n))
       r.pos += n
       return v
@@ -334,7 +338,7 @@ export const optional: {
     optional: true,
     e,
     d,
-    m: (v) => (typeof v === 'undefined' ? 1 : inner.m(v)),
+    m: (v) => (typeof v === 'undefined' ? 1 : 1 + inner.m(v)),
   }
   if (isSized(inner)) {
     ;(c as Sized<D | undefined, E | undefined> & Opt).s = inner.s
@@ -347,7 +351,7 @@ export const optional: {
 export const nullable = <D, E = D>(inner: Codec<D, E>): Codec<D | null, E | null> => ({
   e: (w, v) => (v === null ? _u8.e(w, 0) : (_u8.e(w, 1), inner.e(w, v))),
   d: (r) => (_u8.d(r) === 0 ? null : inner.d(r)!),
-  m: (v) => (v === null ? 1 : inner.m(v)),
+  m: (v) => (v === null ? 1 : 1 + inner.m(v)),
 })
 
 // ---------------- Composite codecs ----------------
@@ -363,6 +367,10 @@ export const struct: {
 } = (shape: StructFields): any => {
   const keys = Object.keys(shape)
   const codecs = keys.map((k) => shape[k]!)
+  let dynSized = 0
+  const dyn = keys
+    .map((_, i) => (isSized(codecs[i]!) ? ((dynSized += codecs[i]!.s), undefined) : i))
+    .filter((i) => i !== undefined)
 
   const e: Encoder<any>['e'] = (w, v) => {
     for (let i = 0; i < keys.length; i++) codecs[i]!.e(w, v[keys[i]!]!)
@@ -376,28 +384,17 @@ export const struct: {
     return o
   }
 
-  let s = 0
-  for (const k in shape) {
-    if (!isSized(shape[k]!)) {
-      const sc: StructCodec<any> = {
-        kind: 'struct',
-        shape,
-        e,
-        d,
-        m: (v) => {
-          let n = 0
-          for (let i = 0; i < keys.length; i++) n += codecs[i]!.m(v[keys[i]!]!)
-          return n
-        },
-      }
-      return sc
-    }
-    s += shape[k]!.s
+  const m: Measure<any>['m'] = (v) => {
+    let n = dynSized
+    for (let i = 0; i < dyn.length; i++) n += codecs[dyn[i]!]!.m(v[keys[dyn[i]!]!]!)
+    return n
   }
 
-  const sh = shape as SizedFields
-  const bc: StructSizedCodec<any> = { kind: 'struct', shape: sh, s, e, d, m: () => s }
-  return bc as any
+  if (dyn.length === 0) {
+    const sc: StructSizedCodec<any> = { kind: 'struct', s: dynSized, shape, e, d, m: () => dynSized }
+    return sc
+  }
+  return { kind: 'struct', shape, e, d, m }
 }
 
 export type ListShape<S extends Codec<any> = Codec<any>> = Shape<'list', SeqShape<S>>
@@ -406,17 +403,24 @@ export type ListCodec<S extends Codec<any> = Codec<any>> = ShapeCodec<'list', Se
 /** Creates a dynamic-length codec for a list of items, prefixed by the list's length. */
 export const list = <S extends Codec<any>>(item: S, p?: { length?: Codec<number> }): ListCodec<S> => {
   const len = p?.length ?? varint()
-  const e: Encoder<any>['e'] = (w, v) => {
-    let n = len.e(w, v.length)
-    for (let i = 0; i < v.length; i++) n += item.e(w, v[i]!)
-    return n
+  return {
+    kind: 'list',
+    shape: { item, len },
+    e: (w, v) => {
+      len.e(w, v.length)
+      for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
+    },
+    d: (r) => {
+      const out = new Array(len.d(r))
+      for (let i = 0; i < out.length; i++) out[i] = item.d(r)
+      return out
+    },
+    m: (v) => {
+      let n = len.m(v.length)
+      for (let i = 0; i < v.length; i++) n += item.m(v[i]!)
+      return n
+    },
   }
-  const d: Decoder<any>['d'] = (r) => {
-    const out = new Array(len.d(r))
-    for (let i = 0; i < out.length; i++) out[i] = item.d(r)
-    return out
-  }
-  return { kind: 'list', shape: { item, len }, e, d }
 }
 
 export type ArrayShape<L extends number = number, S extends Sized<any> = Sized<any>> = Shape<
@@ -431,21 +435,23 @@ export type ArrayCodec<L extends number = number, S extends Sized<any> = Sized<a
 >
 
 /** Creates a fixed-size codec for a fixed-length array of fixed-size items, with no length prefix. */
-export const array = <L extends number, S extends Sized<any, any>>(size: L, item: S): ArrayCodec<L, S> => ({
-  kind: 'array',
-  shape: { item, size },
-  s: size * item.s,
-  e: (w, v) => {
-    let n = 0
-    for (let i = 0; i < size; i++) n += item.e(w, v[i]!)
-    return n
-  },
-  d: (r) => {
-    const out = new Array(size)
-    for (let i = 0; i < size; i++) out[i] = item.d(r)
-    return out as any
-  },
-})
+export const array = <L extends number, S extends Sized<any, any>>(size: L, item: S): ArrayCodec<L, S> => {
+  const s = size * item.s
+  return {
+    kind: 'array',
+    shape: { item, size },
+    s,
+    e: (w, v) => {
+      for (let i = 0; i < size; i++) item.e(w, v[i]!)
+    },
+    d: (r) => {
+      const out = new Array(size)
+      for (let i = 0; i < size; i++) out[i] = item.d(r)
+      return out as any
+    },
+    m: () => s,
+  }
+}
 
 /** Creates a codec for the intersection of multiple struct schemas. */
 export const intersect: {
@@ -483,24 +489,27 @@ export const tuple: {
   <const T extends Codec<any>[]>(...shape: T): TupleCodec<T>
 } = (...shape: Codec<any>[]): any => {
   const e: Encoder<any>['e'] = (w, v) => {
-    let n = 0
-    for (let i = 0; i < shape.length; i++) n += shape[i]!.e(w, v[i]!)
-    return n
+    for (let i = 0; i < shape.length; i++) shape[i]!.e(w, v[i]!)
   }
   const d: Decoder<any>['d'] = (r) => {
     const out: any = new Array(shape.length)
     for (let i = 0; i < shape.length; i++) out[i] = shape[i]!.d(r)
     return out
   }
+  const m: Measure<any>['m'] = (v) => {
+    let n = 0
+    for (let i = 0; i < shape.length; i++) n += shape[i]!.m(v[i]!)
+    return n
+  }
   let s = 0
   for (const c of shape) {
     if (!isSized(c)) {
-      const tc: TupleCodec<any> = { kind: 'tuple', shape, e, d }
+      const tc: TupleCodec<any> = { kind: 'tuple', shape, e, d, m }
       return tc
     }
     s += c.s
   }
-  const bc: TupleSizedCodec<any> = { kind: 'tuple', shape: shape as Sized<any>[], s, e, d }
+  const bc: TupleSizedCodec<any> = { kind: 'tuple', shape: shape as Sized<any>[], s, e, d, m: () => s }
   return bc as any
 }
 
@@ -525,9 +534,14 @@ export const tagged = <T extends string, const S extends DiscriminatedStruct<T>[
     shape: { tag: tc, shape },
     e: (w, v) => {
       const idx = idxm[(v as any)[tag]]
-      return tc.e(w, idx) + (shape[idx] as any).e(w, v)
+      tc.e(w, idx)
+      ;(shape[idx] as any).e(w, v)
     },
     d: (r) => (shape[tc.d(r)] as any).d(r),
+    m: (v) => {
+      const idx = idxm[(v as any)[tag]]
+      return tc.m(idx) + (shape[idx] as any).m(v)
+    },
   }
 }
 
@@ -546,15 +560,22 @@ export const map = <K extends Codec<any>, V extends Codec<any>>(key: K, value: V
     kind: 'map',
     shape: { key, value },
     e: (w, v) => {
-      let n = length.e(w, v.size)
-      for (const [k, val] of v) n += key.e(w, k as any) + value.e(w, val as any)
-      return n
+      length.e(w, v.size)
+      for (const [k, val] of v) {
+        key.e(w, k as any)
+        value.e(w, val as any)
+      }
     },
     d: (r) => {
       const len = length.d(r)
       const out = new Map<any, any>()
       for (let i = 0; i < len; i++) out.set(key.d(r), value.d(r))
       return out
+    },
+    m: (v) => {
+      let n = length.m(v.size)
+      for (const [k, val] of v) n += key.m(k as any) + value.m(val as any)
+      return n
     },
   }
 }
@@ -573,15 +594,19 @@ export const set = <S extends Codec<any>>(item: S, p?: LenOpt): SetCodec<S> => {
     kind: 'set',
     shape: { item, len: lc },
     e: (w, v) => {
-      let n = lc.e(w, v.size)
-      for (const it of v) n += item.e(w, it as any)
-      return n
+      lc.e(w, v.size)
+      for (const it of v) item.e(w, it as any)
     },
     d: (r) => {
       const len = lc.d(r)
       const out = new Set<any>()
       for (let i = 0; i < len; i++) out.add(item.d(r) as any)
       return out
+    },
+    m: (v) => {
+      let n = lc.m(v.size)
+      for (const it of v) n += item.m(it as any)
+      return n
     },
   }
 }
@@ -593,6 +618,7 @@ export const lazy = <D, E = D>(fn: () => Codec<D, E>): Codec<D, E> => {
   return {
     e: (w, v) => get().e(w, v),
     d: (r) => get().d(r) as D,
+    m: (v) => get().m(v),
   }
 }
 
