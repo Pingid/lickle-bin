@@ -1,2 +1,2 @@
-export * from './codex.js'
+export * from './codec.js'
 export * from './rw.js'

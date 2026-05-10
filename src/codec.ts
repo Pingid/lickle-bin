@@ -372,6 +372,40 @@ export const struct: {
   return bc as any
 }
 
+export const struct2: {
+  <const S extends SizedFields>(shape: S): StructSizedCodec<S>
+  <const S extends StructFields>(shape: S): StructCodec<S>
+} = (shape: StructFields): any => {
+  const keys = Object.keys(shape)
+  const codecs = keys.map((k) => shape[k]!)
+
+  const e: Encoder<any>['e'] = (w, v) => {
+    let n = 0
+    for (let i = 0; i < keys.length; i++) n += codecs[i]!.e(w, v[keys[i]!]!)
+    return n
+  }
+  const template: any = {}
+  for (const k of keys) template[k] = undefined
+  const d: Decoder<any>['d'] = (r) => {
+    const o = { ...template } // clone with stable hidden class
+    for (let i = 0; i < keys.length; i++) o[keys[i]!] = codecs[i]!.d(r)
+    return o
+  }
+
+  let s = 0
+  for (const k in shape) {
+    if (!isSized(shape[k]!)) {
+      const sc: StructCodec<any> = { kind: 'struct', shape, e, d }
+      return sc
+    }
+    s += shape[k]!.s
+  }
+
+  const sh = shape as SizedFields
+  const bc: StructSizedCodec<any> = { kind: 'struct', shape: sh, s, e, d }
+  return bc as any
+}
+
 export type ListShape<S extends Codec<any> = Codec<any>> = Shape<'list', SeqShape<S>>
 export type ListCodec<S extends Codec<any> = Codec<any>> = ShapeCodec<'list', SeqShape<S>, Decoded<S>[], Encodable<S>[]>
 
