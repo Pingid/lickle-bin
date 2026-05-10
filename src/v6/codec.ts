@@ -63,111 +63,111 @@ export const fallback = <B extends Codec<any>>(inner: B, value: Decoded<B>): B =
 
 const _u8c: Scalar<1> = {
   s: 1,
-  e: (w, v) => (w.requires(1), w.dv.setUint8(w.pos, v), (w.pos += 1)),
-  d: (r) => (r.expected(1), r.dv.getUint8((r.pos += 1) - 1)),
+  e: (w, v) => (w.dv.setUint8(w.pos, v), (w.pos += 1)),
+  d: (r) => r.dv.getUint8((r.pos += 1) - 1),
 }
 export const uint8: ScalarFn<1> = (): Scalar<1> => _u8c
 
 const _i8c: Scalar<1> = {
   s: 1,
-  e: (w, v) => (w.requires(1), w.dv.setInt8(w.pos, v), (w.pos += 1)),
-  d: (r) => (r.expected(1), r.dv.getInt8((r.pos += 1) - 1)),
+  e: (w, v) => (w.dv.setInt8(w.pos, v), (w.pos += 1)),
+  d: (r) => r.dv.getInt8((r.pos += 1) - 1),
 }
 export const int8: ScalarFn<1> = (): Scalar<1> => _i8c
 
 const _u16Be: Scalar<2> = {
   s: 2,
-  e: (w, v) => (w.requires(2), w.dv.setUint16(w.pos, v, false), (w.pos += 2)),
-  d: (r) => (r.expected(2), r.dv.getUint16((r.pos += 2) - 2, false)),
+  e: (w, v) => (w.dv.setUint16(w.pos, v, false), (w.pos += 2)),
+  d: (r) => r.dv.getUint16((r.pos += 2) - 2, false),
 }
 const _u16Le: Scalar<2> = {
   s: 2,
-  e: (w, v) => (w.requires(2), w.dv.setUint16(w.pos, v, true), (w.pos += 2)),
-  d: (r) => (r.expected(2), r.dv.getUint16((r.pos += 2) - 2, true)),
+  e: (w, v) => (w.dv.setUint16(w.pos, v, true), (w.pos += 2)),
+  d: (r) => r.dv.getUint16((r.pos += 2) - 2, true),
 }
 export const uint16: ScalarFnEndian<2> = (le?: boolean): Scalar<2> => (le ? _u16Le : _u16Be)
 
 const _i16Be: Scalar<2> = {
   s: 2,
-  e: (w, v) => (w.requires(2), w.dv.setInt16(w.pos, v, false), (w.pos += 2)),
-  d: (r) => (r.expected(2), r.dv.getInt16((r.pos += 2) - 2, false)),
+  e: (w, v) => (w.dv.setInt16(w.pos, v, false), (w.pos += 2)),
+  d: (r) => r.dv.getInt16((r.pos += 2) - 2, false),
 }
 const _i16Le: Scalar<2> = {
   s: 2,
-  e: (w, v) => (w.requires(2), w.dv.setInt16(w.pos, v, true), (w.pos += 2)),
-  d: (r) => (r.expected(2), r.dv.getInt16((r.pos += 2) - 2, true)),
+  e: (w, v) => (w.dv.setInt16(w.pos, v, true), (w.pos += 2)),
+  d: (r) => r.dv.getInt16((r.pos += 2) - 2, true),
 }
 export const int16: ScalarFnEndian<2> = (le?: boolean): Scalar<2> => (le ? _i16Le : _i16Be)
 
 const _u32Be: Scalar<4> = {
   s: 4,
-  e: (w, v) => (w.requires(4), w.dv.setUint32(w.pos, v, false), (w.pos += 4)),
-  d: (r) => (r.expected(4), r.dv.getUint32((r.pos += 4) - 4, false)),
+  e: (w, v) => (w.dv.setUint32(w.pos, v, false), (w.pos += 4)),
+  d: (r) => r.dv.getUint32((r.pos += 4) - 4, false),
 }
 const _u32Le: Scalar<4> = {
   s: 4,
-  e: (w, v) => (w.requires(4), w.dv.setUint32(w.pos, v, true), (w.pos += 4)),
-  d: (r) => (r.expected(4), r.dv.getUint32((r.pos += 4) - 4, true)),
+  e: (w, v) => (w.dv.setUint32(w.pos, v, true), (w.pos += 4)),
+  d: (r) => r.dv.getUint32((r.pos += 4) - 4, true),
 }
 export const uint32: ScalarFnEndian<4> = (le?: boolean): Scalar<4> => (le ? _u32Le : _u32Be)
 
 const _i32Be: Scalar<4> = {
   s: 4,
-  e: (w, v) => (w.requires(4), w.dv.setInt32(w.pos, v, false), (w.pos += 4)),
-  d: (r) => (r.expected(4), r.dv.getInt32((r.pos += 4) - 4, false)),
+  e: (w, v) => (w.dv.setInt32(w.pos, v, false), (w.pos += 4)),
+  d: (r) => r.dv.getInt32((r.pos += 4) - 4, false),
 }
 const _i32Le: Scalar<4> = {
   s: 4,
-  e: (w, v) => (w.requires(4), w.dv.setInt32(w.pos, v, true), (w.pos += 4)),
-  d: (r) => (r.expected(4), r.dv.getInt32((r.pos += 4) - 4, true)),
+  e: (w, v) => (w.dv.setInt32(w.pos, v, true), (w.pos += 4)),
+  d: (r) => r.dv.getInt32((r.pos += 4) - 4, true),
 }
 export const int32: ScalarFnEndian<4> = (le?: boolean): Scalar<4> => (le ? _i32Le : _i32Be)
 
 const _f32Be: Scalar<4> = {
   s: 4,
-  e: (w, v) => (w.requires(4), w.dv.setFloat32(w.pos, v, false), (w.pos += 4)),
-  d: (r) => (r.expected(4), r.dv.getFloat32((r.pos += 4) - 4, false)),
+  e: (w, v) => (w.dv.setFloat32(w.pos, v, false), (w.pos += 4)),
+  d: (r) => r.dv.getFloat32((r.pos += 4) - 4, false),
 }
 const _f32Le: Scalar<4> = {
   s: 4,
-  e: (w, v) => (w.requires(4), w.dv.setFloat32(w.pos, v, true), (w.pos += 4)),
-  d: (r) => (r.expected(4), r.dv.getFloat32((r.pos += 4) - 4, true)),
+  e: (w, v) => (w.dv.setFloat32(w.pos, v, true), (w.pos += 4)),
+  d: (r) => r.dv.getFloat32((r.pos += 4) - 4, true),
 }
 export const float32: ScalarFnEndian<4> = (le?: boolean): Scalar<4> => (le ? _f32Le : _f32Be)
 
 const _f64Be: Scalar<8> = {
   s: 8,
-  e: (w, v) => (w.requires(8), w.dv.setFloat64(w.pos, v, false), (w.pos += 8)),
-  d: (r) => (r.expected(8), r.dv.getFloat64((r.pos += 8) - 8, false)),
+  e: (w, v) => (w.dv.setFloat64(w.pos, v, false), (w.pos += 8)),
+  d: (r) => r.dv.getFloat64((r.pos += 8) - 8, false),
 }
 const _f64Le: Scalar<8> = {
   s: 8,
-  e: (w, v) => (w.requires(8), w.dv.setFloat64(w.pos, v, true), (w.pos += 8)),
-  d: (r) => (r.expected(8), r.dv.getFloat64((r.pos += 8) - 8, true)),
+  e: (w, v) => (w.dv.setFloat64(w.pos, v, true), (w.pos += 8)),
+  d: (r) => r.dv.getFloat64((r.pos += 8) - 8, true),
 }
 export const float64: ScalarFnEndian<8> = (le?: boolean): Scalar<8> => (le ? _f64Le : _f64Be)
 
 const _bi64Be: Scalar<8, bigint> = {
   s: 8,
-  e: (w, v) => (w.requires(8), w.dv.setBigInt64(w.pos, v, false), (w.pos += 8)),
-  d: (r) => (r.expected(8), r.dv.getBigInt64((r.pos += 8) - 8, false)),
+  e: (w, v) => (w.dv.setBigInt64(w.pos, v, false), (w.pos += 8)),
+  d: (r) => r.dv.getBigInt64((r.pos += 8) - 8, false),
 }
 const _bi64Le: Scalar<8, bigint> = {
   s: 8,
-  e: (w, v) => (w.requires(8), w.dv.setBigInt64(w.pos, v, true), (w.pos += 8)),
-  d: (r) => (r.expected(8), r.dv.getBigInt64((r.pos += 8) - 8, true)),
+  e: (w, v) => (w.dv.setBigInt64(w.pos, v, true), (w.pos += 8)),
+  d: (r) => r.dv.getBigInt64((r.pos += 8) - 8, true),
 }
 export const bigInt64: ScalarFnEndian<8, bigint> = (le?: boolean): Scalar<8, bigint> => (le ? _bi64Le : _bi64Be)
 
 const _bu64Be: Scalar<8, bigint> = {
   s: 8,
-  e: (w, v) => (w.requires(8), w.dv.setBigUint64(w.pos, v, false), (w.pos += 8)),
-  d: (r) => (r.expected(8), r.dv.getBigUint64((r.pos += 8) - 8, false)),
+  e: (w, v) => (w.dv.setBigUint64(w.pos, v, false), (w.pos += 8)),
+  d: (r) => r.dv.getBigUint64((r.pos += 8) - 8, false),
 }
 const _bu64Le: Scalar<8, bigint> = {
   s: 8,
-  e: (w, v) => (w.requires(8), w.dv.setBigUint64(w.pos, v, true), (w.pos += 8)),
-  d: (r) => (r.expected(8), r.dv.getBigUint64((r.pos += 8) - 8, true)),
+  e: (w, v) => (w.dv.setBigUint64(w.pos, v, true), (w.pos += 8)),
+  d: (r) => r.dv.getBigUint64((r.pos += 8) - 8, true),
 }
 export const bigUint64: ScalarFnEndian<8, bigint> = (le?: boolean): Scalar<8, bigint> => (le ? _bu64Le : _bu64Be)
 
