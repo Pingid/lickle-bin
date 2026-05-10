@@ -243,17 +243,109 @@ describe('lens: set of sized', () => {
   })
 })
 
-describe('lens: construction errors', () => {
-  it('rejects struct with dynamic field', () => {
-    expect(() => b.lens(b.struct({ a: b.uint8(), name: b.utf8() }))).toThrow(TypeError)
+describe('lens: dynamic-position fields', () => {
+  // Struct with utf8 in the middle — `age` and `score` live at offsets that
+  // depend on the encoded length of `name`.
+  const c = b.struct({ name: b.utf8(), age: b.uint8(), score: b.uint32() })
+  const L = b.lens(c)
+
+  it('reads each field correctly', () => {
+    const buf = b.encode(c, { name: 'alice', age: 30, score: 1000 })
+    expect(L.name.read(buf)).toBe('alice')
+    expect(L.age.read(buf)).toBe(30)
+    expect(L.score.read(buf)).toBe(1000)
   })
 
-  it('rejects tuple with dynamic element', () => {
-    expect(() => b.lens(b.tuple(b.uint8(), b.utf8()))).toThrow(TypeError)
+  it('does not expose `offset` for dynamic-position fields', () => {
+    expect(L.name.offset).toBe(0)
+    expect(L.age.offset).toBeUndefined()
+    expect(L.score.offset).toBeUndefined()
   })
 
-  it('rejects array of dynamic items at construction time', () => {
-    // typings prevent array(N, dynamic), but verify the runtime guard
-    expect(() => b.lens({ kind: 'array', shape: { item: b.utf8(), size: 3 } } as any)).toThrow(TypeError)
+  it('writes a sized field at a dynamic position', () => {
+    const buf = b.encode(c, { name: 'alice', age: 30, score: 1000 })
+    L.age.write(buf, 99)
+    L.score.write(buf, 0xdeadbeef)
+    expect(b.decode(c, buf)[0]).toEqual({ name: 'alice', age: 99, score: 0xdeadbeef })
+  })
+
+  it('accepts unsized write of identical encoded length', () => {
+    const buf = b.encode(c, { name: 'alice', age: 30, score: 1000 })
+    L.name.write(buf, 'becca') // also 5 bytes UTF-8
+    expect(b.decode(c, buf)[0]).toEqual({ name: 'becca', age: 30, score: 1000 })
+  })
+
+  it('rejects unsized write with different encoded length', () => {
+    const buf = b.encode(c, { name: 'alice', age: 30, score: 1000 })
+    expect(() => L.name.write(buf, 'bob')).toThrow(RangeError)
+    expect(() => L.name.write(buf, 'alexandra')).toThrow(RangeError)
+    // and the buffer is unchanged
+    expect(L.name.read(buf)).toBe('alice')
+    expect(L.age.read(buf)).toBe(30)
+    expect(L.score.read(buf)).toBe(1000)
+  })
+})
+
+describe('lens: list of unsized item', () => {
+  const c = b.list(b.utf8())
+  const L = b.lens(c)
+
+  it('bound iterates and reads via cached offsets', () => {
+    const buf = b.encode(c, ['hi', 'world', 'foo'])
+    const bound = L.bind(buf)
+    expect(bound.length).toBe(3)
+    expect(bound.at(0)).toBe('hi')
+    expect(bound.at(2)).toBe('foo')
+    expect([...bound]).toEqual(['hi', 'world', 'foo'])
+    expect(bound.toArray()).toEqual(['hi', 'world', 'foo'])
+  })
+
+  it('rejects per-index set with different encoded length', () => {
+    const buf = b.encode(c, ['hi', 'world', 'foo'])
+    const bound = L.bind(buf)
+    expect(() => bound.set(1, 'morelongstring')).toThrow(RangeError)
+  })
+})
+
+describe('lens: slice() returns zero-copy view', () => {
+  it('sized leaf returns subarray of correct length', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint32(), c: b.uint8() })
+    const L = b.lens(c)
+    const buf = b.encode(c, { a: 1, b: 0x01020304, c: 9 })
+    const slice = L.b.slice(buf)
+    expect(slice).toBeInstanceOf(Uint8Array)
+    expect(slice.length).toBe(4)
+    expect(slice.buffer).toBe(buf.buffer) // zero-copy
+  })
+
+  it('unsized leaf returns subarray covering encoded form', () => {
+    const c = b.struct({ id: b.uint8(), name: b.utf8() })
+    const L = b.lens(c)
+    const buf = b.encode(c, { id: 7, name: 'hello' })
+    const slice = L.name.slice(buf)
+    // 1 byte varint length + 5 bytes 'hello' = 6 bytes
+    expect(slice.length).toBe(6)
+    expect(slice[0]).toBe(5) // varint length
+  })
+})
+
+describe('lens: Symbol.iterator on bound', () => {
+  it('list spread / for-of', () => {
+    const c = b.list(b.uint16())
+    const L = b.lens(c)
+    const buf = b.encode(c, [10, 20, 30])
+    const bound = L.bind(buf)
+    expect([...bound]).toEqual([10, 20, 30])
+    let sum = 0
+    for (const x of bound) sum += x
+    expect(sum).toBe(60)
+  })
+
+  it('set spread / for-of', () => {
+    const c = b.set(b.uint16())
+    const L = b.lens(c)
+    const buf = b.encode(c, new Set([1, 2, 3]))
+    const bound = L.bind(buf)
+    expect([...bound]).toEqual([1, 2, 3])
   })
 })
