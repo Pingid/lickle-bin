@@ -27,12 +27,14 @@ class LensBuilder {
       }
       case 'array': {
         const { item, size } = codec.shape
-        const entries = Array.from({ length: size }, (_, i) => [i, item] as [number, T.Codec<any, any>])
-        this.buildStruct(node, o, entries)
+        // Lazy + cached. `array(N, item)` for large N never pays the O(N)
+        // build cost up front — only touched indices are materialised.
+        const itemSize = isSized(item) ? item.s : 0
+        const cache: any[] = new Array(size)
         node.length = size
         node.at = (i: number) => {
           if (i < 0 || i >= size) throw new RangeError(`lens: array index ${i} out of bounds [0, ${size})`)
-          return node[i]
+          return cache[i] ?? (cache[i] = this.build(item, advanceBy(o, i * itemSize)))
         }
         break
       }
@@ -61,8 +63,10 @@ class LensBuilder {
   private buildStruct(node: any, o: OffsetOf, entries: Iterable<[string | number, T.Codec<any, any>]>) {
     let off = o
     for (const [k, c] of entries) {
-      const offset = { ...off }
-      Object.defineProperty(node, k, { get: () => this.build(c, offset), enumerable: true })
+      // Eager: assigning via `node[k]=` lets V8 settle into a stable hidden
+      // class so hot reads are direct property loads. defineProperty getters
+      // (lazy or self-replacing) regress hot reads 10–40× — see bench/probe.ts.
+      node[k] = this.build(c, off)
       off = this.advance(off, c)
     }
   }
@@ -221,10 +225,7 @@ class LensBuilder {
    *  `add` so chains of sized fields after a single dynamic field collapse
    *  to one closure plus arithmetic. */
   private advance(o: OffsetOf, codec: T.Codec<any, any>): OffsetOf {
-    if (isSized(codec)) {
-      if (o.type === 'resolved') return { type: 'resolved', offset: o.offset + codec.s }
-      return { type: 'unresolved', fn: o.fn, add: o.add + codec.s }
-    }
+    if (isSized(codec)) return advanceBy(o, codec.s)
     const prev = o
     const fn = (buf: Uint8Array, base: number) => this.read(codec, buf, this.startOf(prev, buf, base))[1]
     return { type: 'unresolved', fn, add: 0 }
@@ -240,6 +241,11 @@ class LensBuilder {
 type OffsetOf =
   | { type: 'resolved'; offset: number }
   | { type: 'unresolved'; fn: (buf: Uint8Array, base: number) => number; add: number }
+
+/** Add a constant byte amount to an offset without re-walking dynamic
+ *  predecessors. Used by sized advance and by `array.at(i)` (`i * itemSize`). */
+const advanceBy = (o: OffsetOf, n: number): OffsetOf =>
+  o.type === 'resolved' ? { type: 'resolved', offset: o.offset + n } : { type: 'unresolved', fn: o.fn, add: o.add + n }
 
 const isSized = (c: unknown): c is { s: number } => typeof c === 'object' && c !== null && 's' in c
 
@@ -289,7 +295,7 @@ type Extra<X> =
 
 type StructLens<S> = { readonly [K in keyof S]: Lens<S[K]> }
 type TupleLens<T> = { [K in keyof T]: Lens<T[K]> } & { readonly length: number }
-type ArrayLens<L, I> = { readonly length: L; at(i: number): Lens<I>; readonly [k: number]: Lens<I> }
+type ArrayLens<L, I> = { readonly length: L; at(i: number): Lens<I> }
 type ListLens<I> = { bind(buf: Uint8Array, base?: number): BoundList<I> }
 type SetLens<I> = { bind(buf: Uint8Array, base?: number): BoundSet<I> }
 
