@@ -29,18 +29,13 @@ export const test = b.struct({
   struct: b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) }),
   partial: b.partial(b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) })),
 
-  taggedUnion: b.tagged({
-    one: b.struct({ type: b.uint8(), name: b.utf8() }),
-    two: b.list(b.uint8()),
-  }),
-
-  descriminatedUnion: b.discriminated('tag', [
+  tagged: b.tagged('tag', [
     b.struct({ tag: b.literal('a'), a: b.utf8() }),
     b.struct({ tag: b.literal('b'), b: b.utf8() }),
   ]),
 
   json: b.json<{ a: string; b: number }>(),
-  intersection: b.intersection([b.struct({ a: b.utf8() }), b.partial(b.struct({ b: b.utf8() }))]),
+  intersect: b.intersect(b.struct({ a: b.utf8() }), b.partial(b.struct({ b: b.utf8() }))),
 })
 
 it('should encode and decode', () => {
@@ -66,30 +61,19 @@ it('should encode and decode', () => {
     tuple: [1, 2, 3],
     struct: { b: 'bar', a: 'foo' },
     partial: { a: 'foo', optional: 'test' },
-    taggedUnion: ['two', [1]],
-    descriminatedUnion: { tag: 'a', a: 'foo' },
+    tagged: { tag: 'a', a: 'foo' },
     json: { a: 'foo', b: 10 },
-    intersection: { a: 'foo', b: 'bar' },
+    intersect: { a: 'foo', b: 'bar' },
   }
   const encoded = b.encode(test, value)
   const [decoded] = b.decode(test, encoded)
   expect(decoded).toEqual(value)
 })
 
-// it('should encode and decode with sized codecs', () => {
-//   const l = b.imap(
-//     b.uint32(),
-//     (n) => n.toString(),
-//     (n) => Number(n),
-//   )
-// })
-
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type Assert<T extends true> = T
 
 export type EncodeTypeInferTests = [
-  // Assert<Equal<b.Infer<typeof test>['encode'], Encode>>,
-
   Assert<Equal<b.Encodable<typeof test.shape.uint8>, number>>,
   Assert<Equal<b.Encodable<typeof test.shape.uint16>, number>>,
   Assert<Equal<b.Encodable<typeof test.shape.uint32>, number>>,
@@ -112,12 +96,9 @@ export type EncodeTypeInferTests = [
   Assert<Equal<b.Encodable<typeof test.shape.tuple>, [1, 2, 3]>>,
   Assert<Equal<b.Encodable<typeof test.shape.struct>, { a: string; b: string; optional?: string }>>,
   Assert<Equal<b.Encodable<typeof test.shape.partial>, { a?: string; b?: string; optional?: string }>>,
-  Assert<
-    Equal<b.Encodable<typeof test.shape.taggedUnion>, ['two', number[]] | ['one', { type: number; name: string }]>
-  >,
-  Assert<Equal<b.Encodable<typeof test.shape.descriminatedUnion>, { tag: 'a'; a: string } | { tag: 'b'; b: string }>>,
+  Assert<Equal<b.Encodable<typeof test.shape.tagged>, { tag: 'a'; a: string } | { tag: 'b'; b: string }>>,
   Assert<Equal<b.Encodable<typeof test.shape.json>, { a: string; b: number }>>,
-  Assert<Equal<b.Encodable<typeof test.shape.intersection>, { a: string; b?: string }>>,
+  Assert<Equal<b.Encodable<typeof test.shape.intersect>, { a: string; b?: string }>>,
 ]
 
 export type DecodeTypeInferTests = [
@@ -143,8 +124,7 @@ export type DecodeTypeInferTests = [
   Assert<Equal<b.Decoded<typeof test.shape.tuple>, [1, 2, 3]>>,
   Assert<Equal<b.Decoded<typeof test.shape.struct>, { a: string; b: string; optional?: string }>>,
   Assert<Equal<b.Decoded<typeof test.shape.partial>, { a?: string; b?: string; optional?: string }>>,
-  Assert<Equal<b.Decoded<typeof test.shape.taggedUnion>, ['two', number[]] | ['one', { type: number; name: string }]>>,
-  Assert<Equal<b.Decoded<typeof test.shape.descriminatedUnion>, { tag: 'a'; a: string } | { tag: 'b'; b: string }>>,
+  Assert<Equal<b.Decoded<typeof test.shape.tagged>, { tag: 'a'; a: string } | { tag: 'b'; b: string }>>,
   Assert<Equal<b.Decoded<typeof test.shape.json>, { a: string; b: number }>>,
-  Assert<Equal<b.Decoded<typeof test.shape.intersection>, { a: string; b?: string }>>,
+  Assert<Equal<b.Decoded<typeof test.shape.intersect>, { a: string; b?: string }>>,
 ]

@@ -304,28 +304,14 @@ describe('partial', () => {
 
 describe('intersection', () => {
   it('combines fields from multiple structs', () => {
-    const c = b.intersection([b.struct({ a: b.uint8() }), b.struct({ b: b.utf8() })])
+    const c = b.intersect(b.struct({ a: b.uint8() }), b.struct({ b: b.utf8() }))
     expect(rt(c, { a: 1, b: 'hi' })).toEqual({ a: 1, b: 'hi' })
   })
 })
 
-describe('taggedUnion', () => {
+describe('tagged', () => {
   it('all variants round-trip', () => {
-    const c = b.tagged({ n: b.uint8(), s: b.utf8(), a: b.list(b.bool()) })
-    expect(rt(c, ['n', 42])).toEqual(['n', 42])
-    expect(rt(c, ['s', 'hi'])).toEqual(['s', 'hi'])
-    expect(rt(c, ['a', [true, false]])).toEqual(['a', [true, false]])
-  })
-  it('supports custom tag codec', () => {
-    const c = b.tagged({ n: b.uint8(), s: b.utf8() }, { tag: b.uint16() })
-    expect(b.encode(c, ['s', 'x'])).toEqual(new Uint8Array([0, 1, 1, 0x78]))
-    expect(rt(c, ['n', 42])).toEqual(['n', 42])
-  })
-})
-
-describe('descriminatedUnion', () => {
-  it('all variants round-trip', () => {
-    const c = b.discriminated('tag', [
+    const c = b.tagged('tag', [
       b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
       b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
     ])
@@ -333,7 +319,7 @@ describe('descriminatedUnion', () => {
     expect(rt(c, { tag: 'b', v: 'hi' })).toEqual({ tag: 'b', v: 'hi' })
   })
   it('supports custom tag codec', () => {
-    const c = b.discriminated(
+    const c = b.tagged(
       'tag',
       [
         b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
@@ -533,9 +519,7 @@ describe('encoder returns bytes written', () => {
     expect(b.tuple(b.uint8(), b.utf8()).e(b.writer(), [1, 'hi'])).toBe(1 + 1 + 2)
   })
   it('unions return 1 + inner', () => {
-    expect(b.tagged({ n: b.uint8(), s: b.utf8() }).e(b.writer(), ['n', 7])).toBe(1 + 1)
-    expect(b.tagged({ n: b.uint8(), s: b.utf8() }).e(b.writer(), ['s', 'x'])).toBe(1 + 1 + 1)
-    const du = b.discriminated('tag', [
+    const du = b.tagged('tag', [
       b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
       b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
     ])
@@ -574,7 +558,7 @@ describe('fixed-size composites', () => {
     expect(rt(c, [1, 2])).toEqual([1, 2])
   })
   it('intersection: numeric .s when all schemas fixed', () => {
-    const c = b.intersection([b.struct({ a: b.uint8() }), b.struct({ b: b.uint16() })])
+    const c = b.intersect(b.struct({ a: b.uint8() }), b.struct({ b: b.uint16() }))
     expect(c.s).toBe(3)
     expect(rt(c, { a: 1, b: 2 })).toEqual({ a: 1, b: 2 })
   })
@@ -583,5 +567,92 @@ describe('fixed-size composites', () => {
     const w = b.writer(c.s)
     c.e(w, { a: 0xff, b: 0x1234 })
     expect(w.flush()).toEqual(new Uint8Array([0xff, 0x12, 0x34]))
+  })
+})
+
+describe('decode error context', () => {
+  const expectDecodeError = (fn: () => unknown, path: string, offset: number) => {
+    try {
+      fn()
+      throw new Error('expected decode to throw')
+    } catch (e) {
+      expect(e).toBeInstanceOf(b.DecodeError)
+      const de = e as b.DecodeError
+      expect(de.message).toContain(`failed decoding '${path}'`)
+      expect(de.message).toContain(`at offset ${offset}`)
+      expect(de.path).toEqual(
+        path
+          .split(/(\[\d+\]|\.)/)
+          .filter((s) => s && s !== '.')
+          .map((s) => (s.startsWith('[') ? Number(s.slice(1, -1)) : s)),
+      )
+      expect(de.offset).toBe(offset)
+      expect(de.cause).toBeInstanceOf(Error)
+    }
+  }
+
+  it('fast path: throws plain RangeError without trace', () => {
+    const c = b.struct({ a: b.uint32() })
+    expect(() => b.decode(c, new Uint8Array(2))).toThrow(RangeError)
+    expect(() => b.decode(c, new Uint8Array(2))).not.toThrow(b.DecodeError)
+  })
+
+  it('struct: reports field path on truncated buffer', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint32() })
+    const buf = b.encode(c, { a: 1, b: 2 }).slice(0, 3)
+    expectDecodeError(() => b.decode(c, buf, { trace: true }), 'b', 1)
+  })
+
+  it('nested struct: reports dotted field path', () => {
+    const c = b.struct({ outer: b.struct({ inner: b.uint32() }) })
+    expectDecodeError(() => b.decode(c, new Uint8Array(2), { trace: true }), 'outer.inner', 0)
+  })
+
+  it('list of struct: reports index and field', () => {
+    const c = b.list(b.struct({ id: b.uint32() }))
+    const buf = b.encode(c, [{ id: 1 }, { id: 2 }]).slice(0, 7)
+    expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1].id', 5)
+  })
+
+  it('tuple: reports element index', () => {
+    const c = b.tuple(b.uint8(), b.uint32())
+    expectDecodeError(() => b.decode(c, new Uint8Array(3), { trace: true }), '[1]', 1)
+  })
+
+  it('array: reports element index', () => {
+    const c = b.array(3, b.uint32())
+    expectDecodeError(() => b.decode(c, new Uint8Array(10), { trace: true }), '[2]', 8)
+  })
+
+  it('set: reports element index', () => {
+    const c = b.set(b.uint32())
+    const buf = b.encode(c, new Set([1, 2])).slice(0, 6)
+    expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1]', 5)
+  })
+
+  it('tagged: reports variant tag value', () => {
+    const c = b.tagged('kind', [
+      b.struct({ kind: b.literal('a' as const), n: b.uint8() }),
+      b.struct({ kind: b.literal('b' as const), n: b.uint32() }),
+    ])
+    const buf = new Uint8Array([1, 0, 0])
+    expectDecodeError(() => b.decode(c, buf, { trace: true }), 'b.n', 1)
+  })
+
+  it('preserves original cause', () => {
+    const c = b.struct({ a: b.uint32() })
+    try {
+      b.decode(c, new Uint8Array(2), { trace: true })
+    } catch (e) {
+      expect(e).toBeInstanceOf(b.DecodeError)
+      expect((e as b.DecodeError).cause).toBeInstanceOf(RangeError)
+    }
+  })
+
+  it('honours offset in options object', () => {
+    const c = b.uint32()
+    const buf = new Uint8Array([0, 0, 0, 0, 0, 1, 2, 3])
+    expect(b.decode(c, buf, { offset: 4 })[0]).toBe(0x00010203)
+    expect(b.decode(c, buf, { offset: 4, trace: true })[0]).toBe(0x00010203)
   })
 })
