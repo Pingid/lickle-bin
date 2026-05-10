@@ -3,20 +3,33 @@ import * as Bin from './bin.js'
 
 import { traceChild } from './rw.js'
 
+/** 1-byte boolean */
 export const bool = (): T.Sized<boolean, boolean, 1> => Bin._bool
+/** 1-byte unsigned integer */
 export const uint8 = (): T.Sized<number, number, 1> => Bin._u8c
+/** 1-byte signed integer */
 export const int8 = (): T.Sized<number, number, 1> => Bin._i8c
+/** 2-byte unsigned integer */
 export const uint16 = (le?: boolean): T.Sized<number, number, 2> => (le ? Bin._u16Le : Bin._u16Be)
+/** 2-byte signed integer */
 export const int16 = (le?: boolean): T.Sized<number, number, 2> => (le ? Bin._i16Le : Bin._i16Be)
+/** 4-byte unsigned integer */
 export const uint32 = (le?: boolean): T.Sized<number, number, 4> => (le ? Bin._u32Le : Bin._u32Be)
+/** 4-byte signed integer */
 export const int32 = (le?: boolean): T.Sized<number, number, 4> => (le ? Bin._i32Le : Bin._i32Be)
+/** 4-byte float */
 export const float32 = (le?: boolean): T.Sized<number, number, 4> => (le ? Bin._f32Le : Bin._f32Be)
+/** 8-byte unsigned integer */
 export const bigInt64 = (le?: boolean): T.Sized<bigint, bigint, 8> => (le ? Bin._bi64Le : Bin._bi64Be)
+/** 8-byte unsigned integer */
 export const bigUint64 = (le?: boolean): T.Sized<bigint, bigint, 8> => (le ? Bin._bu64Le : Bin._bu64Be)
+/** 8-byte float */
 export const float64 = (le?: boolean): T.Sized<number, number, 8> => (le ? Bin._f64Le : Bin._f64Be)
+/** LEB128, 1–5 bytes */
 export const varint = (): T.Codec<number> => Bin._varint
 
 type LenOpt = { length?: T.Codec<number> }
+/** Length-prefixed bytes */
 export const bytes: {
   (): T.Codec<Uint8Array>
   <const N extends number = number>(p: { sized: N }): T.Sized<Uint8Array, Uint8Array, N>

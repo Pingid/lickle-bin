@@ -3,32 +3,25 @@ import { Codec, Reader, Scalar, Size, Sized, Writer } from './types.js'
 export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
 export const noop = () => {}
 
-/** Static byte size of `c`, or 0 if `c` is dynamic. Construction-time helper
- * for composites that need per-child pre-grow / pre-check sizes. */
 export const _sz = (c: Codec<any>): number => (isSized(c) ? (c as Sized<any>).s : 0)
-
-/** Pre-grow the writer if it doesn't have `n` bytes free. Safe for `n === 0`
- * (the comparison `pos + 0 > buf.length` is always false), so callers can
- * pass a precomputed size that may be zero without an outer `if` guard. */
 export const _grow = (w: Writer, n: number) => w.pos + n > w.buf.length && w.grow(n)
 
-/** Write a 1-byte "present" marker (`1`) for an optional/nullable codec
- * whose inner is sized; pre-grows for the marker AND the inner payload in a
- * single check. */
+/** Write a 1-byte "present" marker (`1`) */
 export const _wPresent = (w: Writer, ins: number) => {
   if (w.pos + 1 + ins > w.buf.length) w.grow(1 + ins)
   w.dv.setUint8(w.pos, 1)
   w.pos += 1
 }
 
+/** Write a 1-byte unsigned integer */
 export const _wu8 = (w: Writer, v: number) => {
   if (w.pos + 1 > w.buf.length) w.grow(1)
   w.dv.setUint8(w.pos, v)
   w.pos += 1
 }
 
+/** Read a 1-byte unsigned integer */
 export const ru8 = (r: Reader): number => {
-  r.expected(1)
   const v = r.dv.getUint8(r.pos)
   r.pos += 1
   return v
@@ -194,11 +187,37 @@ export const _sizedBytes = (n: number): Sized<Uint8Array, Uint8Array, number> =>
   },
 })
 
+// ---------------- Higher order ----------------
+export const _frame = <D, E extends { length: number }>(len: Codec<number>, item: Codec<D, E>): Codec<D, E> => ({
+  e: (w, v) => {
+    len.e(w, v.length)
+    item.e(w, v)
+  },
+  d: (r) => {
+    const n = len.d(r)
+    r.expected(n)
+    const end = r.end
+    r.end = r.pos + n
+    const v = item.d(r)
+    r.end = end
+    r.pos += n
+    return v
+  },
+})
+
 // ---------------- Strings ----------------
 let _te: TextEncoder | undefined
 let _td: TextDecoder | undefined
 const te = () => (_te ??= new TextEncoder())
 const td = () => (_td ??= new TextDecoder())
+
+export const _utf8: Codec<string, string> = {
+  e: (w, v) => {
+    const count = te().encodeInto(v, w.buf.subarray(w.pos))
+    w.pos += count.written
+  },
+  d: (r) => td().decode(r.buf.subarray(r.pos, r.end)),
+}
 
 export const _lpUtf8 = (lc: Codec<number>): Codec<string> => {
   const maxLen = isSized(lc) ? lc.s : 5
@@ -230,7 +249,7 @@ export const _lpUtf8 = (lc: Codec<number>): Codec<string> => {
 }
 
 // TODO: Should throw if if wronge size unless truncate is true
-export const _sizedUtf8 = (n: number, truncate?: boolean): Sized<string, string, number> => ({
+export const _sizedUtf8 = (n: number, _truncate?: boolean): Sized<string, string, number> => ({
   s: n,
   e: (w, v) => (w.buf.set(te().encode(v), w.pos), (w.pos += n)),
   d: (r) => {
