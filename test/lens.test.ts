@@ -349,3 +349,60 @@ describe('lens: Symbol.iterator on bound', () => {
     expect([...bound]).toEqual([1, 2, 3])
   })
 })
+
+describe('lens: lazy / recursive types', () => {
+  type Tree = { value: number; children: Tree[] }
+  const l: b.Lazy<Tree, Tree> = b.lazy(() => b.struct({ value: b.uint32(), children: b.list(l) }))
+
+  const sample: Tree = {
+    value: 1,
+    children: [
+      { value: 2, children: [{ value: 4, children: [] }] },
+      { value: 3, children: [] },
+    ],
+  }
+
+  it('codec round-trips a recursive tree', () => {
+    expect(b.decode(l, b.encode(l, sample))[0]).toEqual(sample)
+  })
+
+  it('lens resolves through lazy and exposes struct fields', () => {
+    const buf = b.encode(l, sample)
+    const L = b.lens(l)
+
+    expect(L.value.read(buf)).toBe(1)
+    expect(L.value.size).toBe(4)
+  })
+
+  it('lens.children.bind(buf) iterates child subtrees', () => {
+    const buf = b.encode(l, sample)
+    const L = b.lens(l)
+    const children = L.children.bind(buf)
+    expect(children.length).toBe(2)
+    expect(children.at(0)).toEqual(sample.children[0])
+    expect(children.at(1)).toEqual(sample.children[1])
+    expect(children.toArray()).toEqual(sample.children)
+    expect([...children]).toEqual(sample.children)
+  })
+
+  it('writes to a sized field at the root work in place', () => {
+    const buf = b.encode(l, sample)
+    const L = b.lens(l)
+    L.value.write(buf, 99)
+    expect(b.decode(l, buf)[0].value).toBe(99)
+    // children unaffected
+    expect(b.decode(l, buf)[0].children).toEqual(sample.children)
+  })
+
+  it('handles deeper recursion (3+ levels) without infinite build', () => {
+    const deep: Tree = {
+      value: 0,
+      children: [{ value: 1, children: [{ value: 2, children: [{ value: 3, children: [] }] }] }],
+    }
+    const buf = b.encode(l, deep)
+    const L = b.lens(l)
+    expect(L.value.read(buf)).toBe(0)
+    const c0 = L.children.bind(buf).at(0)
+    expect(c0).toEqual(deep.children[0])
+  })
+})

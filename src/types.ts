@@ -35,6 +35,7 @@ export type Opt = { optional: true }
 export type Sized<D, E = D, S extends number = number> = Size<S> & Codec<D, E>
 export type Literal<V> = { value: V } & Sized<V, V, 0>
 export type Scalar<S extends number = number, D = number, E = D> = Sized<D, E, S>
+export type Lazy<D, E = D> = Codec<D, E> & { get: () => Codec<D, E> }
 
 export type Shape<K extends string, S> = { kind: K; shape: S }
 export type ShapeCodec<K extends string, S, D, E = D> = Shape<K, S> & Codec<D, E>

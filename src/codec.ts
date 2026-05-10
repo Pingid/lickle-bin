@@ -434,10 +434,17 @@ export const set = <S extends T.Codec<any>>(item: S, p?: LenOpt): SetCodec<S> =>
   }
 }
 
-export const lazy = <D, E = D>(fn: () => T.Codec<D, E>): T.Codec<D, E> => {
+/**
+ * Defers construction of an inner codec until first use, enabling
+ * recursive (self-referential) schemas without forward-reference issues.
+ * The returned codec exposes `get()` so consumers like {@link lens} can
+ * resolve through it; `get()` memoises after the first call.
+ */
+export const lazy = <D, E = D>(fn: () => T.Codec<D, E>): T.Lazy<D, E> => {
   let inner: T.Codec<D, E> | undefined
   const get = () => (inner ??= fn())
   return {
+    get,
     e: (w, v) => {
       const c = get()
       Bin._grow(w, Bin._sz(c))

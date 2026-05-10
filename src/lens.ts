@@ -6,13 +6,10 @@ export const lens = <X extends T.Codec<any, any>>(codec: X): Lens<X> =>
   new LensBuilder().build(codec, { type: 'resolved', offset: 0 }) as any
 
 class LensBuilder {
-  // Per-buffer decode cache. Stores `[value, end]` keyed by start position.
-  // Used by `read` for unsized codecs and by `advance` to chain offsets across
-  // dynamic predecessors. Sized codecs bypass the cache entirely (decode is
-  // already O(1) and the Map overhead would be pure cost).
   private _cache = new WeakMap<Uint8Array, Map<number, [unknown, number]>>()
 
   build(codec: T.Codec<any, any>, o: OffsetOf): any {
+    if (isLazy(codec)) return this.build(codec.get(), o)
     const node: any = this.buildNode(codec, o)
     if (!hasKind(codec)) return node
     switch (codec.kind) {
@@ -27,8 +24,6 @@ class LensBuilder {
       }
       case 'array': {
         const { item, size } = codec.shape
-        // Lazy + cached. `array(N, item)` for large N never pays the O(N)
-        // build cost up front — only touched indices are materialised.
         const itemSize = isSized(item) ? item.s : 0
         const cache: any[] = new Array(size)
         node.length = size
@@ -63,9 +58,6 @@ class LensBuilder {
   private buildStruct(node: any, o: OffsetOf, entries: Iterable<[string | number, T.Codec<any, any>]>) {
     let off = o
     for (const [k, c] of entries) {
-      // Eager: assigning via `node[k]=` lets V8 settle into a stable hidden
-      // class so hot reads are direct property loads. defineProperty getters
-      // (lazy or self-replacing) regress hot reads 10–40× — see bench/probe.ts.
       node[k] = this.build(c, off)
       off = this.advance(off, c)
     }
@@ -252,6 +244,9 @@ const isSized = (c: unknown): c is { s: number } => typeof c === 'object' && c !
 type ShapeKinds = C.StructShape | C.TupleShape | C.ArrayShape | C.ListShape | C.SetShape
 const hasKind = (c: unknown): c is ShapeKinds => typeof c === 'object' && c !== null && 'kind' in c
 
+const isLazy = (c: unknown): c is { get: () => T.Codec<any, any> } =>
+  typeof c === 'object' && c !== null && typeof (c as any).get === 'function'
+
 const describeCodec = (c: T.Codec<any, any>): string => (hasKind(c) ? `${c.kind} codec` : 'codec')
 
 // ---------------- Types ----------------
@@ -291,7 +286,13 @@ type Extra<X> =
           ? ListLens<I>
           : X extends C.SetShape<infer I>
             ? SetLens<I>
-            : object
+            : X extends T.Codec<infer D>
+              ? Extra<D>
+              : X extends Array<infer I>
+                ? ListLens<T.Codec<I, I>>
+                : X extends Record<string, any>
+                  ? { [K in keyof X]: Lens<T.Codec<X[K], X[K]>> }
+                  : X
 
 type StructLens<S> = { readonly [K in keyof S]: Lens<S[K]> }
 type TupleLens<T> = { [K in keyof T]: Lens<T[K]> } & { readonly length: number }
@@ -299,6 +300,11 @@ type ArrayLens<L, I> = { readonly length: L; at(i: number): Lens<I> }
 type ListLens<I> = { bind(buf: Uint8Array, base?: number): BoundList<I> }
 type SetLens<I> = { bind(buf: Uint8Array, base?: number): BoundSet<I> }
 
+type Infer<T> = T extends any[]
+  ? { foo: 'bar' }
+  : T extends Record<string, any>
+    ? { [K in keyof T]: Lens<T[K]> }
+    : never
 /** Per-buffer handle for repeat random access into a list. Allocate once
  *  (via `lens.bind(buf)`), reuse across many reads/writes. */
 export interface BoundList<I> {
