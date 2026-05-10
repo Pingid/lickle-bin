@@ -221,6 +221,13 @@ export const list = <S extends Codec<any>>(item: S, p?: { length?: Codec<number>
   }
 }
 
+const encodeListSized = (len: Codec<number>, item: Sized<any>) => (w: Writer, v: any[]) => {
+  len.e(w, v.length)
+  const total = v.length * item.s
+  if (total > 0) bin._grow(w, total)
+  for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
+}
+
 export type ArrayShape<L extends number = number, S extends Sized<any> = Sized<any>> = Shape<
   'array',
   { item: S; size: L }

@@ -222,24 +222,3 @@ export const _sizedUtf8 = (n: number, truncate?: boolean): Sized<string, string,
     return v
   },
 })
-
-// export const bytes: {
-//   (): Codec<Uint8Array>
-//   <const N extends number = number>(p: { sized: N }): Codec<Uint8Array> & Size<N>
-//   (p: LenOpt): Codec<Uint8Array>
-// } = (p?: { sized?: number } & LenOpt) => {
-//   if (typeof p?.sized === 'number') {
-//     const n = p.sized
-//     const tp: Sized<Uint8Array, Uint8Array, number> = {
-//       s: n,
-//       e: (w, v) => (w.buf.set(v, w.pos), (w.pos += n)),
-//       d: (r) => {
-//         const v = r.buf.slice(r.pos, r.pos + n)
-//         r.pos += n
-//         return v
-//       },
-//     }
-//     return tp as any
-//   }
-//   return lpBytes(p as LenOpt)
-// }
