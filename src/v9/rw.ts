@@ -1,4 +1,4 @@
-import { isSized, Codec, Decoded, Encoder, Reader, Sized, Writer } from './codec.js'
+import { isSized, Codec, Decoded, Encoder, Reader, Sized, Writer } from './types.js'
 
 export type FlushWriter = Writer & { flush: () => Uint8Array }
 

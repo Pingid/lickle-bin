@@ -1,30 +1,110 @@
-export type Writer = { dv: DataView; buf: Uint8Array; pos: number; grow(n: number): void }
-export type Reader = { dv: DataView; buf: Uint8Array; pos: number; end: number; expected(n: number): void }
+import {
+  Codec,
+  Decoded,
+  Decoder,
+  Encodable,
+  Encoder,
+  isSized,
+  Literal,
+  noop,
+  Opt,
+  Reader,
+  SeqShape,
+  Shape,
+  ShapeCodec,
+  ShapeSized,
+  Sized,
+  Writer,
+} from './types.js'
+import * as bin from './bin.js'
 
-export type Encoder<E> = { e: (w: Writer, v: E) => void }
-export type Decoder<D> = { d: (r: Reader) => D }
-export type Codec<D, E = D> = Decoder<D> & Encoder<E>
-export type Decoded<T> = T extends Codec<infer D, any> ? D : never
-export type Encodable<T> = T extends Codec<any, infer E> ? E : never
+export const bool = (): Sized<boolean, boolean, 1> => bin._bool
+export const uint8 = (): Sized<number, number, 1> => bin._u8c
+export const int8 = (): Sized<number, number, 1> => bin._i8c
+export const uint16 = (le?: boolean): Sized<number, number, 2> => (le ? bin._u16Le : bin._u16Be)
+export const int16 = (le?: boolean): Sized<number, number, 2> => (le ? bin._i16Le : bin._i16Be)
+export const uint32 = (le?: boolean): Sized<number, number, 4> => (le ? bin._u32Le : bin._u32Be)
+export const int32 = (le?: boolean): Sized<number, number, 4> => (le ? bin._i32Le : bin._i32Be)
+export const float32 = (le?: boolean): Sized<number, number, 4> => (le ? bin._f32Le : bin._f32Be)
+export const bigInt64 = (le?: boolean): Sized<bigint, bigint, 8> => (le ? bin._bi64Le : bin._bi64Be)
+export const bigUint64 = (le?: boolean): Sized<bigint, bigint, 8> => (le ? bin._bu64Le : bin._bu64Be)
+export const float64 = (le?: boolean): Sized<number, number, 8> => (le ? bin._f64Le : bin._f64Be)
+export const varint = (): Codec<number> => bin._varint
 
-export type Size<S extends number = number> = { s: S }
-export type Opt = { optional: true }
-
-export type Sized<D, E = D, S extends number = number> = Size<S> & Codec<D, E>
-export type Literal<V> = { value: V } & Sized<V, V, 0>
-export type Scalar<S extends number = number, D = number, E = D> = Sized<D, E, S>
-
-export type Shape<K extends string, S> = { kind: K; shape: S }
-export type ShapeCodec<K extends string, S, D, E = D> = Shape<K, S> & Codec<D, E>
-export type ShapeSized<K extends string, S, D, E = D> = Shape<K, S> & Sized<D, E>
-export type SeqShape<S> = { item: S; len: Codec<number> }
-
-// ---------------- Helper types ----------------
-type ScalarFn<S extends number, D = number> = { (): Sized<D, D, S>; <const O extends D = D>(): Sized<O, O, S> }
-type ScalarFnEndian<S extends number, D = number> = {
-  (le?: boolean): Sized<D, D, S>
-  <const O extends D = D>(le?: boolean): Sized<O, O, S>
+type LenOpt = { length?: Codec<number> }
+export const bytes: {
+  (): Codec<Uint8Array>
+  <const N extends number = number>(p: { sized: N }): Sized<Uint8Array, Uint8Array, N>
+  (p: LenOpt): Codec<Uint8Array>
+} = (p?: { sized?: number } & LenOpt) => {
+  if (typeof p?.sized === 'number') return bin._sizedBytes(p.sized)
+  return bin._lpBytes(p?.length ?? varint()) as any
 }
+
+export const utf8: {
+  (): Codec<string>
+  <const T extends string = string>(): Codec<T>
+  <const N extends number = number>(p: { sized: N }): Sized<string, string, N>
+  <const T extends string = string, N extends number = number>(p: { sized: N }): Sized<T, T, N>
+  (p: LenOpt): Codec<string>
+} = (p?: { sized?: number } & LenOpt) => {
+  if (typeof p?.sized === 'number') return bin._sizedUtf8(p.sized)
+  return bin._lpUtf8(p?.length ?? varint()) as any
+}
+
+// ---------------- TITLE ----------------
+export const literal = <const O>(value: O): Literal<O> => ({ s: 0, e: noop, d: () => value, value })
+
+export const optional: {
+  <D, E = D>(inner: Codec<D, E>): Opt & Codec<D | undefined, E | undefined>
+} = <D, E = D>(inner: Codec<D, E>) => {
+  const c: any = { optional: true }
+  if (isSized(inner)) {
+    const ins = (inner as Sized<any>).s
+    c.e = (w: Writer, v: D | undefined) => {
+      if (typeof v === 'undefined') return bin._wu8(w, 0)
+      if (w.pos + 1 + ins > w.buf.length) w.grow(1 + ins)
+      w.dv.setUint8(w.pos, 1)
+      w.pos += 1
+      inner.e(w, v as E)
+    }
+    c.d = (r: Reader) => {
+      if (bin.ru8(r) === 0) return undefined
+      r.expected(ins)
+      return inner.d(r)
+    }
+  } else {
+    c.e = (w: Writer, v: D | undefined) =>
+      typeof v === 'undefined' ? bin._wu8(w, 0) : (bin._wu8(w, 1), inner.e(w, v as E))
+    c.d = (r: Reader) => (bin.ru8(r) === 0 ? undefined : inner.d(r))
+  }
+  return c
+}
+
+export const nullable = <D, E = D>(inner: Codec<D, E>): Codec<D | null, E | null> => {
+  const c: any = {}
+  if (isSized(inner)) {
+    const ins = (inner as Sized<any>).s
+    c.e = (w: Writer, v: D | E | null) => {
+      if (v === null) return bin._wu8(w, 0)
+      if (w.pos + 1 + ins > w.buf.length) w.grow(1 + ins)
+      w.dv.setUint8(w.pos, 1)
+      w.pos += 1
+      inner.e(w, v as E)
+    }
+    c.d = (r: Reader) => {
+      if (bin.ru8(r) === 0) return null
+      r.expected(ins)
+      return inner.d(r)
+    }
+  } else {
+    c.e = (w: Writer, v: D | E | null) => (v === null ? bin._wu8(w, 0) : (bin._wu8(w, 1), inner.e(w, v as E)))
+    c.d = (r: Reader) => (bin.ru8(r) === 0 ? null : inner.d(r))
+  }
+  return c
+}
+
+// ---------------- Composite codecs ----------------
 
 type Compute<T> = { [K in keyof T]: T[K] } & {}
 type StructFields = Record<string, Codec<any>>
@@ -39,320 +119,6 @@ type StructEncodable<S> = Compute<
     -readonly [K in keyof S as S[K] extends Opt ? never : K]: Encodable<S[K]>
   }
 >
-
-export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
-
-// ---------------- Codec helpers ----------------
-const _grow = (w: Writer, n: number) => w.pos + n > w.buf.length && w.grow(n)
-const _wu8 = (w: Writer, v: number) => {
-  if (w.pos + 1 > w.buf.length) w.grow(1)
-  w.dv.setUint8(w.pos, v)
-  w.pos += 1
-}
-const ru8 = (r: Reader): number => {
-  r.expected(1)
-  const v = r.dv.getUint8(r.pos)
-  r.pos += 1
-  return v
-}
-
-const _u8c: Scalar<1> = {
-  s: 1,
-  e: (w, v) => (w.dv.setUint8(w.pos, v), (w.pos += 1)),
-  d: (r) => r.dv.getUint8((r.pos += 1) - 1),
-}
-export const uint8: ScalarFn<1> = () => _u8c
-
-const _i8c: Scalar<1> = {
-  s: 1,
-  e: (w, v) => (w.dv.setInt8(w.pos, v), (w.pos += 1)),
-  d: (r) => r.dv.getInt8((r.pos += 1) - 1),
-}
-export const int8: ScalarFn<1> = () => _i8c
-
-const _u16Be: Scalar<2> = {
-  s: 2,
-  e: (w, v) => (w.dv.setUint16(w.pos, v, false), (w.pos += 2)),
-  d: (r) => r.dv.getUint16((r.pos += 2) - 2, false),
-}
-const _u16Le: Scalar<2> = {
-  s: 2,
-  e: (w, v) => (w.dv.setUint16(w.pos, v, true), (w.pos += 2)),
-  d: (r) => r.dv.getUint16((r.pos += 2) - 2, true),
-}
-export const uint16: ScalarFnEndian<2> = (le?: boolean) => (le ? _u16Le : _u16Be)
-
-const _i16Be: Scalar<2> = {
-  s: 2,
-  e: (w, v) => (w.dv.setInt16(w.pos, v, false), (w.pos += 2)),
-  d: (r) => r.dv.getInt16((r.pos += 2) - 2, false),
-}
-const _i16Le: Scalar<2> = {
-  s: 2,
-  e: (w, v) => (w.dv.setInt16(w.pos, v, true), (w.pos += 2)),
-  d: (r) => r.dv.getInt16((r.pos += 2) - 2, true),
-}
-export const int16: ScalarFnEndian<2> = (le?: boolean) => (le ? _i16Le : _i16Be)
-
-const _u32Be: Scalar<4> = {
-  s: 4,
-  e: (w, v) => (w.dv.setUint32(w.pos, v, false), (w.pos += 4)),
-  d: (r) => r.dv.getUint32((r.pos += 4) - 4, false),
-}
-const _u32Le: Scalar<4> = {
-  s: 4,
-  e: (w, v) => (w.dv.setUint32(w.pos, v, true), (w.pos += 4)),
-  d: (r) => r.dv.getUint32((r.pos += 4) - 4, true),
-}
-export const uint32: ScalarFnEndian<4> = (le?: boolean) => (le ? _u32Le : _u32Be)
-
-const _i32Be: Scalar<4> = {
-  s: 4,
-  e: (w, v) => (w.dv.setInt32(w.pos, v, false), (w.pos += 4)),
-  d: (r) => r.dv.getInt32((r.pos += 4) - 4, false),
-}
-const _i32Le: Scalar<4> = {
-  s: 4,
-  e: (w, v) => (w.dv.setInt32(w.pos, v, true), (w.pos += 4)),
-  d: (r) => r.dv.getInt32((r.pos += 4) - 4, true),
-}
-export const int32: ScalarFnEndian<4> = (le?: boolean) => (le ? _i32Le : _i32Be)
-
-const _f32Be: Scalar<4> = {
-  s: 4,
-  e: (w, v) => (w.dv.setFloat32(w.pos, v, false), (w.pos += 4)),
-  d: (r) => r.dv.getFloat32((r.pos += 4) - 4, false),
-}
-const _f32Le: Scalar<4> = {
-  s: 4,
-  e: (w, v) => (w.dv.setFloat32(w.pos, v, true), (w.pos += 4)),
-  d: (r) => r.dv.getFloat32((r.pos += 4) - 4, true),
-}
-export const float32: ScalarFnEndian<4> = (le?: boolean) => (le ? _f32Le : _f32Be)
-
-const _f64Be: Scalar<8> = {
-  s: 8,
-  e: (w, v) => (w.dv.setFloat64(w.pos, v, false), (w.pos += 8)),
-  d: (r) => r.dv.getFloat64((r.pos += 8) - 8, false),
-}
-const _f64Le: Scalar<8> = {
-  s: 8,
-  e: (w, v) => (w.dv.setFloat64(w.pos, v, true), (w.pos += 8)),
-  d: (r) => r.dv.getFloat64((r.pos += 8) - 8, true),
-}
-export const float64: ScalarFnEndian<8> = (le?: boolean) => (le ? _f64Le : _f64Be)
-
-const _bi64Be: Scalar<8, bigint> = {
-  s: 8,
-  e: (w, v) => (w.dv.setBigInt64(w.pos, v, false), (w.pos += 8)),
-  d: (r) => r.dv.getBigInt64((r.pos += 8) - 8, false),
-}
-const _bi64Le: Scalar<8, bigint> = {
-  s: 8,
-  e: (w, v) => (w.dv.setBigInt64(w.pos, v, true), (w.pos += 8)),
-  d: (r) => r.dv.getBigInt64((r.pos += 8) - 8, true),
-}
-export const bigInt64: ScalarFnEndian<8, bigint> = (le?: boolean) => (le ? _bi64Le : _bi64Be)
-
-const _bu64Be: Scalar<8, bigint> = {
-  s: 8,
-  e: (w, v) => (w.dv.setBigUint64(w.pos, v, false), (w.pos += 8)),
-  d: (r) => r.dv.getBigUint64((r.pos += 8) - 8, false),
-}
-const _bu64Le: Scalar<8, bigint> = {
-  s: 8,
-  e: (w, v) => (w.dv.setBigUint64(w.pos, v, true), (w.pos += 8)),
-  d: (r) => r.dv.getBigUint64((r.pos += 8) - 8, true),
-}
-export const bigUint64: ScalarFnEndian<8, bigint> = (le?: boolean) => (le ? _bu64Le : _bu64Be)
-
-export const bool = (): Scalar<1, boolean> => ({
-  s: 1,
-  e: (w, v) => _wu8(w, v ? 1 : 0),
-  d: (r) => ru8(r) === 1,
-})
-
-export const varint: { (): Codec<number>; <const O extends number = number>(): Codec<O> } = (): Codec<number> => ({
-  e: (w, v) => {
-    const s = v < 0x80 ? 1 : v < 0x4000 ? 2 : v < 0x200000 ? 3 : v < 0x10000000 ? 4 : 5
-    w.grow(s)
-    let o = w.pos
-    while (v >= 0x80) {
-      w.dv.setUint8(o++, (v & 0x7f) | 0x80)
-      v >>>= 7
-    }
-    w.dv.setUint8(o, v)
-    w.pos += s
-  },
-  d: (r) => {
-    let v = 0
-    let s = 0
-    let b: number
-    do {
-      b = ru8(r) // dynamic — must bounds-check each byte
-      v |= (b & 0x7f) << s
-      s += 7
-    } while (b & 0x80)
-    return v >>> 0
-  },
-})
-
-let _te: TextEncoder | undefined
-let _td: TextDecoder | undefined
-const te = () => (_te ??= new TextEncoder())
-const td = () => (_td ??= new TextDecoder())
-
-type LenOpt = { length?: Codec<number> }
-
-const lpBytes = (length?: LenOpt): Codec<Uint8Array> => {
-  const lc = length?.length ?? varint()
-  return {
-    e: (w, v) => {
-      lc.e(w, v.length)
-      w.grow(v.length)
-      w.buf.set(v, w.pos)
-      w.pos += v.length
-    },
-    d: (r) => {
-      const n = lc.d(r)
-      r.expected(n)
-      const v = r.buf.subarray(r.pos, r.pos + n)
-      r.pos += n
-      return v
-    },
-  }
-}
-
-export const bytes: {
-  (): Codec<Uint8Array>
-  <const N extends number = number>(p: { sized: N }): Codec<Uint8Array> & Size<N>
-  (p: LenOpt): Codec<Uint8Array>
-} = (p?: { sized?: number } & LenOpt) => {
-  if (typeof p?.sized === 'number') {
-    const n = p.sized
-    const tp: Sized<Uint8Array, Uint8Array, number> = {
-      s: n,
-      e: (w, v) => (w.buf.set(v, w.pos), (w.pos += n)),
-      d: (r) => {
-        const v = r.buf.slice(r.pos, r.pos + n)
-        r.pos += n
-        return v
-      },
-    }
-    return tp as any
-  }
-  return lpBytes(p as LenOpt)
-}
-
-const lpUtf8 = (length?: LenOpt): Codec<string> => {
-  const lc = length?.length ?? varint()
-  return {
-    e: (w, v) => {
-      // Worst case 3 bytes/char + max varint length, encoded straight into writer buf
-      const max = v.length * 3
-      // Reserve length-prefix slot (worst-case 5) + payload
-      w.grow(max + 5)
-      // Encode payload after a temp gap so we can write the real length once known
-      const tmpStart = w.pos + 5
-      const { written } = te().encodeInto(v, w.buf.subarray(tmpStart))
-      // Emit varint length, then memmove payload tightly behind it
-      const startPos = w.pos
-      lc.e(w, written)
-      const lcBytes = w.pos - startPos
-      // If the length prefix is shorter than 5 bytes, slide the payload left
-      if (lcBytes !== 5) w.buf.copyWithin(w.pos, tmpStart, tmpStart + written)
-      w.pos += written
-    },
-    d: (r) => {
-      const n = lc.d(r)
-      r.expected(n)
-      const v = td().decode(r.buf.subarray(r.pos, r.pos + n))
-      r.pos += n
-      return v
-    },
-  }
-}
-
-export const utf8: {
-  (): Codec<string>
-  <const T extends string = string>(): Codec<T>
-  <const N extends number = number>(p: { sized: N }): Codec<string> & Size<N>
-  <const T extends string = string, N extends number = number>(p: { sized: N }): Codec<T> & Size<N>
-  (p: LenOpt): Codec<string>
-  <const O extends string = string>(p: LenOpt): Codec<O>
-} = (p?: { sized?: number } & LenOpt) => {
-  if (typeof p?.sized === 'number') {
-    const n = p.sized
-    const tp: Sized<string, string, number> = {
-      s: n,
-      e: (w, v) => (w.buf.set(te().encode(v), w.pos), (w.pos += n)),
-      d: (r) => {
-        const v = td()
-          .decode(r.buf.subarray(r.pos, r.pos + n))
-          .replace(/\0+$/, '')
-        r.pos += n
-        return v
-      },
-    }
-    return tp as any
-  }
-  return lpUtf8(p as LenOpt)
-}
-
-export const literal = <const O>(value: O): Literal<O> => ({ s: 0, e: () => {}, d: () => value, value })
-
-// optional/nullable: 1-byte marker + maybe inner. Always dynamic.
-// We specialise at construction so the present-branch directly does the right
-// pre-grow/pre-check (or none) for the inner codec.
-export const optional: {
-  <D, E = D>(inner: Codec<D, E>): Opt & Codec<D | undefined, E | undefined>
-} = <D, E = D>(inner: Codec<D, E>) => {
-  const c: any = { optional: true }
-  if (isSized(inner)) {
-    const ins = (inner as Sized<any>).s
-    c.e = (w: Writer, v: D | undefined) => {
-      if (typeof v === 'undefined') return _wu8(w, 0)
-      if (w.pos + 1 + ins > w.buf.length) w.grow(1 + ins)
-      w.dv.setUint8(w.pos, 1)
-      w.pos += 1
-      inner.e(w, v as E)
-    }
-    c.d = (r: Reader) => {
-      if (ru8(r) === 0) return undefined
-      r.expected(ins)
-      return inner.d(r)
-    }
-  } else {
-    c.e = (w: Writer, v: D | undefined) => (typeof v === 'undefined' ? _wu8(w, 0) : (_wu8(w, 1), inner.e(w, v as E)))
-    c.d = (r: Reader) => (ru8(r) === 0 ? undefined : inner.d(r))
-  }
-  return c
-}
-
-export const nullable = <D, E = D>(inner: Codec<D, E>): Codec<D | null, E | null> => {
-  const c: any = {}
-  if (isSized(inner)) {
-    const ins = (inner as Sized<any>).s
-    c.e = (w: Writer, v: D | E | null) => {
-      if (v === null) return _wu8(w, 0)
-      if (w.pos + 1 + ins > w.buf.length) w.grow(1 + ins)
-      w.dv.setUint8(w.pos, 1)
-      w.pos += 1
-      inner.e(w, v as E)
-    }
-    c.d = (r: Reader) => {
-      if (ru8(r) === 0) return null
-      r.expected(ins)
-      return inner.d(r)
-    }
-  } else {
-    c.e = (w: Writer, v: D | E | null) => (v === null ? _wu8(w, 0) : (_wu8(w, 1), inner.e(w, v as E)))
-    c.d = (r: Reader) => (ru8(r) === 0 ? null : inner.d(r))
-  }
-  return c
-}
-
-// ---------------- Composite codecs ----------------
 
 export type StructShape<S extends StructFields = StructFields> = Shape<'struct', S>
 export type StructCodec<S extends StructFields> = ShapeCodec<'struct', S, StructDecoded<S>, StructEncodable<S>>
@@ -380,7 +146,7 @@ export const struct: {
   if (allSized) {
     // Fully sized: pre-grow / pre-check once, then call children's bare e/d.
     const e: Encoder<any>['e'] = (w, v) => {
-      _grow(w, s)
+      bin._grow(w, s)
       for (let i = 0; i < n; i++) codecs[i]!.e(w, v[keys[i]!])
     }
     const d: Decoder<any>['d'] = (r) => {
@@ -427,7 +193,7 @@ export const list = <S extends Codec<any>>(item: S, p?: { length?: Codec<number>
       e: (w, v) => {
         len.e(w, v.length)
         const total = v.length * is
-        if (total > 0) _grow(w, total)
+        if (total > 0) bin._grow(w, total)
         for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
       },
       d: (r) => {
@@ -473,7 +239,7 @@ export const array = <L extends number, S extends Sized<any, any>>(size: L, item
     shape: { item, size },
     s: total,
     e: (w, v) => {
-      _grow(w, total)
+      bin._grow(w, total)
       for (let i = 0; i < size; i++) item.e(w, v[i]!)
     },
     d: (r) => {
@@ -529,7 +295,7 @@ export const tuple: {
   }
   if (allSized) {
     const e: Encoder<any>['e'] = (w, v) => {
-      _grow(w, s)
+      bin._grow(w, s)
       for (let i = 0; i < n; i++) shape[i]!.e(w, v[i])
     }
     const d: Decoder<any>['d'] = (r) => {
@@ -705,6 +471,8 @@ export const lazy = <D, E = D>(fn: () => Codec<D, E>): Codec<D, E> => {
 }
 
 export const json = <T>(): Codec<T, T> => imap(utf8(), JSON.parse, JSON.stringify) as any
+
+// ---------------- Transformations ----------------
 
 export const imap = <B extends Codec<any>, D>(
   inner: B,
