@@ -1,109 +1,138 @@
+import { DecodeError, DecodeOpts, encodeInto, reader } from './rw.js'
 import type * as C from './codec.js'
-import { DecodeOpts, encodeInto, reader } from './rw.js'
 
 export type Viewable =
-  | C.Shape<'struct', Record<string, C.Sized<any, any>>>
-  | C.Shape<'array', { size: number; item: C.Sized<any, any> }>
-  | C.Shape<'tuple', C.Sized<any, any>[]>
-  | C.Shape<'list', { item: C.Sized<any>; len: C.Codec<number> }>
+  | C.ListShape<C.Sized<any>>
+  | C.ArrayShape
+  | C.StructShape<Record<string, C.Sized<any, any>>>
+  | C.TupleShape<C.Sized<any, any>[]>
+  | C.SetShape<C.Sized<any>>
 
 export const view: {
   <T extends Viewable>(codec: T, buf: Uint8Array, offset?: DecodeOpts): C.Decoded<T>
   <T extends Viewable>(codec: T): (buf: Uint8Array, offset?: DecodeOpts) => C.Decoded<T>
 } = (codec: any, buf?: Uint8Array, offset?: DecodeOpts) => {
-  if (buf) {
-    const layout = getLayout(codec)
-    return bindLayout(layout, buf, getOpts(offset))
-  }
   const layout = getLayout(codec)
-  return (buf: Uint8Array, offset?: DecodeOpts): any => bindLayout(layout, buf, getOpts(offset)) as any
+  if (buf) return bindLayout(layout, buf, getOpts(offset), [])
+  return (buf: Uint8Array, offset?: DecodeOpts): any => bindLayout(layout, buf, getOpts(offset), [])
 }
 
 type Opts = { offset: number; trace: boolean }
+type Path = (string | number)[]
+
 const getOpts = (opts?: DecodeOpts): Opts =>
   typeof opts === 'number' ? { offset: opts, trace: false } : { offset: opts?.offset ?? 0, trace: opts?.trace ?? false }
 
-const bindLayout = (layout: Layout, buf: Uint8Array, opts: Opts): any => {
-  if (layout.kind === 'leaf') return layout.codec.d(reader(buf, { ...opts, offset: opts.offset + layout.at }))
+const traceDecode = <T>(fn: () => T, path: Path, offset: number): T => {
+  try {
+    return fn()
+  } catch (e) {
+    if (e instanceof DecodeError) {
+      e.path.unshift(...path)
+      e._fmt()
+      throw e
+    }
+    throw new DecodeError([...path], offset, e)
+  }
+}
 
-  if (layout.kind === 'list') {
-    const r = reader(buf, { ...opts, offset: opts.offset + layout.at })
-    const len = layout.len.d(r)
-    const start = r.pos
-    return new Proxy(new Array(len), {
-      get(_, p) {
-        const i = typeof p === 'string' ? +p : p
-        if (typeof i === 'number' && i >= 0 && i < len)
-          return bindLayout(layout.layout, buf, { ...opts, offset: opts.offset + start + i * layout.item.s })
-        return Reflect.get(_, p)
-      },
-      set(_, p, value) {
-        const i = typeof p === 'string' ? +p : p
-        if (typeof i === 'number' && i >= 0 && i < len)
-          return (
-            bindSet(layout.layout, buf, { ...opts, offset: opts.offset + start + i * layout.item.s }, value),
-            true
-          )
-        return Reflect.set(_, p, value)
-      },
-    })
+const MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'fill', 'sort', 'reverse', 'copyWithin'])
+const PROXY_THRESHOLD = 12
+
+const seqProxy = (len: number, get: (i: number) => any, set?: (i: number, v: any) => void) =>
+  new Proxy(new Array(len), {
+    get(target, p) {
+      if (p === 'length') return len
+      const i = typeof p === 'string' ? +p : NaN
+      if (Number.isInteger(i) && i >= 0 && i < len) return get(i)
+      if (typeof p === 'string' && MUTATORS.has(p)) throw new TypeError(`Cannot mutate view: '${p}' is not allowed`)
+      return Reflect.get(target, p)
+    },
+    set(target, p, value) {
+      if (!set) throw new TypeError(`Cannot mutate read-only set view`)
+      const i = typeof p === 'string' ? +p : NaN
+      if (Number.isInteger(i) && i >= 0 && i < len) {
+        set(i, value)
+        return true
+      }
+      return Reflect.set(target, p, value)
+    },
+  })
+
+const bindLayout = (layout: Layout, buf: Uint8Array, opts: Opts, path: Path): any => {
+  if (layout.kind === 'leaf') {
+    const at = opts.offset + layout.at
+    const read = () => layout.codec.d(reader(buf, opts.trace ? { offset: at, trace: true } : at))
+    return opts.trace ? traceDecode(read, path, at) : read()
   }
 
-  if (layout.kind === 'indexed' && layout.fields.size > 12) {
-    return new Proxy(new Array(layout.fields.size), {
-      get(_, p) {
-        const i = typeof p === 'string' ? +p : p
-        if (typeof i === 'number' && i >= 0 && i < layout.fields.size)
-          return bindLayout(layout.fields.get(String(i))!, buf, opts)
-        return Reflect.get(_, p)
-      },
-      set(_, p, value) {
-        const i = typeof p === 'string' ? +p : p
-        if (typeof i === 'number' && i >= 0 && i < layout.fields.size)
-          return (bindSet(layout.fields.get(String(i))!, buf, opts, value), true)
-        return Reflect.set(_, p, value)
-      },
-    })
+  if (layout.kind === 'list' || layout.kind === 'set') {
+    const at = opts.offset + layout.at
+    const r = reader(buf, opts.trace ? { offset: at, trace: true } : at)
+    const len = opts.trace ? traceDecode(() => layout.len.d(r), path, at) : layout.len.d(r)
+    const start = r.pos
+    const itemOpts = (i: number): Opts => ({ ...opts, offset: opts.offset + start + i * layout.item.s })
+    const canWrite = layout.kind === 'list'
+    return seqProxy(
+      len,
+      (i) => bindLayout(layout.layout, buf, itemOpts(i), [...path, i]),
+      canWrite ? (i, v) => bindSet(layout.layout, buf, itemOpts(i), v) : undefined,
+    )
+  }
+
+  if (layout.kind === 'indexed') {
+    const size = layout.fields.size
+    const child = (i: number) => layout.fields.get(String(i))!
+    if (size > PROXY_THRESHOLD) {
+      return seqProxy(
+        size,
+        (i) => bindLayout(child(i), buf, opts, [...path, i]),
+        (i, v) => bindSet(child(i), buf, opts, v),
+      )
+    }
   }
 
   const target: any = layout.kind === 'struct' ? {} : []
+  const indexed = layout.kind === 'indexed'
   for (const [k, child] of layout.fields) {
     Object.defineProperty(target, k, {
-      get: () => bindLayout(child, buf, opts),
+      get: () => bindLayout(child, buf, opts, [...path, indexed ? +k : k]),
       set: (v) => bindSet(child, buf, opts, v),
       enumerable: true,
       configurable: true,
     })
   }
-
   return target
 }
 
 const bindSet = (layout: Layout, buf: Uint8Array, opts: Opts, value: any): void => {
+  if (layout.kind === 'set') throw new TypeError(`Cannot mutate read-only set view`)
+
   if (layout.kind === 'leaf') {
     encodeInto(layout.codec, value, buf, opts.offset + layout.at)
     return
   }
-  if (layout.kind === 'indexed' && value.length !== layout.fields.size) {
-    throw new RangeError(`Expected array of length ${layout.fields.size}, got ${value.length}`)
-  }
+
   if (layout.kind === 'list') {
     const r = reader(buf, { ...opts, offset: opts.offset + layout.at })
     const len = layout.len.d(r)
     const dataStart = r.pos
-
     if (Array.isArray(value)) {
       if (value.length !== len)
         throw new RangeError(`Cannot resize list in place: expected ${len}, got ${value.length}`)
       for (let i = 0; i < len; i++) encodeInto(layout.item, value[i], buf, dataStart + i * layout.item.s)
     } else if (typeof value === 'object' && value !== null) {
-      // partial write — same as indexed
-      for (let i = 0; i < len; i++) {
+      for (let i = 0; i < len; i++)
         if (i in value) encodeInto(layout.item, value[i], buf, dataStart + i * layout.item.s)
-      }
     }
     return
   }
+
+  if (layout.kind === 'indexed' && Array.isArray(value)) {
+    if (value.length !== layout.fields.size)
+      throw new RangeError(`Expected array of length ${layout.fields.size}, got ${value.length}`)
+  }
+
   if (typeof value === 'object' && value !== null) {
     for (const [k, child] of layout.fields) {
       if (k in value) bindSet(child, buf, opts, value[k])
@@ -111,18 +140,19 @@ const bindSet = (layout: Layout, buf: Uint8Array, opts: Opts, value: any): void 
   }
 }
 
-const layoutCache = new WeakMap<object, Layout>()
-const getLayout = (codec: Viewable | C.Sized<any>) =>
-  layoutCache.get(codec) ?? (layoutCache.set(codec, buildLayout(codec)), layoutCache.get(codec)!)
-
 type Layout =
   | { kind: 'leaf'; codec: C.Sized<any>; at: number }
   | { kind: 'struct'; fields: Map<string, Layout> }
   | { kind: 'indexed'; fields: Map<string, Layout> }
   | { kind: 'list'; item: C.Sized<any>; layout: Layout; len: C.Codec<number>; at: number }
+  | { kind: 'set'; item: C.Sized<any>; layout: Layout; len: C.Codec<number>; at: number }
+
+const layoutCache = new WeakMap<object, Layout>()
+const getLayout = (codec: Viewable | C.Sized<any>): Layout =>
+  layoutCache.get(codec) ?? (layoutCache.set(codec, buildLayout(codec)), layoutCache.get(codec)!)
 
 const buildLayout = (codec: Viewable | C.Sized<any>, at = 0): Layout => {
-  if (!('kind' in codec)) return { kind: 'leaf', codec, at }
+  if (!('kind' in codec)) return { kind: 'leaf', codec: codec as C.Sized<any>, at }
 
   switch (codec.kind) {
     case 'struct': {
@@ -144,12 +174,18 @@ const buildLayout = (codec: Viewable | C.Sized<any>, at = 0): Layout => {
       return { kind: 'indexed', fields }
     }
     case 'array': {
+      const { item, size } = codec.shape
       const fields = new Map<string, Layout>()
-      for (let i = 0; i < codec.shape.size; i++)
-        fields.set(String(i), buildLayout(codec.shape.item, at + i * codec.shape.item.s))
+      for (let i = 0; i < size; i++) fields.set(String(i), buildLayout(item, at + i * item.s))
       return { kind: 'indexed', fields }
     }
-    case 'list':
-      return { kind: 'list', item: codec.shape.item, layout: buildLayout(codec.shape.item), len: codec.shape.len, at }
+    case 'list': {
+      const { item, len } = codec.shape
+      return { kind: 'list', item, layout: buildLayout(item), len, at }
+    }
+    case 'set': {
+      const { item, len } = codec.shape
+      return { kind: 'set', item, layout: buildLayout(item), len, at }
+    }
   }
 }

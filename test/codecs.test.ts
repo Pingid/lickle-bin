@@ -26,11 +26,6 @@ describe('numeric boundaries', () => {
     expect(rt(b.bigUint64(), 0n)).toBe(0n)
     expect(rt(b.bigUint64(), 0xffffffffffffffffn)).toBe(0xffffffffffffffffn)
   })
-  it('bigint cast: number', () => {
-    expect(rt(b.bigInt64({ cast: 'number' }), -42)).toBe(-42)
-    expect(rt(b.bigUint64({ cast: 'number' }), 1234567890)).toBe(1234567890)
-    expect(rt(b.bigUint64({ cast: 'number' }), Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER)
-  })
   it('floats: special values round-trip', () => {
     expect(rt(b.float64(), Math.PI)).toBe(Math.PI)
     expect(Object.is(rt(b.float64(), -0), -0)).toBe(true)

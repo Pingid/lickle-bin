@@ -16,28 +16,56 @@ export type Reader = {
 export type Encoder<E> = { e: (writer: Writer, value: E) => number }
 /** Decodes a value. */
 export type Decoder<D> = { d: (reader: Reader) => D }
+
 /** Combined encoder/decoder. */
 export type Codec<D, E = D> = Decoder<D> & Encoder<E>
-/** Codec with fixed byte size. */
-export type Sized<D, E = D, S extends number = number> = { s: S } & Codec<D, E>
-
-/** Codec for a literal value that is not stored in the buffer. */
-export type Literal<V> = { value: V } & Sized<V, V, 0>
-/** Codec for optional used for type inference on structs */
-export type Opt<D, E = D> = { optional: true } & Codec<D, E>
-
 /** Extracts codec's decoded type. */
 export type Decoded<T> = T extends Codec<infer D, any> ? D : never
 /** Extracts codec's encodable type. */
 export type Encodable<T> = T extends Codec<any, infer E> ? E : never
 
-/** Checks if a codec is a fixed-size codec. */
-export const isSized = <D, E = D, S extends number = number>(c: Sized<D, E, S> | Codec<D, E>): c is Sized<D, E, S> =>
-  's' in c
+// ---------------- Marker Types ----------------
+/** Codec with fixed byte size. */
+export type Size<S extends number = number> = { s: S }
+/** Codec for optional used for type inference on structs */
+export type Opt = { optional: true }
 
-// helper types
+// ---------------- Codec Variants ----------------
+/** Codec with fixed byte size. */
+export type Sized<D, E = D, S extends number = number> = Size<S> & Codec<D, E>
+/** Codec for a literal value that is not stored in the buffer. */
+export type Literal<V> = { value: V } & Sized<V, V, 0>
+/** Codec for a scalar value. */
+export type Scalar<S extends number = number, D = number, E = D> = Sized<D, E, S>
+
+// ---------------- Composite codec types ----------------
+export type Shape<K extends string, S> = { kind: K; shape: S }
+/** Shape for a codec. */
+export type ShapeCodec<K extends string, S, D, E = D> = Shape<K, S> & Codec<D, E>
+/** Shape for a sized codec. */
+export type ShapeSized<K extends string, S, D, E = D> = Shape<K, S> & Sized<D, E>
+/** Shape for a sequence codec. */
+export type SeqShape<S> = { item: S; len: Codec<number> }
+
+// ---------------- Struct helper types ----------------
 type Compute<T> = { [K in keyof T]: T[K] } & {}
-// type UnionToIntersection<U> = (U extends any ? (x: U) => void : never) extends (x: infer I) => void ? I : never
+
+type StructFields = Record<string, Codec<any>>
+type SizedFields = Record<string, Sized<any>>
+
+type StructDecoded<S> = Compute<
+  { -readonly [K in keyof S as S[K] extends Opt ? K : never]?: Decoded<S[K]> } & {
+    -readonly [K in keyof S as S[K] extends Opt ? never : K]: Decoded<S[K]>
+  }
+>
+type StructEncodable<S> = Compute<
+  { -readonly [K in keyof S as S[K] extends Opt ? K : never]?: Encodable<S[K]> } & {
+    -readonly [K in keyof S as S[K] extends Opt ? never : K]: Encodable<S[K]>
+  }
+>
+
+/** Checks if a codec is a fixed-size codec. */
+export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
 
 /** Wraps an inner codec with a pair of mapping functions */
 export const imap = <B extends Codec<any>, D>(
@@ -59,13 +87,11 @@ export const fallback = <B extends Codec<any>>(inner: B, value: Decoded<B>): B =
   },
 })
 
-export type ScalarCodec<S extends number = number, D = number, E = D> = Sized<D, E, S>
-
 /** Creates a codec for an 8-bit unsigned integer. */
 export const uint8: {
-  (): ScalarCodec<1>
-  <const O extends number = number>(): ScalarCodec<1, O>
-} = (): ScalarCodec<1> => ({
+  (): Scalar<1>
+  <const O extends number = number>(): Scalar<1, O>
+} = (): Scalar<1> => ({
   s: 1,
   e: (w, v) => w.write(1, (dv, o) => dv.setUint8(o, v)),
   d: (r) => r.read(1, (dv, o) => dv.getUint8(o)),
@@ -73,9 +99,9 @@ export const uint8: {
 
 /** Creates a codec for an 8-bit signed integer. */
 export const int8: {
-  (): ScalarCodec<1>
-  <const O extends number = number>(): ScalarCodec<1, O>
-} = (): ScalarCodec<1> => ({
+  (): Scalar<1>
+  <const O extends number = number>(): Scalar<1, O>
+} = (): Scalar<1> => ({
   s: 1,
   e: (w, v) => w.write(1, (dv, o) => dv.setInt8(o, v)),
   d: (r) => r.read(1, (dv, o) => dv.getInt8(o)),
@@ -83,9 +109,9 @@ export const int8: {
 
 /** Creates a codec for a 16-bit unsigned integer. */
 export const uint16: {
-  (le?: boolean): ScalarCodec<2>
-  <const O extends number = number>(le?: boolean): ScalarCodec<2, O>
-} = (le?: boolean): ScalarCodec<2> => ({
+  (le?: boolean): Scalar<2>
+  <const O extends number = number>(le?: boolean): Scalar<2, O>
+} = (le?: boolean): Scalar<2> => ({
   s: 2,
   e: (w, v) => w.write(2, (dv, o) => dv.setUint16(o, v, le)),
   d: (r) => r.read(2, (dv, o) => dv.getUint16(o, le)),
@@ -93,9 +119,9 @@ export const uint16: {
 
 /** Creates a codec for a 16-bit signed integer. */
 export const int16: {
-  (le?: boolean): ScalarCodec<2>
-  <const O extends number = number>(le?: boolean): ScalarCodec<2, O>
-} = (le?: boolean): ScalarCodec<2> => ({
+  (le?: boolean): Scalar<2>
+  <const O extends number = number>(le?: boolean): Scalar<2, O>
+} = (le?: boolean): Scalar<2> => ({
   s: 2,
   e: (w, v) => w.write(2, (dv, o) => dv.setInt16(o, v, le)),
   d: (r) => r.read(2, (dv, o) => dv.getInt16(o, le)),
@@ -103,9 +129,9 @@ export const int16: {
 
 /** Creates a codec for a 32-bit unsigned integer. */
 export const uint32: {
-  (le?: boolean): ScalarCodec<4>
-  <const O extends number = number>(le?: boolean): ScalarCodec<4, O>
-} = (le?: boolean): ScalarCodec<4> => ({
+  (le?: boolean): Scalar<4>
+  <const O extends number = number>(le?: boolean): Scalar<4, O>
+} = (le?: boolean): Scalar<4> => ({
   s: 4,
   e: (w, v) => w.write(4, (dv, o) => dv.setUint32(o, v, le)),
   d: (r) => r.read(4, (dv, o) => dv.getUint32(o, le)),
@@ -113,9 +139,9 @@ export const uint32: {
 
 /** Creates a codec for a 32-bit signed integer. */
 export const int32: {
-  (le?: boolean): ScalarCodec<4>
-  <const O extends number = number>(le?: boolean): ScalarCodec<4, O>
-} = (le?: boolean): ScalarCodec<4> => ({
+  (le?: boolean): Scalar<4>
+  <const O extends number = number>(le?: boolean): Scalar<4, O>
+} = (le?: boolean): Scalar<4> => ({
   s: 4,
   e: (w, v) => w.write(4, (dv, o) => dv.setInt32(o, v, le)),
   d: (r) => r.read(4, (dv, o) => dv.getInt32(o, le)),
@@ -123,9 +149,9 @@ export const int32: {
 
 /** Creates a codec for a 32-bit float. */
 export const float32: {
-  (le?: boolean): ScalarCodec<4>
-  <const O extends number = number>(le?: boolean): ScalarCodec<4, O>
-} = (le?: boolean): ScalarCodec<4> => ({
+  (le?: boolean): Scalar<4>
+  <const O extends number = number>(le?: boolean): Scalar<4, O>
+} = (le?: boolean): Scalar<4> => ({
   s: 4,
   e: (w, v) => w.write(4, (dv, o) => dv.setFloat32(o, v, le)),
   d: (r) => r.read(4, (dv, o) => dv.getFloat32(o, le)),
@@ -133,9 +159,9 @@ export const float32: {
 
 /** Creates a codec for a 64-bit float. */
 export const float64: {
-  (le?: boolean): ScalarCodec<8>
-  <const O extends number = number>(le?: boolean): ScalarCodec<8, O>
-} = (le?: boolean): ScalarCodec<8> => ({
+  (le?: boolean): Scalar<8>
+  <const O extends number = number>(le?: boolean): Scalar<8, O>
+} = (le?: boolean): Scalar<8> => ({
   s: 8,
   e: (w, v) => w.write(8, (dv, o) => dv.setFloat64(o, v, le)),
   d: (r) => r.read(8, (dv, o) => dv.getFloat64(o, le)),
@@ -143,13 +169,13 @@ export const float64: {
 
 /** Creates a codec for a 64-bit signed BigInt. */
 export const bigInt64: {
-  (p?: { le?: boolean }): ScalarCodec<8, bigint>
-  <const O extends bigint = bigint>(p?: { le?: boolean }): ScalarCodec<8, O>
-  (p: { cast: 'number'; le?: boolean }): ScalarCodec<8, number>
-  <const O extends number>(p: { cast: 'number'; le?: boolean }): ScalarCodec<8, O>
+  (p?: { le?: boolean }): Scalar<8, bigint>
+  <const O extends bigint = bigint>(p?: { le?: boolean }): Scalar<8, O>
+  (p: { cast: 'number'; le?: boolean }): Scalar<8, number>
+  <const O extends number>(p: { cast: 'number'; le?: boolean }): Scalar<8, O>
 } = (p?: { cast?: 'number'; le?: boolean }): any => {
   const le = p?.le
-  const c: ScalarCodec<8, bigint> = {
+  const c: Scalar<8, bigint> = {
     s: 8,
     e: (w, v) => w.write(8, (dv, o) => dv.setBigInt64(o, v, le)),
     d: (r) => r.read(8, (dv, o) => dv.getBigInt64(o, le)),
@@ -159,13 +185,13 @@ export const bigInt64: {
 
 /** Creates a codec for a 64-bit unsigned BigInt. */
 export const bigUint64: {
-  (p?: { le?: boolean }): ScalarCodec<8, bigint>
-  <const O extends bigint = bigint>(p?: { le?: boolean }): ScalarCodec<8, O>
-  (p: { cast: 'number'; le?: boolean }): ScalarCodec<8, number>
-  <const O extends number>(p: { cast: 'number'; le?: boolean }): ScalarCodec<8, O>
+  (p?: { le?: boolean }): Scalar<8, bigint>
+  <const O extends bigint = bigint>(p?: { le?: boolean }): Scalar<8, O>
+  (p: { cast: 'number'; le?: boolean }): Scalar<8, number>
+  <const O extends number>(p: { cast: 'number'; le?: boolean }): Scalar<8, O>
 } = (p?: { cast?: 'number'; le?: boolean }): any => {
   const le = p?.le
-  const c: ScalarCodec<8, bigint> = {
+  const c: Scalar<8, bigint> = {
     s: 8,
     e: (w, v) => w.write(8, (dv, o) => dv.setBigUint64(o, v, le)),
     d: (r) => r.read(8, (dv, o) => dv.getBigUint64(o, le)),
@@ -173,28 +199,28 @@ export const bigUint64: {
   return p?.cast === 'number' ? imap(c, Number, BigInt) : c
 }
 
-const _u8 = uint8()
-const _bool: ScalarCodec<1, boolean> = { s: 1, e: (w, v) => _u8.e(w, v ? 1 : 0), d: (r) => _u8.d(r) === 1 }
 /** Creates a codec for a boolean value. */
-export const bool = (): ScalarCodec<1, boolean> => _bool
+export const bool = (): Scalar<1, boolean> => ({ s: 1, e: (w, v) => _u8.e(w, v ? 1 : 0), d: (r) => _u8.d(r) === 1 })
 
 /** Creates a codec for a variable-length unsigned 32-bit integer (LEB128, 1-5 bytes). */
 export const varint: {
   (): Codec<number>
   <const O extends number = number>(): Codec<O>
 } = (): Codec<number> => ({
-  e: (w, v) =>
-    w.write(v < 0x80 ? 1 : v < 0x4000 ? 2 : v < 0x200000 ? 3 : v < 0x10000000 ? 4 : 5, (dv, o) => {
+  e: (w, v) => {
+    const s = v < 0x80 ? 1 : v < 0x4000 ? 2 : v < 0x200000 ? 3 : v < 0x10000000 ? 4 : 5
+    return w.write(s, (dv, o) => {
       while (v >= 0x80) {
         dv.setUint8(o++, (v & 0x7f) | 0x80)
         v >>>= 7
       }
       dv.setUint8(o, v)
-    }),
+    })
+  },
   d: (r) => {
-    let v = 0,
-      s = 0,
-      b: number
+    let v = 0
+    let s = 0
+    let b: number
     do {
       b = _u8.d(r)
       v |= (b & 0x7f) << s
@@ -203,6 +229,8 @@ export const varint: {
     return v >>> 0
   },
 })
+
+const _u8 = uint8()
 
 /** Shared encoder/decoder */
 let _te: TextEncoder | undefined
@@ -227,15 +255,16 @@ const lpBytes = (length?: LenOpt): Codec<Uint8Array> => {
     d: (r) => r.read(lc.d(r), (dv, o, e) => _buf(dv, o, e - o)),
   }
 }
+
 /** Creates a codec for a dynamic or fixed-size byte array. */
 export const bytes: {
   (): Codec<Uint8Array>
-  <const N extends number = number>(p: { sized: N }): Sized<Uint8Array, Uint8Array, N>
+  <const N extends number = number>(p: { sized: N }): Codec<Uint8Array> & Size<N>
   (p: LenOpt): Codec<Uint8Array>
 } = (p?: { sized?: number } & LenOpt) => {
   if (typeof p?.sized === 'number') {
     const n = p.sized
-    const tp: Sized<Uint8Array, Uint8Array, number> = {
+    const tp: Codec<Uint8Array> & Size<number> = {
       s: n,
       e: (w, v) => w.write(n, (dv, o) => _buf(dv, o, n).set(v)),
       d: (r) => r.read(n, (dv, o) => _buf(dv, o, n).slice()),
@@ -261,14 +290,14 @@ const lpUtf8 = (length?: LenOpt): Codec<string> => {
 export const utf8: {
   (): Codec<string>
   <const T extends string = string>(): Codec<T>
-  <const N extends number = number>(p: { sized: N }): Sized<string, string, N>
-  <const T extends string = string, N extends number = number>(p: { sized: N }): Sized<T, T, N>
+  <const N extends number = number>(p: { sized: N }): Codec<string> & Size<N>
+  <const T extends string = string, N extends number = number>(p: { sized: N }): Codec<T> & Size<N>
   (p: LenOpt): Codec<string>
   <const O extends string = string>(p: LenOpt): Codec<O>
 } = (p?: { sized?: number } & LenOpt) => {
   if (typeof p?.sized === 'number') {
     const n = p.sized
-    const tp: Sized<string, string, number> = {
+    const tp: Codec<string> & Size<number> = {
       s: n,
       e: (w, v) => w.write(n, (dv, o) => _buf(dv, o, n).set(te().encode(v))),
       d: (r) =>
@@ -287,11 +316,19 @@ export const utf8: {
 export const literal = <const O>(value: O): Literal<O> => ({ s: 0, e: () => 0, d: () => value, value })
 
 /** Wraps a codec to make its value optional, prefixed by a byte indicating presence. Note null is not undefined should use nullable instead. */
-export const optional = <D, E = D>(inner: Codec<D, E>): Opt<D | undefined, E | undefined> => ({
-  e: (w, v) => (typeof v === 'undefined' ? _u8.e(w, 0) : _u8.e(w, 1) + inner.e(w, v)),
-  d: (r) => (_u8.d(r) === 0 ? undefined : inner.d(r)),
-  optional: true,
-})
+export const optional: {
+  <D, E = D>(inner: Sized<D, E>): Opt & Sized<D | undefined, E | undefined>
+  <D, E = D>(inner: Codec<D, E>): Opt & Codec<D | undefined, E | undefined>
+} = <D, E = D>(inner: Codec<D, E>) => {
+  const e: Encoder<any>['e'] = (w, v) => (typeof v === 'undefined' ? _u8.e(w, 0) : _u8.e(w, 1) + inner.e(w, v))
+  const d: Decoder<any>['d'] = (r) => (_u8.d(r) === 0 ? undefined : inner.d(r))
+  const c: Codec<D | undefined, E | undefined> & Opt = { optional: true, e, d }
+  if (isSized(inner)) {
+    ;(c as Sized<D | undefined, E | undefined> & Opt).s = inner.s
+    return c
+  }
+  return c as any
+}
 
 /** Wraps a codec to make its value nullable, prefixed by a byte indicating presence. */
 export const nullable = <D, E = D>(inner: Codec<D, E>): Codec<D | null, E | null> => ({
@@ -299,85 +336,17 @@ export const nullable = <D, E = D>(inner: Codec<D, E>): Codec<D | null, E | null
   d: (r) => (_u8.d(r) === 0 ? null : inner.d(r)!),
 })
 
-// ---------------- Structural ----------------
-export type Shape<K extends string, S> = { kind: K; shape: S }
+// ---------------- Composite codecs ----------------
 
-/** Dynamic-length list codec */
-export type ListCodec<S extends Codec<any> = Codec<any>> = Shape<'list', { item: S; len: Codec<number> }> &
-  Codec<Decoded<S>[], Encodable<S>[]>
-
-/** Creates a dynamic-length codec for a list of items, prefixed by the list's length. */
-export const list = <S extends Codec<any>>(item: S, p?: { length?: Sized<number> }): ListCodec<S> => {
-  const len = p?.length ?? varint()
-  const e: Encoder<any>['e'] = (w, v) => {
-    let n = len.e(w, v.length)
-    for (let i = 0; i < v.length; i++) n += item.e(w, v[i]!)
-    return n
-  }
-  const d: Decoder<any>['d'] = (r) => {
-    const results = new Array(len.d(r))
-    for (let i = 0; i < results.length; i++) results[i] = r.decode(item, i)
-    return results
-  }
-  return { kind: 'list', shape: { item, len }, e, d }
-}
-
-/** Array Decoded */
-type _AD<S, L extends number> = Decoded<S>[] & { length: L }
-/** Array Encodable */
-type _AE<S, L extends number> = Encodable<S>[] & { length: L }
-
-/** Fixed-size array codec */
-export type ArrayCodec<L extends number = number, S extends Sized<any> = Sized<any>> = Shape<
-  'array',
-  { item: S; size: L }
-> &
-  Sized<_AD<S, L>, _AE<S, L>>
-
-/** Creates a fixed-size codec for a fixed-length array of fixed-size items, with no length prefix. */
-export const array = <L extends number, S extends Sized<any, any>>(size: L, item: S): ArrayCodec<L, S> => ({
-  kind: 'array',
-  shape: { item, size },
-  s: size * item.s,
-  e: (w, v) => {
-    let n = 0
-    for (let i = 0; i < size; i++) n += item.e(w, v[i]!)
-    return n
-  },
-  d: (r) => {
-    const results = new Array(size)
-    for (let i = 0; i < size; i++) results[i] = r.decode(item, i)
-    return results as any
-  },
-})
-
-/** Struct Decoded */
-type _SD<O> = Compute<
-  {
-    -readonly [K in keyof O as O[K] extends Opt<any> ? K : never]?: Decoded<O[K]>
-  } & { -readonly [K in keyof O as O[K] extends Opt<any> ? never : K]: Decoded<O[K]> }
->
-/** Struct Encodable */
-type _SE<O> = Compute<
-  {
-    -readonly [K in keyof O as O[K] extends Opt<any> ? K : never]?: Encodable<O[K]>
-  } & { -readonly [K in keyof O as O[K] extends Opt<any> ? never : K]: Encodable<O[K]> }
->
-/** Struct Shape Sized */
-type _SSS = Record<string, Sized<any, any>>
-/** Struct Shape Dynamic */
-type _SSD = Record<string, Codec<any, any>>
-
-/** Struct Codec */
-export type StructCodec<S extends _SSD> = Shape<'struct', S> & Codec<_SD<S>, _SE<S>>
-/** Struct Sized Codec */
-export type StructSizedCodec<S extends _SSS = _SSS> = Shape<'struct', S> & Sized<_SD<S>, _SE<S>>
+export type StructShape<S extends StructFields = StructFields> = Shape<'struct', S>
+export type StructCodec<S extends StructFields> = ShapeCodec<'struct', S, StructDecoded<S>, StructEncodable<S>>
+export type StructSizedCodec<S extends SizedFields> = ShapeSized<'struct', S, StructDecoded<S>, StructEncodable<S>>
 
 /** Creates a codec for an object from a shape of codecs. */
 export const struct: {
-  <const S extends _SSS>(shape: S): StructSizedCodec<S>
-  <const S extends _SSD>(shape: S): StructCodec<S>
-} = (shape: _SSD): any => {
+  <const S extends SizedFields>(shape: S): StructSizedCodec<S>
+  <const S extends StructFields>(shape: S): StructCodec<S>
+} = (shape: StructFields): any => {
   const e: Encoder<any>['e'] = (w, v) => {
     let n = 0
     for (const k in shape) n += shape[k]!.e(w, v[k])
@@ -398,37 +367,87 @@ export const struct: {
     s += shape[k]!.s
   }
 
-  const sh = shape as _SSS
+  const sh = shape as SizedFields
   const bc: StructSizedCodec<any> = { kind: 'struct', shape: sh, s, e, d }
   return bc as any
 }
 
+export type ListShape<S extends Codec<any> = Codec<any>> = Shape<'list', SeqShape<S>>
+export type ListCodec<S extends Codec<any> = Codec<any>> = ShapeCodec<'list', SeqShape<S>, Decoded<S>[], Encodable<S>[]>
+
+/** Creates a dynamic-length codec for a list of items, prefixed by the list's length. */
+export const list = <S extends Codec<any>>(item: S, p?: { length?: Codec<number> }): ListCodec<S> => {
+  const len = p?.length ?? varint()
+  const e: Encoder<any>['e'] = (w, v) => {
+    let n = len.e(w, v.length)
+    for (let i = 0; i < v.length; i++) n += item.e(w, v[i]!)
+    return n
+  }
+  const d: Decoder<any>['d'] = (r) => {
+    const results = new Array(len.d(r))
+    for (let i = 0; i < results.length; i++) results[i] = r.decode(item, i)
+    return results
+  }
+  return { kind: 'list', shape: { item, len }, e, d }
+}
+
+export type ArrayShape<L extends number = number, S extends Sized<any> = Sized<any>> = Shape<
+  'array',
+  { item: S; size: L }
+>
+export type ArrayCodec<L extends number = number, S extends Sized<any> = Sized<any>> = ShapeSized<
+  'array',
+  { item: S; size: L },
+  Decoded<S>[] & { length: L },
+  Encodable<S>[] & { length: L }
+>
+
+/** Creates a fixed-size codec for a fixed-length array of fixed-size items, with no length prefix. */
+export const array = <L extends number, S extends Sized<any, any>>(size: L, item: S): ArrayCodec<L, S> => ({
+  kind: 'array',
+  shape: { item, size },
+  s: size * item.s,
+  e: (w, v) => {
+    let n = 0
+    for (let i = 0; i < size; i++) n += item.e(w, v[i]!)
+    return n
+  },
+  d: (r) => {
+    const results = new Array(size)
+    for (let i = 0; i < size; i++) results[i] = r.decode(item, i)
+    return results as any
+  },
+})
+
 /** Creates a codec for the intersection of multiple struct schemas. */
 export const intersect: {
-  <const A extends Shape<'struct', _SSS>, const B extends Shape<'struct', _SSS>>(
+  <const A extends StructShape<SizedFields>, const B extends StructShape<SizedFields>>(
     a: A,
     b: B,
   ): StructSizedCodec<Compute<A['shape'] & B['shape']>>
-  <const A extends Shape<'struct', _SSD>, const B extends Shape<'struct', _SSD>>(
+  <const A extends StructShape<StructFields>, const B extends StructShape<StructFields>>(
     a: A,
     b: B,
   ): StructCodec<Compute<A['shape'] & B['shape']>>
-} = (a: Shape<'struct', any>, b: Shape<'struct', any>): any => struct({ ...a.shape, ...b.shape })
+} = (a: StructShape<any>, b: StructShape<any>): any => struct({ ...a.shape, ...b.shape })
 
 /** Creates a codec for a partial object, where some fields may be missing. */
-export const partial = <S extends _SSD>(
-  str: Shape<'struct', S>,
-): StructCodec<{ [K in keyof S]: Opt<Decoded<S[K]>, Encodable<S[K]>> }> =>
+export const partial = <S extends StructFields>(str: StructShape<S>): StructCodec<{ [K in keyof S]: Opt & S[K] }> =>
   struct(Object.fromEntries(Object.entries(str.shape).map(([key, value]) => [key, optional(value)]))) as any
 
-/** Tuple Decoded */
-type _TD<T> = { [K in keyof T]: Decoded<T[K]> }
-/** Tuple Encodable */
-type _TE<T> = { [K in keyof T]: Encodable<T[K]> }
-/** Tuple Codec */
-export type TupleCodec<T extends Codec<any>[]> = Shape<'tuple', T> & Codec<_TD<T>, _TE<T>>
-/** Tuple Sized Codec */
-export type TupleSizedCodec<T extends Sized<any, any>[] = Sized<any, any>[]> = Shape<'tuple', T> & Sized<_TD<T>, _TE<T>>
+export type TupleShape<T extends Codec<any>[] = Codec<any>[]> = Shape<'tuple', T>
+export type TupleCodec<T extends Codec<any>[]> = ShapeCodec<
+  'tuple',
+  T,
+  { [K in keyof T]: Decoded<T[K]> },
+  { [K in keyof T]: Encodable<T[K]> }
+>
+export type TupleSizedCodec<T extends Sized<any>[]> = ShapeSized<
+  'tuple',
+  T,
+  { [K in keyof T]: Decoded<T[K]> },
+  { [K in keyof T]: Encodable<T[K]> }
+>
 
 /** Creates a codec for a fixed-length array with elements of specific types. */
 export const tuple: {
@@ -448,33 +467,30 @@ export const tuple: {
   let s = 0
   for (const c of shape) {
     if (!isSized(c)) {
-      const s: TupleCodec<Codec<any>[]> = { kind: 'tuple', shape, e, d }
+      const s: TupleCodec<any> = { kind: 'tuple', shape, e, d }
       return s
     }
     s += c.s
   }
-  const bc: TupleSizedCodec<Sized<any>[]> = { kind: 'tuple', shape: shape as Sized<any>[], s, e, d }
+  const bc: TupleSizedCodec<any> = { kind: 'tuple', shape: shape as Sized<any>[], s, e, d }
   return bc as any
 }
 
-/** Tagged Decoded */
-type _TGD<T extends any[]> = { [K in keyof T]: Decoded<T[K]> }[number]
-/** Tagged Encodable */
-type _TGE<T extends any[]> = { [K in keyof T]: Encodable<T[K]> }[number]
-/** Tagged Shape */
-type _TS<T extends string> = Shape<'struct', { [K in T]: Literal<any> }>
-
-/** Tagged Codec */
-type TaggedCodec<T extends string, S extends _TS<T>[]> = Shape<'tagged', { tag: Codec<number>; shape: S }> &
-  Codec<_TGD<S>, _TGE<S>>
+type DiscriminatedStruct<T extends string> = StructShape<{ [K in T]: Literal<any> }>
+export type TaggedCodec<T extends string, S extends DiscriminatedStruct<T>[]> = ShapeCodec<
+  'tagged',
+  { tag: Codec<number>; shape: S },
+  { [K in keyof S]: Decoded<S[K]> }[number],
+  { [K in keyof S]: Encodable<S[K]> }[number]
+>
 
 /** Creates a codec for a taggedd union, prefixed by an integer indicating the variant. */
-export const tagged = <T extends string, const S extends _TS<T>[]>(
+export const tagged = <T extends string, const S extends DiscriminatedStruct<T>[]>(
   tag: T,
   shape: S,
   p?: { tag?: Codec<number> },
 ): TaggedCodec<T, S> => {
-  const tc = p?.tag ?? uint8()
+  const tc = p?.tag ?? _u8
   const idxm = Object.fromEntries(shape.map((s, i) => [s.shape[tag].value, i]))
   const tags = shape.map((s) => String(s.shape[tag].value))
   return {
@@ -491,11 +507,16 @@ export const tagged = <T extends string, const S extends _TS<T>[]>(
   }
 }
 
-export type MapCodec<K, V> = Shape<'map', { key: Codec<K>; value: Codec<V> }> &
-  Codec<Map<Decoded<K>, Decoded<V>>, Map<Encodable<K>, Encodable<V>>>
+export type MapShape<K extends Codec<any>, V extends Codec<any>> = Shape<'map', { key: K; value: V }>
+export type MapCodec<K extends Codec<any>, V extends Codec<any>> = ShapeCodec<
+  'map',
+  { key: K; value: V },
+  Map<Decoded<K>, Decoded<V>>,
+  Map<Encodable<K>, Encodable<V>>
+>
 
 /** Creates a codec for a `Map`, prefixed by the map's size, with separate codecs for keys and values. */
-export const map = <K, V>(key: Codec<K>, value: Codec<V>, p?: LenOpt): MapCodec<K, V> => {
+export const map = <K extends Codec<any>, V extends Codec<any>>(key: K, value: V, p?: LenOpt): MapCodec<K, V> => {
   const length = p?.length ?? varint()
   return {
     kind: 'map',
@@ -514,13 +535,19 @@ export const map = <K, V>(key: Codec<K>, value: Codec<V>, p?: LenOpt): MapCodec<
   }
 }
 
-export type SetCodec<T> = Shape<'set', { item: Codec<T> }> & Codec<Set<Decoded<T>>, Set<Encodable<T>>>
+export type SetShape<S extends Codec<any> = Codec<any>> = Shape<'set', SeqShape<S>>
+export type SetCodec<S extends Codec<any> = Codec<any>> = ShapeCodec<
+  'set',
+  SeqShape<S>,
+  Set<Decoded<S>>,
+  Set<Encodable<S>>
+>
 /** Creates a codec for a `Set`, prefixed by the set's size. */
-export const set = <T>(item: Codec<T>, p?: LenOpt): SetCodec<T> => {
+export const set = <S extends Codec<any>>(item: S, p?: LenOpt): SetCodec<S> => {
   const lc = p?.length ?? varint()
   return {
     kind: 'set',
-    shape: { item },
+    shape: { item, len: lc },
     e: (w, v) => {
       let n = lc.e(w, v.size)
       for (const it of v) n += item.e(w, it as any)
