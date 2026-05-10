@@ -59,13 +59,11 @@ export const optional: {
   <D, E = D>(inner: Codec<D, E>): Opt & Codec<D | undefined, E | undefined>
 } = <D, E = D>(inner: Codec<D, E>) => {
   const c: any = { optional: true }
-  if (isSized(inner)) {
-    const ins = (inner as Sized<any>).s
+  const ins = bin._sz(inner)
+  if (ins > 0) {
     c.e = (w: Writer, v: D | undefined) => {
       if (typeof v === 'undefined') return bin._wu8(w, 0)
-      if (w.pos + 1 + ins > w.buf.length) w.grow(1 + ins)
-      w.dv.setUint8(w.pos, 1)
-      w.pos += 1
+      bin._wPresent(w, ins)
       inner.e(w, v as E)
     }
     c.d = (r: Reader) => {
@@ -83,13 +81,11 @@ export const optional: {
 
 export const nullable = <D, E = D>(inner: Codec<D, E>): Codec<D | null, E | null> => {
   const c: any = {}
-  if (isSized(inner)) {
-    const ins = (inner as Sized<any>).s
+  const ins = bin._sz(inner)
+  if (ins > 0) {
     c.e = (w: Writer, v: D | E | null) => {
       if (v === null) return bin._wu8(w, 0)
-      if (w.pos + 1 + ins > w.buf.length) w.grow(1 + ins)
-      w.dv.setUint8(w.pos, 1)
-      w.pos += 1
+      bin._wPresent(w, ins)
       inner.e(w, v as E)
     }
     c.d = (r: Reader) => {
@@ -158,13 +154,14 @@ export const struct: {
     return { kind: 'struct', shape, s, e, d } as StructSizedCodec<any>
   }
 
-  // Mixed: pre-compute each child's static size (or 0 for dynamic) so we can
-  // pre-grow / pre-check before each sized child without re-running `isSized`.
-  const sizes: number[] = codecs.map((c) => (isSized(c) ? (c as Sized<any>).s : 0))
+  // Mixed: pre-compute each child's static size (or 0 for dynamic). The
+  // `cs &&` short-circuit avoids a function call / method dispatch for the
+  // many dynamic fields in a typical mixed struct.
+  const sizes: number[] = codecs.map(bin._sz)
   const e: Encoder<any>['e'] = (w, v) => {
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
-      if (cs > 0 && w.pos + cs > w.buf.length) w.grow(cs)
+      if (cs) bin._grow(w, cs)
       codecs[i]!.e(w, v[keys[i]!])
     }
   }
@@ -172,7 +169,7 @@ export const struct: {
     const o: any = {}
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
-      if (cs > 0) r.expected(cs)
+      if (cs) r.expected(cs)
       o[keys[i]!] = codecs[i]!.d(r)
     }
     return o
@@ -185,47 +182,30 @@ export type ListCodec<S extends Codec<any> = Codec<any>> = ShapeCodec<'list', Se
 
 export const list = <S extends Codec<any>>(item: S, p?: { length?: Codec<number> }): ListCodec<S> => {
   const len = p?.length ?? varint()
-  if (isSized(item)) {
-    const is = (item as Sized<any>).s
-    return {
-      kind: 'list',
-      shape: { item, len },
-      e: (w, v) => {
-        len.e(w, v.length)
-        const total = v.length * is
-        if (total > 0) bin._grow(w, total)
-        for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
-      },
-      d: (r) => {
-        const ln = len.d(r)
-        const total = ln * is
-        if (total > 0) r.expected(total)
-        const out = new Array(ln)
-        for (let i = 0; i < ln; i++) out[i] = item.d(r)
-        return out
-      },
-    }
-  }
-  return {
-    kind: 'list',
-    shape: { item, len },
-    e: (w, v) => {
-      len.e(w, v.length)
-      for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
-    },
-    d: (r) => {
-      const out = new Array(len.d(r))
-      for (let i = 0; i < out.length; i++) out[i] = item.d(r)
-      return out
-    },
-  }
+  if (!isSized(item)) return { kind: 'list', shape: { item, len }, e: _encList(len, item), d: _decList(len, item) }
+  return { kind: 'list', shape: { item, len }, e: _encListSized(len, item), d: _decListSized(len, item) }
 }
 
-const encodeListSized = (len: Codec<number>, item: Sized<any>) => (w: Writer, v: any[]) => {
+const _encList = (len: Codec<number>, item: Codec<any>) => (w: Writer, v: any[]) => {
   len.e(w, v.length)
-  const total = v.length * item.s
-  if (total > 0) bin._grow(w, total)
   for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
+}
+const _decList = (len: Codec<number>, item: Codec<any>) => (r: Reader) => {
+  const out = new Array(len.d(r))
+  for (let i = 0; i < out.length; i++) out[i] = item.d(r)
+  return out
+}
+const _encListSized = (len: Codec<number>, item: Sized<any>) => (w: Writer, v: any[]) => {
+  len.e(w, v.length)
+  bin._grow(w, v.length * item.s)
+  for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
+}
+const _decListSized = (len: Codec<number>, item: Sized<any>) => (r: Reader) => {
+  const ln = len.d(r)
+  r.expected(ln * item.s)
+  const out = new Array(ln)
+  for (let i = 0; i < ln; i++) out[i] = item.d(r)
+  return out
 }
 
 export type ArrayShape<L extends number = number, S extends Sized<any> = Sized<any>> = Shape<
@@ -313,11 +293,11 @@ export const tuple: {
     }
     return { kind: 'tuple', shape, s, e, d } as TupleSizedCodec<any>
   }
-  const sizes = shape.map((c) => (isSized(c) ? (c as Sized<any>).s : 0))
+  const sizes = shape.map(bin._sz)
   const e: Encoder<any>['e'] = (w, v) => {
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
-      if (cs > 0 && w.pos + cs > w.buf.length) w.grow(cs)
+      if (cs) bin._grow(w, cs)
       shape[i]!.e(w, v[i])
     }
   }
@@ -325,7 +305,7 @@ export const tuple: {
     const out: any = new Array(n)
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
-      if (cs > 0) r.expected(cs)
+      if (cs) r.expected(cs)
       out[i] = shape[i]!.d(r)
     }
     return out
@@ -348,19 +328,18 @@ export const tagged = <T extends string, const S extends DiscriminatedStruct<T>[
 ): TaggedCodec<T, S> => {
   const tc = p?.tag ?? uint8()
   const idxm = Object.fromEntries(shape.map((s, i) => [s.shape[tag].value, i]))
-  const tcSized = isSized(tc)
-  const tcS = tcSized ? (tc as Sized<any>).s : 0
+  const tcS = bin._sz(tc) // 0 if tag codec is dynamic; _grow / expected become no-ops
   return {
     kind: 'tagged',
     shape: { tag: tc, shape },
     e: (w, v) => {
       const idx = idxm[(v as any)[tag]]
-      if (tcSized && w.pos + tcS > w.buf.length) w.grow(tcS)
+      bin._grow(w, tcS)
       tc.e(w, idx)
       ;(shape[idx] as any).e(w, v)
     },
     d: (r) => {
-      if (tcSized) r.expected(tcS)
+      r.expected(tcS)
       return (shape[tc.d(r)] as any).d(r)
     },
   }
@@ -376,45 +355,33 @@ export type MapCodec<K extends Codec<any>, V extends Codec<any>> = ShapeCodec<
 
 export const map = <K extends Codec<any>, V extends Codec<any>>(key: K, value: V, p?: LenOpt): MapCodec<K, V> => {
   const length = p?.length ?? varint()
-  const kSize = isSized(key) ? (key as Sized<any>).s : 0
-  const vSize = isSized(value) ? (value as Sized<any>).s : 0
-  const pairSize = kSize + vSize
-  const bothSized = kSize > 0 && vSize > 0
+  const kSize = bin._sz(key)
+  const vSize = bin._sz(value)
+  // Bulk pre-grow / pre-check is `pairSize` per pair only when *both* sides
+  // are sized; otherwise we can't predict total size and `bulkPair` is 0.
+  const bulkPair = kSize > 0 && vSize > 0 ? kSize + vSize : 0
   return {
     kind: 'map',
     shape: { key, value },
     e: (w, v) => {
       length.e(w, v.size)
-      if (bothSized) {
-        const total = v.size * pairSize
-        if (total > 0 && w.pos + total > w.buf.length) w.grow(total)
-        for (const [k, val] of v) {
-          key.e(w, k as any)
-          value.e(w, val as any)
-        }
-      } else {
-        for (const [k, val] of v) {
-          if (kSize > 0 && w.pos + kSize > w.buf.length) w.grow(kSize)
-          key.e(w, k as any)
-          if (vSize > 0 && w.pos + vSize > w.buf.length) w.grow(vSize)
-          value.e(w, val as any)
-        }
+      bin._grow(w, v.size * bulkPair) // 0 if either side is dynamic → no-op
+      for (const [k, val] of v) {
+        bin._grow(w, kSize)
+        key.e(w, k as any)
+        bin._grow(w, vSize)
+        value.e(w, val as any)
       }
     },
     d: (r) => {
       const len = length.d(r)
+      r.expected(len * bulkPair)
       const out = new Map<any, any>()
-      if (bothSized) {
-        const total = len * pairSize
-        if (total > 0) r.expected(total)
-        for (let i = 0; i < len; i++) out.set(key.d(r), value.d(r))
-      } else {
-        for (let i = 0; i < len; i++) {
-          if (kSize > 0) r.expected(kSize)
-          const k = key.d(r)
-          if (vSize > 0) r.expected(vSize)
-          out.set(k, value.d(r))
-        }
+      for (let i = 0; i < len; i++) {
+        r.expected(kSize)
+        const k = key.d(r)
+        r.expected(vSize)
+        out.set(k, value.d(r))
       }
       return out
     },
@@ -431,26 +398,19 @@ export type SetCodec<S extends Codec<any> = Codec<any>> = ShapeCodec<
 
 export const set = <S extends Codec<any>>(item: S, p?: LenOpt): SetCodec<S> => {
   const lc = p?.length ?? varint()
-  const itemSized = isSized(item)
-  const is = itemSized ? (item as Sized<any>).s : 0
+  const is = bin._sz(item) // 0 if item is dynamic → bulk grow / check are no-ops
   return {
     kind: 'set',
     shape: { item, len: lc },
     e: (w, v) => {
       lc.e(w, v.size)
-      if (itemSized) {
-        const total = v.size * is
-        if (total > 0 && w.pos + total > w.buf.length) w.grow(total)
-      }
+      bin._grow(w, v.size * is)
       for (const it of v) item.e(w, it as any)
     },
     d: (r) => {
       const len = lc.d(r)
+      r.expected(len * is)
       const out = new Set<any>()
-      if (itemSized) {
-        const total = len * is
-        if (total > 0) r.expected(total)
-      }
       for (let i = 0; i < len; i++) out.add(item.d(r) as any)
       return out
     },
@@ -463,15 +423,12 @@ export const lazy = <D, E = D>(fn: () => Codec<D, E>): Codec<D, E> => {
   return {
     e: (w, v) => {
       const c = get()
-      if ('s' in c) {
-        const s = (c as any).s as number
-        if (w.pos + s > w.buf.length) w.grow(s)
-      }
+      bin._grow(w, bin._sz(c))
       c.e(w, v)
     },
     d: (r) => {
       const c = get()
-      if ('s' in c) r.expected((c as any).s as number)
+      r.expected(bin._sz(c))
       return c.d(r) as D
     },
   }

@@ -1,6 +1,22 @@
 import { Codec, isSized, Reader, Scalar, Sized, Writer } from './types.js'
 
+/** Static byte size of `c`, or 0 if `c` is dynamic. Construction-time helper
+ * for composites that need per-child pre-grow / pre-check sizes. */
+export const _sz = (c: Codec<any>): number => (isSized(c) ? (c as Sized<any>).s : 0)
+
+/** Pre-grow the writer if it doesn't have `n` bytes free. Safe for `n === 0`
+ * (the comparison `pos + 0 > buf.length` is always false), so callers can
+ * pass a precomputed size that may be zero without an outer `if` guard. */
 export const _grow = (w: Writer, n: number) => w.pos + n > w.buf.length && w.grow(n)
+
+/** Write a 1-byte "present" marker (`1`) for an optional/nullable codec
+ * whose inner is sized; pre-grows for the marker AND the inner payload in a
+ * single check. */
+export const _wPresent = (w: Writer, ins: number) => {
+  if (w.pos + 1 + ins > w.buf.length) w.grow(1 + ins)
+  w.dv.setUint8(w.pos, 1)
+  w.pos += 1
+}
 
 export const _wu8 = (w: Writer, v: number) => {
   if (w.pos + 1 > w.buf.length) w.grow(1)
