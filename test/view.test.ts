@@ -88,6 +88,7 @@ describe('view: list (dynamic)', () => {
   const c = b.list(b.uint16())
   it('reads items and length', () => {
     const vw = b.view(c, b.encode(c, [1, 2, 3, 4, 5]))
+
     expect(vw.length).toBe(5)
     expect([...vw]).toEqual([1, 2, 3, 4, 5])
   })

@@ -1,0 +1,259 @@
+import { describe, it, expect } from 'vitest'
+import * as b from '../src/index.js'
+
+describe('lens: scalar leaf', () => {
+  const L = b.lens(b.uint16())
+  it('reads / writes / exposes offset+size', () => {
+    expect(L.offset).toBe(0)
+    expect(L.size).toBe(2)
+    const buf = b.encode(b.uint16(), 0x1234)
+    expect(L.read(buf)).toBe(0x1234)
+    L.write(buf, 0xbeef)
+    expect(L.read(buf)).toBe(0xbeef)
+  })
+})
+
+describe('lens: struct', () => {
+  const c = b.struct({ a: b.uint8(), b: b.uint16(), c: b.int32() })
+  const L = b.lens(c)
+
+  it('precomputes offsets / sizes', () => {
+    expect(L.a.offset).toBe(0)
+    expect(L.a.size).toBe(1)
+    expect(L.b.offset).toBe(1)
+    expect(L.b.size).toBe(2)
+    expect(L.c.offset).toBe(3)
+    expect(L.c.size).toBe(4)
+    expect(L.size).toBe(7)
+  })
+
+  it('reads scalar fields', () => {
+    const buf = b.encode(c, { a: 1, b: 0x1234, c: -42 })
+    expect(L.a.read(buf)).toBe(1)
+    expect(L.b.read(buf)).toBe(0x1234)
+    expect(L.c.read(buf)).toBe(-42)
+  })
+
+  it('writes scalar fields', () => {
+    const buf = b.encode(c, { a: 1, b: 0x1234, c: -42 })
+    L.a.write(buf, 9)
+    L.b.write(buf, 0xbeef)
+    L.c.write(buf, 7)
+    expect(b.decode(c, buf)[0]).toEqual({ a: 9, b: 0xbeef, c: 7 })
+  })
+
+  it('whole-struct read and write', () => {
+    const buf = b.encode(c, { a: 1, b: 2, c: 3 })
+    expect(L.read(buf)).toEqual({ a: 1, b: 2, c: 3 })
+    L.write(buf, { a: 9, b: 8, c: -7 })
+    expect(b.decode(c, buf)[0]).toEqual({ a: 9, b: 8, c: -7 })
+  })
+
+  it('honours base offset', () => {
+    const buf = new Uint8Array(c.s + 4)
+    b.encodeInto(c, { a: 1, b: 0x1234, c: -42 }, buf, 4)
+    expect(L.a.read(buf, 4)).toBe(1)
+    expect(L.b.read(buf, 4)).toBe(0x1234)
+  })
+})
+
+describe('lens: nested structs', () => {
+  const c = b.struct({
+    head: b.struct({ a: b.uint8(), b: b.uint8() }),
+    tail: b.struct({ x: b.uint16(), y: b.uint16() }),
+  })
+  const L = b.lens(c)
+
+  it('drills into nested fields', () => {
+    const buf = b.encode(c, { head: { a: 1, b: 2 }, tail: { x: 100, y: 200 } })
+    expect(L.head.a.read(buf)).toBe(1)
+    expect(L.head.b.read(buf)).toBe(2)
+    expect(L.tail.y.read(buf)).toBe(200)
+  })
+
+  it('writes via nested leaf setter', () => {
+    const buf = b.encode(c, { head: { a: 1, b: 2 }, tail: { x: 100, y: 200 } })
+    L.head.a.write(buf, 9)
+    L.tail.x.write(buf, 0xabcd)
+    expect(b.decode(c, buf)[0]).toEqual({ head: { a: 9, b: 2 }, tail: { x: 0xabcd, y: 200 } })
+  })
+
+  it('reads/writes nested struct as a whole', () => {
+    const buf = b.encode(c, { head: { a: 1, b: 2 }, tail: { x: 100, y: 200 } })
+    expect(L.head.read(buf)).toEqual({ a: 1, b: 2 })
+    L.tail.write(buf, { x: 1, y: 2 })
+    expect(b.decode(c, buf)[0]).toEqual({ head: { a: 1, b: 2 }, tail: { x: 1, y: 2 } })
+  })
+})
+
+describe('lens: tuple', () => {
+  const c = b.tuple(b.uint8(), b.uint16(), b.int32())
+  const L = b.lens(c)
+
+  it('exposes indexed lenses + length', () => {
+    expect(L.length).toBe(3)
+    expect(L[0]!.offset).toBe(0)
+    expect(L[1]!.offset).toBe(1)
+    expect(L[2]!.offset).toBe(3)
+  })
+
+  it('reads / writes by index', () => {
+    const buf = b.encode(c, [1, 2, 3])
+    expect(L[0]!.read(buf)).toBe(1)
+    expect(L[1]!.read(buf)).toBe(2)
+    expect(L[2]!.read(buf)).toBe(3)
+    L[1]!.write(buf, 0x4242)
+    expect(b.decode(c, buf)[0]).toEqual([1, 0x4242, 3])
+  })
+})
+
+describe('lens: array (fixed)', () => {
+  const c = b.array(4, b.uint16())
+  const L = b.lens(c)
+
+  it('caches per-index lenses', () => {
+    expect(L.length).toBe(4)
+    expect(L.at(0).offset).toBe(0)
+    expect(L.at(2).offset).toBe(4)
+    expect(L.at(2)).toBe(L.at(2)) // cache returns same ref
+  })
+
+  it('reads / writes by index', () => {
+    const buf = b.encode(c, [10, 20, 30, 40])
+    expect(L.at(0).read(buf)).toBe(10)
+    expect(L.at(3).read(buf)).toBe(40)
+    L.at(2).write(buf, 999)
+    expect(b.decode(c, buf)[0]).toEqual([10, 20, 999, 40])
+  })
+
+  it('throws on out-of-bounds index', () => {
+    expect(() => L.at(-1)).toThrow(RangeError)
+    expect(() => L.at(4)).toThrow(RangeError)
+  })
+})
+
+describe('lens: array of structs', () => {
+  const item = b.struct({ x: b.uint8(), y: b.uint8() })
+  const c = b.array(3, item)
+  const L = b.lens(c)
+
+  it('drills into struct via at(i).<field>', () => {
+    const buf = b.encode(c, [
+      { x: 1, y: 2 },
+      { x: 3, y: 4 },
+      { x: 5, y: 6 },
+    ])
+    expect(L.at(1).x.read(buf)).toBe(3)
+    expect(L.at(2).y.read(buf)).toBe(6)
+    L.at(1).x.write(buf, 99)
+    expect(b.decode(c, buf)[0]).toEqual([
+      { x: 1, y: 2 },
+      { x: 99, y: 4 },
+      { x: 5, y: 6 },
+    ])
+  })
+})
+
+describe('lens: list of sized', () => {
+  const c = b.list(b.uint16())
+  const L = b.lens(c)
+
+  it('whole-list read/write', () => {
+    const buf = b.encode(c, [10, 20, 30])
+    expect(L.read(buf)).toEqual([10, 20, 30])
+    L.write(buf, [1, 2, 3])
+    expect(b.decode(c, buf)[0]).toEqual([1, 2, 3])
+  })
+
+  it('rejects whole-list write of different length', () => {
+    const buf = b.encode(c, [1, 2, 3])
+    expect(() => L.write(buf, [1, 2])).toThrow(RangeError)
+    expect(() => L.write(buf, [1, 2, 3, 4])).toThrow(RangeError)
+  })
+
+  it('bind() returns a per-buffer handle for repeat access', () => {
+    const buf = b.encode(c, [10, 20, 30, 40, 50])
+    const bound = L.bind(buf)
+    expect(bound.length).toBe(5)
+    expect(bound.at(0)).toBe(10)
+    expect(bound.at(4)).toBe(50)
+    bound.set(2, 999)
+    expect(b.decode(c, buf)[0]).toEqual([10, 20, 999, 40, 50])
+  })
+
+  it('forEach + toArray', () => {
+    const buf = b.encode(c, [1, 2, 3])
+    const bound = L.bind(buf)
+    const seen: number[] = []
+    bound.forEach((v, i) => seen.push(v + i))
+    expect(seen).toEqual([1, 3, 5])
+    expect(bound.toArray()).toEqual([1, 2, 3])
+  })
+
+  it('out-of-bounds at()/set() throws', () => {
+    const buf = b.encode(c, [1, 2, 3])
+    const bound = L.bind(buf)
+    expect(() => bound.at(3)).toThrow(RangeError)
+    expect(() => bound.set(-1, 0)).toThrow(RangeError)
+  })
+})
+
+describe('lens: list of structs', () => {
+  const item = b.struct({ k: b.uint8(), v: b.uint16() })
+  const c = b.list(item)
+  const L = b.lens(c)
+
+  it('bound.at returns decoded struct', () => {
+    const buf = b.encode(c, [
+      { k: 1, v: 10 },
+      { k: 2, v: 20 },
+    ])
+    const bound = L.bind(buf)
+    expect(bound.at(0)).toEqual({ k: 1, v: 10 })
+    expect(bound.at(1)).toEqual({ k: 2, v: 20 })
+  })
+
+  it('bound.set writes whole struct at index', () => {
+    const buf = b.encode(c, [
+      { k: 1, v: 10 },
+      { k: 2, v: 20 },
+    ])
+    L.bind(buf).set(1, { k: 9, v: 99 })
+    expect(b.decode(c, buf)[0]).toEqual([
+      { k: 1, v: 10 },
+      { k: 9, v: 99 },
+    ])
+  })
+})
+
+describe('lens: set of sized', () => {
+  const c = b.set(b.uint16())
+  const L = b.lens(c)
+
+  it('reads as Set, writes same cardinality', () => {
+    const buf = b.encode(c, new Set([1, 2, 3]))
+    expect([...L.read(buf)]).toEqual([1, 2, 3])
+    L.write(buf, new Set([10, 20, 30]))
+    expect([...b.decode(c, buf)[0]]).toEqual([10, 20, 30])
+  })
+
+  it('rejects set write of different cardinality', () => {
+    const buf = b.encode(c, new Set([1, 2, 3]))
+    expect(() => L.write(buf, new Set([1, 2]))).toThrow(RangeError)
+  })
+})
+
+describe('lens: construction errors', () => {
+  it('rejects struct with dynamic field', () => {
+    expect(() => b.lens(b.struct({ a: b.uint8(), name: b.utf8() }))).toThrow(TypeError)
+  })
+
+  it('rejects tuple with dynamic element', () => {
+    expect(() => b.lens(b.tuple(b.uint8(), b.utf8()))).toThrow(TypeError)
+  })
+
+  it('rejects array of dynamic items at construction time', () => {
+    // typings prevent array(N, dynamic), but verify the runtime guard
+    expect(() => b.lens({ kind: 'array', shape: { item: b.utf8(), size: 3 } } as any)).toThrow(TypeError)
+  })
+})

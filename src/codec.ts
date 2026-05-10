@@ -85,8 +85,7 @@ export const nullable = <D, E = D>(inner: T.Codec<D, E>): T.Codec<D | null, E | 
   return c
 }
 
-// ---------------- Composite codecs ----------------
-
+// ---------------- Struct codecs ----------------
 type Compute<T> = { [K in keyof T]: T[K] } & {}
 type StructFields = Record<string, T.Codec<any>>
 type SizedFields = Record<string, T.Sized<any>>
@@ -102,8 +101,8 @@ type StructEncodable<S> = Compute<
 >
 
 export type StructShape<S extends StructFields = StructFields> = T.Shape<'struct', S>
-export type StructCodec<S extends StructFields> = T.ShapeCodec<'struct', S, StructDecoded<S>, StructEncodable<S>>
-export type StructSizedCodec<S extends SizedFields> = T.ShapeSized<'struct', S, StructDecoded<S>, StructEncodable<S>>
+export type StructCodec<S extends StructFields> = StructShape<S> & T.Codec<StructDecoded<S>, StructEncodable<S>>
+export type StructSizedCodec<S extends SizedFields> = StructShape<S> & T.Sized<StructDecoded<S>, StructEncodable<S>>
 
 export const struct: {
   <const S extends SizedFields>(shape: S): StructSizedCodec<S>
@@ -175,12 +174,7 @@ export const struct: {
 }
 
 export type ListShape<S extends T.Codec<any> = T.Codec<any>> = T.Shape<'list', T.SeqShape<S>>
-export type ListCodec<S extends T.Codec<any> = T.Codec<any>> = T.ShapeCodec<
-  'list',
-  T.SeqShape<S>,
-  T.Decoded<S>[],
-  T.Encodable<S>[]
->
+export type ListCodec<S extends T.Codec<any> = T.Codec<any>> = ListShape<S> & T.Codec<T.Decoded<S>[], T.Encodable<S>[]>
 
 export const list = <S extends T.Codec<any>>(item: S, p?: { length?: T.Codec<number> }): ListCodec<S> => {
   const len = p?.length ?? varint()
@@ -222,12 +216,8 @@ export type ArrayShape<L extends number = number, S extends T.Sized<any> = T.Siz
   'array',
   { item: S; size: L }
 >
-export type ArrayCodec<L extends number = number, S extends T.Sized<any> = T.Sized<any>> = T.ShapeSized<
-  'array',
-  { item: S; size: L },
-  T.Decoded<S>[] & { length: L },
-  T.Encodable<S>[] & { length: L }
->
+export type ArrayCodec<L extends number = number, S extends T.Sized<any> = T.Sized<any>> = ArrayShape<L, S> &
+  T.Sized<T.Decoded<S>[] & { length: L }, T.Encodable<S>[] & { length: L }>
 
 export const array = <L extends number, S extends T.Sized<any, any>>(size: L, item: S): ArrayCodec<L, S> => {
   const total = size * item.s
@@ -268,18 +258,10 @@ export const partial = <S extends StructFields>(str: StructShape<S>): StructCode
   struct(Object.fromEntries(Object.entries(str.shape).map(([k, v]) => [k, optional(v)]))) as any
 
 export type TupleShape<T extends T.Codec<any>[] = T.Codec<any>[]> = T.Shape<'tuple', T>
-export type TupleCodec<T extends T.Codec<any>[]> = T.ShapeCodec<
-  'tuple',
-  T,
-  { [K in keyof T]: T.Decoded<T[K]> },
-  { [K in keyof T]: T.Encodable<T[K]> }
->
-export type TupleSizedCodec<T extends T.Sized<any>[]> = T.ShapeSized<
-  'tuple',
-  T,
-  { [K in keyof T]: T.Decoded<T[K]> },
-  { [K in keyof T]: T.Encodable<T[K]> }
->
+export type TupleCodec<T extends T.Codec<any>[]> = TupleShape<T> &
+  T.Codec<{ [K in keyof T]: T.Decoded<T[K]> }, { [K in keyof T]: T.Encodable<T[K]> }>
+export type TupleSizedCodec<T extends T.Sized<any>[]> = TupleShape<T> &
+  T.Sized<{ [K in keyof T]: T.Decoded<T[K]> }, { [K in keyof T]: T.Encodable<T[K]> }>
 
 export const tuple: {
   <const T extends T.Sized<any, any>[]>(...shape: T): TupleSizedCodec<T>
@@ -339,12 +321,12 @@ export const tuple: {
 }
 
 type DiscriminatedStruct<T extends string> = StructShape<{ [K in T]: T.Literal<any> }>
-export type TaggedCodec<T extends string, S extends DiscriminatedStruct<T>[]> = T.ShapeCodec<
+export type TaggedShape<T extends string, S extends DiscriminatedStruct<T>[]> = T.Shape<
   'tagged',
-  { tag: T.Codec<number>; shape: S },
-  { [K in keyof S]: T.Decoded<S[K]> }[number],
-  { [K in keyof S]: T.Encodable<S[K]> }[number]
+  { tag: T.Codec<number>; shape: S }
 >
+export type TaggedCodec<T extends string, S extends DiscriminatedStruct<T>[]> = TaggedShape<T, S> &
+  T.Codec<{ [K in keyof S]: T.Decoded<S[K]> }[number], { [K in keyof S]: T.Encodable<S[K]> }[number]>
 
 export const tagged = <T extends string, const S extends DiscriminatedStruct<T>[]>(
   tag: T,
@@ -376,12 +358,8 @@ export const tagged = <T extends string, const S extends DiscriminatedStruct<T>[
 }
 
 export type MapShape<K extends T.Codec<any>, V extends T.Codec<any>> = T.Shape<'map', { key: K; value: V }>
-export type MapCodec<K extends T.Codec<any>, V extends T.Codec<any>> = T.ShapeCodec<
-  'map',
-  { key: K; value: V },
-  Map<T.Decoded<K>, T.Decoded<V>>,
-  Map<T.Encodable<K>, T.Encodable<V>>
->
+export type MapCodec<K extends T.Codec<any>, V extends T.Codec<any>> = MapShape<K, V> &
+  T.Codec<Map<T.Decoded<K>, T.Decoded<V>>, Map<T.Encodable<K>, T.Encodable<V>>>
 
 export const map = <K extends T.Codec<any>, V extends T.Codec<any>>(key: K, value: V, p?: LenOpt): MapCodec<K, V> => {
   const length = p?.length ?? varint()
@@ -427,12 +405,8 @@ export const map = <K extends T.Codec<any>, V extends T.Codec<any>>(key: K, valu
 }
 
 export type SetShape<S extends T.Codec<any> = T.Codec<any>> = T.Shape<'set', T.SeqShape<S>>
-export type SetCodec<S extends T.Codec<any> = T.Codec<any>> = T.ShapeCodec<
-  'set',
-  T.SeqShape<S>,
-  Set<T.Decoded<S>>,
-  Set<T.Encodable<S>>
->
+export type SetCodec<S extends T.Codec<any> = T.Codec<any>> = SetShape<S> &
+  T.Codec<Set<T.Decoded<S>>, Set<T.Encodable<S>>>
 
 export const set = <S extends T.Codec<any>>(item: S, p?: LenOpt): SetCodec<S> => {
   const lc = p?.length ?? varint()
