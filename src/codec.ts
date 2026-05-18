@@ -3,69 +3,271 @@ import * as Bin from './bin.js'
 
 import { traceChild } from './rw.js'
 
+/** Factory for a fixed-size scalar codec; pass type args to refine the decoded/encodable types. */
 type Scalar<S extends number, V = number> = {
   (): T.Sized<V, V, S>
   <D extends V = V, E = D>(): T.Sized<D, E, S>
 }
-type ScalarLe<S extends number, V = number> = {
+/** Like `Scalar` but accepts an endianness flag; `le=true` selects little-endian (default is big-endian). */
+type ScalarEndian<S extends number, V = number> = {
   (le?: boolean): T.Sized<V, V, S>
   <D extends V = V, E = D>(le?: boolean): T.Sized<D, E, S>
 }
 
 /** 1-byte boolean */
 export const bool: Scalar<1, boolean> = (): T.Sized<boolean, boolean, 1> => Bin._bool as any
-/** 1-byte unsigned integer */
-export const uint8: Scalar<1, number> = (): T.Sized<number, number, 1> => Bin._u8c as any
-/** 1-byte signed integer */
-export const int8: Scalar<1, number> = (): T.Sized<number, number, 1> => Bin._i8c as any
-/** 2-byte unsigned integer */
-export const uint16: ScalarLe<2, number> = (le?: boolean): T.Sized<number, number, 2> =>
-  (le ? Bin._u16Le : Bin._u16Be) as any
-/** 2-byte signed integer */
-export const int16: ScalarLe<2, number> = (le?: boolean): T.Sized<number, number, 2> =>
-  (le ? Bin._i16Le : Bin._i16Be) as any
-/** 4-byte unsigned integer */
-export const uint32: ScalarLe<4, number> = (le?: boolean): T.Sized<number, number, 4> =>
-  (le ? Bin._u32Le : Bin._u32Be) as any
-/** 4-byte signed integer */
-export const int32: ScalarLe<4, number> = (le?: boolean): T.Sized<number, number, 4> =>
-  (le ? Bin._i32Le : Bin._i32Be) as any
-/** 4-byte float */
-export const float32: ScalarLe<4, number> = (le?: boolean): T.Sized<number, number, 4> =>
-  (le ? Bin._f32Le : Bin._f32Be) as any
-/** 8-byte signed integer */
-export const bigInt64: ScalarLe<8, bigint> = (le?: boolean): T.Sized<bigint, bigint, 8> =>
-  le ? Bin._bi64Le : Bin._bi64Be
-/** 8-byte unsigned integer */
-export const bigUint64: ScalarLe<8, bigint> = (le?: boolean): T.Sized<bigint, bigint, 8> =>
-  (le ? Bin._bu64Le : Bin._bu64Be) as any
-/** 8-byte float */
-export const float64: ScalarLe<8, number> = (le?: boolean): T.Sized<number, number, 8> =>
-  (le ? Bin._f64Le : Bin._f64Be) as any
-/** LEB128, 1–5 bytes */
-export const varint: ScalarLe<1, number> = (): T.Sized<number, number, 1> => Bin._varint as any
 
-type LenOpt = { length?: T.Codec<number> }
-/** Length-prefixed bytes; pass `{ size }` for fixed-width, `{ pad: true }` to zero-pad shorter inputs. */
-export const bytes: {
-  (): T.Codec<Uint8Array>
-  <const N extends number = number>(p: { size: N; pad?: boolean }): T.Sized<Uint8Array, Uint8Array, N>
-  (p: LenOpt): T.Codec<Uint8Array>
-} = (p?: { size?: number; pad?: boolean } & LenOpt) => {
-  if (typeof p?.size === 'number') return Bin._sizedBytes(p.size, p.pad)
-  return Bin._lpBytes(p?.length ?? varint()) as any
+/** 1-byte unsigned integer */
+export const u8: Scalar<1, number> = (): T.Sized<number, number, 1> => Bin._u8c as any
+
+/** 1-byte signed integer */
+export const i8: Scalar<1, number> = (): T.Sized<number, number, 1> => Bin._i8c as any
+
+/** 2-byte unsigned integer */
+export const u16: ScalarEndian<2, number> = (le?: boolean): T.Sized<number, number, 2> =>
+  (le ? Bin._u16Le : Bin._u16Be) as any
+
+/** 2-byte signed integer */
+export const i16: ScalarEndian<2, number> = (le?: boolean): T.Sized<number, number, 2> =>
+  (le ? Bin._i16Le : Bin._i16Be) as any
+
+/** 4-byte unsigned integer */
+export const u32: ScalarEndian<4, number> = (le?: boolean): T.Sized<number, number, 4> =>
+  (le ? Bin._u32Le : Bin._u32Be) as any
+
+/** 4-byte signed integer */
+export const i32: ScalarEndian<4, number> = (le?: boolean): T.Sized<number, number, 4> =>
+  (le ? Bin._i32Le : Bin._i32Be) as any
+
+/** 4-byte float */
+export const f32: ScalarEndian<4, number> = (le?: boolean): T.Sized<number, number, 4> =>
+  (le ? Bin._f32Le : Bin._f32Be) as any
+
+/** 8-byte signed integer */
+export const i64: ScalarEndian<8, bigint> = (le?: boolean): T.Sized<bigint, bigint, 8> =>
+  le ? Bin._bi64Le : Bin._bi64Be
+
+/** 8-byte unsigned integer */
+export const u64: ScalarEndian<8, bigint> = (le?: boolean): T.Sized<bigint, bigint, 8> =>
+  (le ? Bin._bu64Le : Bin._bu64Be) as any
+
+/** 8-byte float */
+export const f64: ScalarEndian<8, number> = (le?: boolean): T.Sized<number, number, 8> =>
+  (le ? Bin._f64Le : Bin._f64Be) as any
+
+/** LEB128, 1–5 bytes */
+export const varint = (): T.Codec<number> => Bin._varint
+
+/** Wraps `inner` in a fixed `size`-byte slot; throws on any length mismatch — use `padded` to zero-fill short writes. */
+export const sized = <D, E, const N extends number>(inner: T.Codec<D, E>, size: N): T.Sized<D, E, N> => {
+  if (size < 0 || !Number.isInteger(size))
+    throw new RangeError(`sized: size must be a non-negative integer (got ${size})`)
+  const innerS = Bin._sz(inner)
+  if (innerS > size) {
+    throw new RangeError(`sized: inner codec size ${innerS} exceeds slot size ${size}`)
+  }
+  return {
+    s: size,
+    e: (w, v) => {
+      const start = w.pos
+      inner.e(w, v)
+      const written = w.pos - start
+      if (written !== size) {
+        throw new RangeError(`sized: encoded ${written} bytes ≠ slot size ${size} (use padded to zero-fill)`)
+      }
+    },
+    d: (r) => {
+      const start = r.pos
+      const savedEnd = r.end
+      r.end = start + size
+      try {
+        const v = inner.d(r)
+        r.pos = start + size
+        return v
+      } finally {
+        r.end = savedEnd
+      }
+    },
+  }
 }
 
-/** UTF-8 string codec; pass `{ size }` for fixed-width, `{ pad: true }` to zero-pad shorter inputs. */
-export const utf8: {
-  (): T.Codec<string>
-  <const T extends string = string>(): T.Codec<T>
-  <const N extends number = number>(p: { size: N; pad?: boolean }): T.Sized<string, string, N>
-  <const T extends string = string, N extends number = number>(p: { size: N; pad?: boolean }): T.Sized<T, T, N>
-  (p: LenOpt): T.Codec<string>
-} = (p?: { size?: number; pad?: boolean } & LenOpt) => {
-  if (typeof p?.size === 'number') return Bin._sizedUtf8(p.size, p.pad)
-  return Bin._lpUtf8(p?.length ?? varint()) as any
+/** Zero-pads a codec to a fixed size. */
+export const padded = <D, E>(inner: T.Codec<D, E>, size: number): T.Sized<D, E, number> => {
+  const innerS = Bin._sz(inner)
+  if (innerS > size) throw new RangeError(`padded: inner size ${innerS} > ${size}`)
+  return {
+    s: size,
+    e: (w, v) => {
+      const start = w.pos
+      inner.e(w, v)
+      const written = w.pos - start
+      if (written > size) throw new RangeError(`padded: encoded ${written} > ${size}`)
+      if (written < size) {
+        w.buf.fill(0, w.pos, start + size)
+        w.pos = start + size
+      }
+    },
+    d: (r) => {
+      const start = r.pos
+      const savedEnd = r.end
+      r.end = start + size
+      try {
+        const v = inner.d(r)
+        r.pos = start + size
+        return v
+      } finally {
+        r.end = savedEnd
+      }
+    },
+  }
+}
+
+/** Option carrying a custom length-prefix codec (defaults to `varint`). */
+export type LenOpt = { length?: T.Codec<number> }
+
+/** Length-prefixed codec; pass `{ length }` for a custom length codec. */
+export const framed = <D, E>(inner: T.Codec<D, E>, p?: LenOpt): T.Codec<D, E> => {
+  const lc = p?.length ?? varint()
+  const innerS = Bin._sz(inner)
+  const lcSized = Bin.isSized(lc)
+  const lcS = lcSized ? (lc as T.Sized<number, number, number>).s : 0
+  const maxLen = lcSized ? lcS : 5
+  const lenCap = Bin._lenMax(lc)
+
+  const decode = (r: T.Reader) => {
+    const n = lc.d(r)
+    r.expected(n)
+    const savedEnd = r.end,
+      frameEnd = r.pos + n
+    r.end = frameEnd
+    try {
+      const v = inner.d(r)
+      r.pos = frameEnd
+      return v
+    } finally {
+      r.end = savedEnd
+    }
+  }
+
+  if (innerS > 0) {
+    return {
+      e: (w, v) => {
+        if (innerS > lenCap) throw new RangeError(`framed: payload length ${innerS} exceeds length codec max ${lenCap}`)
+        if (lcSized) Bin._grow(w, lcS)
+        lc.e(w, innerS)
+        Bin._grow(w, innerS)
+        inner.e(w, v)
+      },
+      d: decode,
+    }
+  }
+
+  // Dynamic inner: reserve a worst-case prefix gap, encode the payload, write the
+  // real length, and slide the payload tight if the prefix turned out shorter.
+  return {
+    e: (w, v) => {
+      const start = w.pos
+      w.grow(maxLen)
+      const tmpStart = start + maxLen
+      w.pos = tmpStart
+      inner.e(w, v)
+      const written = w.pos - tmpStart
+      if (written > lenCap) {
+        throw new RangeError(`framed: payload length ${written} exceeds length codec max ${lenCap}`)
+      }
+      w.pos = start
+      lc.e(w, written)
+      const lcBytes = w.pos - start
+      if (lcBytes !== maxLen) w.buf.copyWithin(w.pos, tmpStart, tmpStart + written)
+      w.pos += written
+    },
+    d: decode,
+  }
+}
+
+const HOST_LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
+
+type TypedArrayCtor =
+  | Uint8ArrayConstructor
+  | Int8ArrayConstructor
+  | Uint16ArrayConstructor
+  | Int16ArrayConstructor
+  | Uint32ArrayConstructor
+  | Int32ArrayConstructor
+  | Float32ArrayConstructor
+  | Float64ArrayConstructor
+  | BigInt64ArrayConstructor
+  | BigUint64ArrayConstructor
+
+const BPE = new Map<TypedArrayCtor, number>([
+  [Uint8Array, 1],
+  [Int8Array, 1],
+  [Uint16Array, 2],
+  [Int16Array, 2],
+  [Uint32Array, 4],
+  [Int32Array, 4],
+  [Float32Array, 4],
+  [Float64Array, 8],
+  [BigInt64Array, 8],
+  [BigUint64Array, 8],
+])
+
+// In-place byte swap. Cheaper than per-element DataView when host ≠ wire.
+const swap = (b: Uint8Array, n: number) => {
+  if (n < 2) return
+  for (let i = 0; i < b.length; i += n)
+    for (let j = 0, k = n - 1; j < k; j++, k--) {
+      const t = b[i + j]!
+      b[i + j] = b[i + k]!
+      b[i + k] = t
+    }
+}
+
+/**
+ * Codec for a numeric `TypedArray` (e.g. `Uint16Array`); endianness defaults to little-endian.
+ *
+ * Unsized on the wire — decode consumes all remaining bytes in the frame. Wrap in `framed`/`sized` to delimit.
+ */
+export const typed = <Ctor extends TypedArrayCtor>(
+  Ctor: Ctor,
+  littleEndian?: boolean,
+): T.GreedyCodec<InstanceType<Ctor>> => {
+  const bpe = BPE.get(Ctor)!
+  const le = littleEndian ?? true
+  const needsSwap = HOST_LE !== le && bpe > 1
+  return {
+    greedy: true,
+    e: (w, v) => {
+      const byteLen = v.length * bpe
+      Bin._grow(w, byteLen)
+      w.buf.set(new Uint8Array(v.buffer, v.byteOffset, byteLen), w.pos)
+      if (needsSwap) swap(w.buf.subarray(w.pos, w.pos + byteLen), bpe)
+      w.pos += byteLen
+    },
+    d: (r) => {
+      const copy = r.buf.slice(r.pos, r.end)
+      if (needsSwap) swap(copy, bpe)
+      r.pos = r.end
+      return new Ctor(copy.buffer) as InstanceType<Ctor>
+    },
+  }
+}
+
+/** Raw UTF-8 string codec without a length prefix; decode consumes all remaining bytes in the frame. */
+export const rawUtf8 = (): T.GreedyCodec<string> => Bin._utf8
+
+/**
+ * Length-prefixed UTF-8 string codec; defaults to a `varint` length, override via `{ length }`.
+ *
+ * Specialized over `framed(rawUtf8())` — `_lpUtf8` fuses the worst-case grow with `encodeInto`
+ * to avoid the extra capacity check and indirect call that `_utf8.e` adds.
+ */
+export const utf8 = (p?: LenOpt): T.Codec<string> => Bin._lpUtf8(p?.length ?? varint())
+
+/** UTF-8 string codec that strips trailing NUL bytes on decode; pair with `sized`/`padded` for C-style fixed slots. */
+export const cstr = (): T.GreedyCodec<string> => {
+  const R = /\0+$/
+  return { greedy: true, e: Bin._utf8.e, d: (r) => Bin._utf8.d(r).replace(R, '') }
 }
 
 /** Zero-byte codec that always decodes to `value`; useful as a tag in `tagged`. */
@@ -95,6 +297,26 @@ export const union = <const T extends readonly T.Literal<any>[]>(
         throw new RangeError(`union: tag index ${i} out of bounds [0, ${variants.length})`)
       }
       return variant.value
+    },
+  }
+}
+
+/** Validates that the decoded byte is one of the allowed values; encodes as-is. */
+export const flag = <const T extends readonly number[]>(
+  values: T,
+  index: T.Sized<number, number, any> = u8(),
+): T.Sized<T[number], T[number], any> => {
+  const allowed = new Set(values)
+  return {
+    s: index.s,
+    e: (w, v) => {
+      if (!allowed.has(v)) throw new RangeError(`flag: ${v} not in [${[...values].join(', ')}]`)
+      index.e(w, v)
+    },
+    d: (r) => {
+      const v = index.d(r) as T[number]
+      if (!allowed.has(v)) throw new RangeError(`flag: read ${v} not in [${[...values].join(', ')}]`)
+      return v
     },
   }
 }
@@ -161,6 +383,8 @@ type StructEncodable<S> = Compute<
   }
 >
 
+/** Convenience alias for a struct codec exposing its field map via `Shape<'struct', …>`. */
+export type Struct<S> = T.Codec<S, S> & T.Shape<'struct', { [K in keyof S]: T.Codec<S[K]> }>
 /** Shape descriptor for a struct codec; carries the field map. */
 export type StructShape<S extends StructFields = StructFields> = T.Shape<'struct', S>
 /** Struct codec with at least one dynamic-size field. */
@@ -170,8 +394,8 @@ export type StructSizedCodec<S extends SizedFields> = StructShape<S> & T.Sized<S
 
 /** Encodes fields in declaration order; result is sized when every field is sized. */
 export const struct: {
-  <const S extends SizedFields>(shape: S): StructSizedCodec<S>
-  <const S extends StructFields>(shape: S): StructCodec<S>
+  <const S extends SizedFields>(shape: S & { [K in keyof S]: T.Composable<S[K]> }): StructSizedCodec<S>
+  <const S extends StructFields>(shape: S & { [K in keyof S]: T.Composable<S[K]> }): StructCodec<S>
 } = (shape: StructFields): any => {
   const keys = Object.keys(shape)
   const codecs = keys.map((k) => shape[k]!)
@@ -236,20 +460,30 @@ export const struct: {
 }
 
 /** Shape descriptor for a list codec; carries the item codec and length-prefix codec. */
-export type ListShape<S extends T.Codec<any> = T.Codec<any>> = T.Shape<'list', T.SeqShape<S>>
+export type ListShape<S extends T.Codec<any> = T.Codec<any>> = T.Shape<'list', { item: S; len: T.Codec<number> }>
 /** Length-prefixed array codec. */
 export type ListCodec<S extends T.Codec<any> = T.Codec<any>> = ListShape<S> & T.Codec<T.Decoded<S>[], T.Encodable<S>[]>
 
 /** Length-prefixed array of `item`; defaults to a `varint` length, override via `{ length }`. */
-export const list = <S extends T.Codec<any>>(item: S, p?: { length?: T.Codec<number> }): ListCodec<S> => {
+export const list = <S extends T.Codec<any>>(
+  item: S & T.Composable<S>,
+  p?: { length?: T.Codec<number> },
+): ListCodec<S> => {
   const len = p?.length ?? varint()
   if (!Bin.isSized(item)) return { kind: 'list', shape: { item, len }, e: _encList(len, item), d: _decList(len, item) }
   return { kind: 'list', shape: { item, len }, e: _encListSized(len, item), d: _decListSized(len, item) }
 }
 
-const _encList = (len: T.Codec<number>, item: T.Codec<any>) => (w: T.Writer, v: any[]) => {
-  Bin._writeLen(w, len, v.length)
-  for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
+const _encList = (len: T.Codec<number>, item: T.Codec<any>) => {
+  const lenMax = Bin._lenMax(len)
+  const lenS = Bin.isSized(len) ? (len as T.Sized<number, number, number>).s : 0
+  return (w: T.Writer, v: any[]) => {
+    const n = v.length
+    if (n > lenMax) throw new RangeError(`length ${n} out of range [0, ${lenMax}] for length codec`)
+    if (lenS) Bin._grow(w, lenS)
+    len.e(w, n)
+    for (let i = 0; i < n; i++) item.e(w, v[i]!)
+  }
 }
 const _decList = (len: T.Codec<number>, item: T.Codec<any>) => (r: T.Reader) => {
   const ln = len.d(r)
@@ -260,10 +494,18 @@ const _decList = (len: T.Codec<number>, item: T.Codec<any>) => (r: T.Reader) => 
   else for (let i = 0; i < ln; i++) out[i] = traceChild(r, t, item, i)
   return out
 }
-const _encListSized = (len: T.Codec<number>, item: T.Sized<any>) => (w: T.Writer, v: any[]) => {
-  Bin._writeLen(w, len, v.length)
-  Bin._grow(w, v.length * item.s)
-  for (let i = 0; i < v.length; i++) item.e(w, v[i]!)
+const _encListSized = (len: T.Codec<number>, item: T.Sized<any>) => {
+  const lenMax = Bin._lenMax(len)
+  const lenS = Bin.isSized(len) ? (len as T.Sized<number, number, number>).s : 0
+  const itemS = item.s
+  return (w: T.Writer, v: any[]) => {
+    const n = v.length
+    if (n > lenMax) throw new RangeError(`length ${n} out of range [0, ${lenMax}] for length codec`)
+    if (lenS) Bin._grow(w, lenS)
+    len.e(w, n)
+    Bin._grow(w, n * itemS)
+    for (let i = 0; i < n; i++) item.e(w, v[i]!)
+  }
 }
 const _decListSized = (len: T.Codec<number>, item: T.Sized<any>) => (r: T.Reader) => {
   const ln = len.d(r)
@@ -341,8 +583,8 @@ export type TupleSizedCodec<T extends T.Sized<any>[]> = TupleShape<T> &
 
 /** Positional tuple of codecs; the result is sized when every element is sized. */
 export const tuple: {
-  <const T extends T.Sized<any, any>[]>(...shape: T): TupleSizedCodec<T>
-  <const T extends T.Codec<any>[]>(...shape: T): TupleCodec<T>
+  <const T extends T.Sized<any, any>[]>(...shape: T & { [K in keyof T]: T.Composable<T[K]> }): TupleSizedCodec<T>
+  <const T extends T.Codec<any>[]>(...shape: T & { [K in keyof T]: T.Composable<T[K]> }): TupleCodec<T>
 } = (...shape: T.Codec<any>[]): any => {
   const n = shape.length
   let s = 0
@@ -397,23 +639,20 @@ export const tuple: {
   return { kind: 'tuple', shape, e, d } as TupleCodec<any>
 }
 
-type DiscriminatedStruct<T extends string> = StructShape<{ [K in T]: T.Literal<any> }>
+type Disc<T extends string> = StructShape<{ [K in T]: T.Literal<any> }>
 /** Shape descriptor for a tagged-union codec; carries the variant tag codec and variants. */
-export type TaggedShape<T extends string, S extends DiscriminatedStruct<T>[]> = T.Shape<
-  'tagged',
-  { tag: T.Codec<number>; shape: S }
->
+export type TaggedShape<T extends string, S extends Disc<T>[]> = T.Shape<'tagged', { tag: T.Codec<number>; shape: S }>
 /** Discriminated-union codec; decodes to the union of its variants. */
-export type TaggedCodec<T extends string, S extends DiscriminatedStruct<T>[]> = TaggedShape<T, S> &
+export type TaggedCodec<T extends string, S extends Disc<T>[]> = TaggedShape<T, S> &
   T.Codec<{ [K in keyof S]: T.Decoded<S[K]> }[number], { [K in keyof S]: T.Encodable<S[K]> }[number]>
 
 /** Discriminated union of structs keyed by a shared literal field; tag defaults to `uint8`. */
-export const tagged = <T extends string, const S extends DiscriminatedStruct<T>[]>(
+export const tagged = <T extends string, const S extends Disc<T>[]>(
   tag: T,
   shape: S,
   p?: { tag?: T.Codec<number> },
 ): TaggedCodec<T, S> => {
-  const tc = p?.tag ?? uint8()
+  const tc = p?.tag ?? u8()
   const idxm = Object.fromEntries(shape.map((s, i) => [s.shape[tag].value, i]))
   const tagVal = shape.map((s) => s.shape[tag].value as string | number) // path segment in trace mode
   const tcS = Bin._sz(tc) // 0 if tag codec is dynamic; _grow / expected become no-ops
@@ -437,107 +676,102 @@ export const tagged = <T extends string, const S extends DiscriminatedStruct<T>[
 
 /** Shape descriptor for a `Map` codec; carries the key and value codecs. */
 export type MapShape<K extends T.Codec<any>, V extends T.Codec<any>> = T.Shape<'map', { key: K; value: V }>
-/** Length-prefixed `Map` codec. */
+/** Greedy `Map` codec; decodes pairs until the surrounding frame ends. */
 export type MapCodec<K extends T.Codec<any>, V extends T.Codec<any>> = MapShape<K, V> &
-  T.Codec<Map<T.Decoded<K>, T.Decoded<V>>, Map<T.Encodable<K>, T.Encodable<V>>>
+  T.GreedyCodec<Map<T.Decoded<K>, T.Decoded<V>>, Map<T.Encodable<K>, T.Encodable<V>>>
 
-/** Length-prefixed `Map<K, V>`; defaults to a `varint` length, override via `{ length }`. */
-export const map = <K extends T.Codec<any>, V extends T.Codec<any>>(key: K, value: V, p?: LenOpt): MapCodec<K, V> => {
-  const length = p?.length ?? varint()
+/** Greedy `Map<K, V>`; encodes pairs back-to-back, decodes until `r.end`. Wrap in `framed` to add a length prefix. */
+export const map = <K extends T.Codec<any>, V extends T.Codec<any>>(key: K, value: V): MapCodec<K, V> => {
   const kSize = Bin._sz(key)
   const vSize = Bin._sz(value)
   // Bulk pre-grow is `pairSize` per pair only when *both* sides are sized.
   const bulkPair = kSize > 0 && vSize > 0 ? kSize + vSize : 0
-  const minPair = (kSize || 1) + (vSize || 1) // decode-side DoS guard; dynamic sides count as 1 byte
   return {
     kind: 'map',
     shape: { key, value },
+    greedy: true,
     e: (w, v) => {
-      Bin._writeLen(w, length, v.size)
-      Bin._grow(w, v.size * bulkPair) // 0 if either side is dynamic → no-op
+      if (bulkPair) Bin._grow(w, v.size * bulkPair)
       for (const [k, val] of v) {
-        Bin._grow(w, kSize)
+        if (kSize) Bin._grow(w, kSize)
         key.e(w, k as any)
-        Bin._grow(w, vSize)
+        if (vSize) Bin._grow(w, vSize)
         value.e(w, val as any)
       }
     },
     d: (r) => {
-      const len = length.d(r)
       const t = r.trace
+      const out = new Map<any, any>()
       if (!t) {
-        // Tight bound when both sides sized; also bounds `len` for the DoS guard.
-        r.expected(len * minPair)
-        const out = new Map<any, any>()
-        for (let i = 0; i < len; i++) {
+        while (r.pos < r.end) {
           if (kSize) r.expected(kSize)
           const k = key.d(r)
           if (vSize) r.expected(vSize)
           out.set(k, value.d(r))
         }
-        return out
-      }
-      r.expected(len * 2) // DoS guard: ≥1 byte for each of key + value
-      const out = new Map<any, any>()
-      for (let i = 0; i < len; i++) {
-        const k = traceChild(r, t, key, i)
-        out.set(k, traceChild(r, t, value, i))
+      } else {
+        let i = 0
+        while (r.pos < r.end) {
+          const k = traceChild(r, t, key, i)
+          out.set(k, traceChild(r, t, value, i))
+          i++
+        }
       }
       return out
     },
   }
 }
 
-/** Shape descriptor for a `Set` codec; carries the item codec and length-prefix codec. */
-export type SetShape<S extends T.Codec<any> = T.Codec<any>> = T.Shape<'set', T.SeqShape<S>>
-/** Length-prefixed `Set` codec. */
+/** Shape descriptor for a `Set` codec; carries the item codec. */
+export type SetShape<S extends T.Codec<any> = T.Codec<any>> = T.Shape<'set', { item: S }>
+/** Greedy `Set` codec; decodes items until the surrounding frame ends. */
 export type SetCodec<S extends T.Codec<any> = T.Codec<any>> = SetShape<S> &
-  T.Codec<Set<T.Decoded<S>>, Set<T.Encodable<S>>>
+  T.GreedyCodec<Set<T.Decoded<S>>, Set<T.Encodable<S>>>
 
-/** Length-prefixed `Set<T>`; defaults to a `varint` length, override via `{ length }`. */
-export const set = <S extends T.Codec<any>>(item: S, p?: LenOpt): SetCodec<S> => {
-  const lc = p?.length ?? varint()
+/** Greedy `Set<T>`; encodes items back-to-back, decodes until `r.end`. Wrap in `framed` to add a length prefix. */
+export const set = <S extends T.Codec<any>>(item: S): SetCodec<S> => {
   const is = Bin._sz(item) // 0 if item is dynamic → bulk grow / check are no-ops
   return {
     kind: 'set',
-    shape: { item, len: lc },
+    shape: { item },
+    greedy: true,
     e: (w, v) => {
-      Bin._writeLen(w, lc, v.size)
-      Bin._grow(w, v.size * is)
+      if (is) Bin._grow(w, v.size * is)
       for (const it of v) item.e(w, it as any)
     },
     d: (r) => {
-      const len = lc.d(r)
       const t = r.trace
-      if (!t) {
-        // `is || 1` keeps the bound a valid DoS guard for dynamic items.
-        r.expected(len * (is || 1))
-        const out = new Set<any>()
-        for (let i = 0; i < len; i++) out.add(item.d(r) as any)
-        return out
-      }
-      r.expected(len) // DoS guard only; per-item bounds happen in traceChild
       const out = new Set<any>()
-      for (let i = 0; i < len; i++) out.add(traceChild(r, t, item, i) as any)
+      if (!t) {
+        while (r.pos < r.end) {
+          if (is) r.expected(is)
+          out.add(item.d(r))
+        }
+      } else {
+        let i = 0
+        while (r.pos < r.end) out.add(traceChild(r, t, item, i++))
+      }
       return out
     },
   }
 }
 
-/**
- * Defers construction for recursive schemas; `get()` memoises on first call.
- *
- * The return type preserves the inner codec's full type — so non-recursive
- * `b.lazy(() => b.struct({...}))` produces a value whose lens has full
- * structural drill-down. For recursive use you still annotate to break the
- * cycle (`const l: b.Lazy<T, T> = b.lazy(() => ...)`); the lens then falls
- * back to `LensBase` leaves for the synthetic struct (see `lens.ts`).
- */
-export const lazy = <C extends T.Codec<any, any>>(fn: () => C): C & { get: () => C } => {
+/** Lazy codec. */
+export type Lazy<D, E = D> = T.Codec<D, E> & T.Shape<'lazy', T.Codec<D, E>>
+/** Shape descriptor for a lazy codec. */
+export type LazyShape<C extends T.Codec<any, any> = T.Codec<any, any>> = T.Shape<'lazy', C>
+/** Lazy codec. */
+export type LazyCodec<C extends T.Codec<any, any> = T.Codec<any, any>> = LazyShape<C> & Omit<C, 'kind' | 'shape'>
+
+/** Lazy codec. */
+export const lazy = <C extends T.Codec<any, any>>(fn: () => C): LazyCodec<C> => {
   let inner: C | undefined
   const get = () => (inner ??= fn())
   return {
-    get,
+    kind: 'lazy',
+    get shape() {
+      return get() as any
+    },
     e: (w: T.Writer, v: T.Encodable<C>) => {
       const c = get()
       Bin._grow(w, Bin._sz(c))
@@ -548,7 +782,7 @@ export const lazy = <C extends T.Codec<any, any>>(fn: () => C): C & { get: () =>
       r.expected(Bin._sz(c))
       return c.d(r) as T.Decoded<C>
     },
-  } as C & { get: () => C }
+  } as any
 }
 
 /** Length-prefixed UTF-8 codec carrying `JSON.parse`/`JSON.stringify`-able values. */

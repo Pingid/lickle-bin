@@ -3,19 +3,19 @@ import { it, expect } from 'vitest'
 import * as b from '../src/index.js'
 
 export const test = b.struct({
-  uint8: b.uint8(),
-  uint16: b.uint16(),
-  uint32: b.uint32(),
-  int8: b.int8(),
-  int16: b.int16(),
-  int32: b.int32(),
-  float32: b.float32(),
-  float64: b.float64(),
-  bigInt64: b.bigInt64(),
-  bigUint64: b.bigUint64(),
+  uint8: b.u8(),
+  uint16: b.u16(),
+  uint32: b.u32(),
+  int8: b.i8(),
+  int16: b.i16(),
+  int32: b.i32(),
+  float32: b.f32(),
+  float64: b.f64(),
+  bigInt64: b.i64(),
+  bigUint64: b.u64(),
 
   utf8: b.utf8(),
-  utf8Fixed: b.utf8({ size: 3 }),
+  utf8Fixed: b.sized(b.rawUtf8(), 3),
   optional1: b.optional(b.utf8()),
   optional2: b.optional(b.utf8()),
 
@@ -23,7 +23,7 @@ export const test = b.struct({
   nullable2: b.nullable(b.utf8()),
 
   array: b.list(b.utf8()),
-  tuple: b.tuple(b.uint8(), b.uint16(), b.uint32()),
+  tuple: b.tuple(b.u8(), b.u16(), b.u32()),
   struct: b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) }),
   partial: b.partial(b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) })),
 

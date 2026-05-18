@@ -1,4 +1,6 @@
-import { Codec, Reader, Scalar, Size, Sized, Writer } from './types.js'
+import { Codec, GreedyCodec, Reader, Size, Sized, Writer } from './types.js'
+
+type Scalar<S extends number = number, D = number, E = D> = Sized<D, E, S>
 
 export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
 export const noop = () => {}
@@ -198,7 +200,9 @@ export const _sizedBytes = (n: number, pad?: boolean): Sized<Uint8Array, Uint8Ar
   e: (w, v) => {
     if (v.length > n) throw new RangeError(`bytes(${n}): input length ${v.length} exceeds fixed size`)
     if (!pad && v.length !== n) {
-      throw new RangeError(`bytes(${n}): input length ${v.length} ≠ fixed size (pass { pad: true } to allow shorter input)`)
+      throw new RangeError(
+        `bytes(${n}): input length ${v.length} ≠ fixed size (pass { pad: true } to allow shorter input)`,
+      )
     }
     w.buf.set(v, w.pos)
     if (pad && v.length < n) w.buf.fill(0, w.pos + v.length, w.pos + n)
@@ -217,10 +221,20 @@ let _td: TextDecoder | undefined
 const te = () => (_te ??= new TextEncoder())
 const td = () => (_td ??= new TextDecoder())
 
-export const _utf8: Codec<string, string> = {
+export const _utf8: GreedyCodec<string, string> = {
+  greedy: true,
   e: (w, v) => {
-    const count = te().encodeInto(v, w.buf.subarray(w.pos))
-    w.pos += count.written
+    // Fast path: enough room for the worst-case 3×UTF-16-units expansion.
+    if (w.pos + v.length * 3 <= w.buf.length) {
+      const c = te().encodeInto(v, w.buf.subarray(w.pos))
+      w.pos += c.written
+      return
+    }
+    // Slow path: pre-encode to learn the exact size, then grow (or throw via _throwGrow).
+    const enc = te().encode(v)
+    if (w.pos + enc.length > w.buf.length) w.grow(enc.length)
+    w.buf.set(enc, w.pos)
+    w.pos += enc.length
   },
   d: (r) => td().decode(r.buf.subarray(r.pos, r.end)),
 }

@@ -165,25 +165,31 @@ export const lens = <X extends T.Codec<any, any>>(codec: X): Lens<X> => {
     }
   }
 
-  const buildSet = (node: any, o: OffsetOf, item: T.Codec<any, any>, len: T.Codec<number>) => {
+  const buildSet = (node: any, o: OffsetOf, item: T.Codec<any, any>) => {
     node.bind = (buf: Uint8Array, base = 0) => {
       const start = startOf(o, buf, base)
-      const [length, dataStart] = read(len, buf, start) as [number, number]
+      const end = buf.byteLength
+      let length: number
+      if (isSized(item)) length = ((end - start) / item.s) | 0
+      else {
+        length = 0
+        for (let pos = start; pos < end; length++) pos = read(item, buf, pos)[1]
+      }
       return {
         length,
         ...(isSized(item) && { size: item.s }),
-        forEach: buildForEach(buf, item, length, dataStart),
-        toArray: buildToArray(buf, item, length, dataStart),
-        [Symbol.iterator]: buildIterator(buf, item, length, dataStart),
+        forEach: buildForEach(buf, item, length, start),
+        toArray: buildToArray(buf, item, length, start),
+        [Symbol.iterator]: buildIterator(buf, item, length, start),
       }
     }
   }
 
   /** Dispatch on the codec's structural kind to attach composite accessors. */
   const build = (c: T.Codec<any, any>, o: OffsetOf): any => {
-    if (isLazy(c)) return build(c.get(), o)
     const node: any = buildNode(c, o)
     if (hasKind(c)) {
+      if (c.kind === 'lazy') return build(c.shape, o)
       switch (c.kind) {
         case 'struct':
           buildStruct(node, o, Object.entries(c.shape))
@@ -209,7 +215,7 @@ export const lens = <X extends T.Codec<any, any>>(codec: X): Lens<X> => {
           buildList(node, o, c.shape.item, c.shape.len)
           break
         case 'set':
-          buildSet(node, o, c.shape.item, c.shape.len)
+          buildSet(node, o, c.shape.item)
           break
       }
     }
@@ -225,14 +231,16 @@ export const lens = <X extends T.Codec<any, any>>(codec: X): Lens<X> => {
 
 /** Build a parallel lens tree whose `$`-accessors close over `(buf, base)`. */
 const bindNode = (node: any, buf: Uint8Array, base: number, seqBind?: (buf: Uint8Array, base?: number) => any): any => {
-  const bound: any = {
-    $codec: node.$codec,
-    $read: () => node.$read(buf, base),
-    $write: (v: unknown) => node.$write(buf, v, base),
-    $slice: () => node.$slice(buf, base),
-  }
+  // For list/set, the seq-specific bind already produces the full iteration surface.
+  // Build the base accessors directly onto it; skip the struct/tuple key walk.
+  const bound: any = seqBind ? seqBind(buf, base) : {}
+  bound.$codec = node.$codec
+  bound.$read = () => node.$read(buf, base)
+  bound.$write = (v: unknown) => node.$write(buf, v, base)
+  bound.$slice = () => node.$slice(buf, base)
   if (node.$offset !== undefined) bound.$offset = node.$offset + base
   if (node.$size !== undefined) bound.$size = node.$size
+  if (seqBind) return bound
   for (const k of Object.keys(node)) {
     if (k[0] === '$' || k === 'bind' || k === 'length' || k === 'at') continue
     bound[k] = node[k].bind(buf, base)
@@ -241,7 +249,6 @@ const bindNode = (node: any, buf: Uint8Array, base: number, seqBind?: (buf: Uint
   if (typeof node.at === 'function') {
     bound.at = (i: number) => node.at(i).bind(buf, base)
   }
-  if (seqBind) Object.assign(bound, seqBind(buf, base))
   return bound
 }
 
@@ -255,11 +262,8 @@ const advanceBy = (o: OffsetOf, n: number): OffsetOf =>
 
 const isSized = (c: unknown): c is { s: number } => typeof c === 'object' && c !== null && 's' in c
 
-type ShapeKinds = C.StructShape | C.TupleShape | C.ArrayShape | C.ListShape | C.SetShape
+type ShapeKinds = C.StructShape | C.TupleShape | C.ArrayShape | C.ListShape | C.SetShape | C.LazyShape
 const hasKind = (c: unknown): c is ShapeKinds => typeof c === 'object' && c !== null && 'kind' in c
-
-const isLazy = (c: unknown): c is { get: () => T.Codec<any, any> } =>
-  typeof c === 'object' && c !== null && typeof (c as any).get === 'function'
 
 const describeCodec = (c: T.Codec<any, any>): string => (hasKind(c) ? `${c.kind} codec` : 'codec')
 
@@ -308,11 +312,13 @@ type Extra<X> =
         ? ArrayLens<L, I>
         : X extends C.ListShape<any> | C.SetShape<any>
           ? {}
-          : X extends T.Codec<infer Inner>
-            ? Inner extends Record<string, any>
-              ? { [K in keyof Inner]: LensBase<T.Codec<Inner[K], Inner[K]>> }
+          : X extends C.LazyShape<infer C>
+            ? Extra<C>
+            : X extends T.Codec<infer Inner>
+              ? Inner extends Record<string, any>
+                ? { [K in keyof Inner]: LensBase<T.Codec<Inner[K], Inner[K]>> }
+                : {}
               : {}
-            : {}
 
 type StructLens<S> = { readonly [K in keyof S]: Lens<S[K]> }
 type TupleLens<T> = { [K in keyof T]: Lens<T[K]> } & { readonly length: number }
@@ -346,13 +352,15 @@ type BoundExtra<X> =
           ? BoundList<I>
           : X extends C.SetShape<infer I>
             ? BoundSet<I>
-            : X extends T.Codec<infer Inner>
-              ? Inner extends readonly (infer I)[]
-                ? BoundList<T.Codec<I, I>>
-                : Inner extends Record<string, any>
-                  ? { readonly [K in keyof Inner]: BoundLensBase<T.Codec<Inner[K], Inner[K]>> }
-                  : {}
-              : {}
+            : X extends C.LazyShape<infer C>
+              ? BoundExtra<C>
+              : X extends T.Codec<infer Inner>
+                ? Inner extends readonly (infer I)[]
+                  ? BoundList<T.Codec<I, I>>
+                  : Inner extends Record<string, any>
+                    ? { readonly [K in keyof Inner]: BoundLensBase<T.Codec<Inner[K], Inner[K]>> }
+                    : {}
+                : {}
 
 /** Reusable handle for random access into a list, returned by `lens(...).bind(buf)`. */
 export interface BoundList<I> {

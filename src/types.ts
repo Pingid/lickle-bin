@@ -31,21 +31,19 @@ export type Encodable<T> = T extends Codec<any, infer E> ? E : never
 export type Size<S extends number = number> = { s: S }
 /** Marker for struct fields that may be omitted on encode (produced by `optional`). */
 export type Opt = { optional: true }
+/** Marker for codecs that decode all remaining bytes in the frame. */
+export type Greedy = { greedy: true }
+/** Tagged composite shape descriptor; `kind` identifies the family, `shape` carries its details. */
+export type Shape<K extends string, S> = { kind: K; shape: S }
 
 /** Codec with a statically-known byte size `S`. */
 export type Sized<D, E = D, S extends number = number> = Size<S> & Codec<D, E>
 /** Zero-byte codec that always decodes to a fixed value. */
 export type Literal<V> = { value: V } & Sized<V, V, 0>
-/** Fixed-size primitive codec (numbers by default). */
-export type Scalar<S extends number = number, D = number, E = D> = Sized<D, E, S>
-/** Codec deferred until first use; `get()` memoises. Used for recursive schemas. */
-export type Lazy<D, E = D> = Codec<D, E> & { get: () => Codec<D, E> }
+/** Greedy codec that decodes all remaining bytes in the frame. */
+export type GreedyCodec<D, E = D> = Greedy & Codec<D, E>
 
-/** Tagged composite shape descriptor; `kind` identifies the family, `shape` carries its details. */
-export type Shape<K extends string, S> = { kind: K; shape: S }
-/** Composite codec carrying a `Shape` for introspection (used by `lens`). */
-export type ShapeCodec<K extends string, S, D, E = D> = Shape<K, S> & Codec<D, E>
-/** Sized composite codec carrying a `Shape`. */
-export type ShapeSized<K extends string, S, D, E = D> = Shape<K, S> & Sized<D, E>
-/** Shape of a sequence codec (list/set): an item codec plus its length-prefix codec. */
-export type SeqShape<S> = { item: S; len: Codec<number> }
+/** Marker for codecs that can be composed into a struct or tuple. */
+export type Composable<C> = C extends Greedy
+  ? ['error: greedy codec must be wrapped in sized() or framed() to be composable', C]
+  : C

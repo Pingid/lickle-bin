@@ -4,12 +4,12 @@ import * as b from '../src/index.js'
 describe('lens: reserved-name disambiguation', () => {
   it('struct fields named like lens accessors do not collide', () => {
     const c = b.struct({
-      read: b.uint8(),
-      write: b.uint8(),
-      slice: b.uint8(),
-      size: b.uint8(),
-      offset: b.uint8(),
-      codec: b.uint8(),
+      read: b.u8(),
+      write: b.u8(),
+      slice: b.u8(),
+      size: b.u8(),
+      offset: b.u8(),
+      codec: b.u8(),
     })
     const L = b.lens(c)
     const buf = b.encode(c, { read: 1, write: 2, slice: 3, size: 4, offset: 5, codec: 6 })
@@ -28,7 +28,7 @@ describe('lens: imap', () => {
   it('does not drill into the underlying struct shape after imap', () => {
     // imap transforms struct → number; lens must not expose `.a` from the inner struct.
     const c = b.imap(
-      b.struct({ a: b.uint8() }),
+      b.struct({ a: b.u8() }),
       ({ a }) => a,
       (a) => ({ a }),
     )
@@ -40,11 +40,11 @@ describe('lens: imap', () => {
 })
 
 describe('lens: scalar leaf', () => {
-  const L = b.lens(b.uint16())
+  const L = b.lens(b.u16())
   it('reads / writes / exposes offset+size', () => {
     expect(L.$offset).toBe(0)
     expect(L.$size).toBe(2)
-    const buf = b.encode(b.uint16(), 0x1234)
+    const buf = b.encode(b.u16(), 0x1234)
     expect(L.$read(buf)).toBe(0x1234)
     L.$write(buf, 0xbeef)
     expect(L.$read(buf)).toBe(0xbeef)
@@ -52,7 +52,7 @@ describe('lens: scalar leaf', () => {
 })
 
 describe('lens: struct', () => {
-  const c = b.struct({ a: b.uint8(), b: b.uint16(), c: b.int32() })
+  const c = b.struct({ a: b.u8(), b: b.u16(), c: b.i32() })
   const L = b.lens(c)
 
   it('precomputes offsets / sizes', () => {
@@ -97,8 +97,8 @@ describe('lens: struct', () => {
 
 describe('lens: nested structs', () => {
   const c = b.struct({
-    head: b.struct({ a: b.uint8(), b: b.uint8() }),
-    tail: b.struct({ x: b.uint16(), y: b.uint16() }),
+    head: b.struct({ a: b.u8(), b: b.u8() }),
+    tail: b.struct({ x: b.u16(), y: b.u16() }),
   })
   const L = b.lens(c)
 
@@ -125,7 +125,7 @@ describe('lens: nested structs', () => {
 })
 
 describe('lens: tuple', () => {
-  const c = b.tuple(b.uint8(), b.uint16(), b.int32())
+  const c = b.tuple(b.u8(), b.u16(), b.i32())
   const L = b.lens(c)
 
   it('exposes indexed lenses + length', () => {
@@ -146,7 +146,7 @@ describe('lens: tuple', () => {
 })
 
 describe('lens: array (fixed)', () => {
-  const c = b.array(b.uint16(), 4)
+  const c = b.array(b.u16(), 4)
   const L = b.lens(c)
 
   it('exposes per-index lenses with precomputed offsets', () => {
@@ -170,7 +170,7 @@ describe('lens: array (fixed)', () => {
 })
 
 describe('lens: array of structs', () => {
-  const item = b.struct({ x: b.uint8(), y: b.uint8() })
+  const item = b.struct({ x: b.u8(), y: b.u8() })
   const c = b.array(item, 3)
   const L = b.lens(c)
 
@@ -192,7 +192,7 @@ describe('lens: array of structs', () => {
 })
 
 describe('lens: list of sized', () => {
-  const c = b.list(b.uint16())
+  const c = b.list(b.u16())
   const L = b.lens(c)
 
   it('whole-list read/write', () => {
@@ -236,7 +236,7 @@ describe('lens: list of sized', () => {
 })
 
 describe('lens: list of structs', () => {
-  const item = b.struct({ k: b.uint8(), v: b.uint16() })
+  const item = b.struct({ k: b.u8(), v: b.u16() })
   const c = b.list(item)
   const L = b.lens(c)
 
@@ -264,7 +264,7 @@ describe('lens: list of structs', () => {
 })
 
 describe('lens: set of sized', () => {
-  const c = b.set(b.uint16())
+  const c = b.set(b.u16())
   const L = b.lens(c)
 
   it('reads as Set, writes same cardinality', () => {
@@ -283,7 +283,7 @@ describe('lens: set of sized', () => {
 describe('lens: dynamic-position fields', () => {
   // Struct with utf8 in the middle — `age` and `score` live at offsets that
   // depend on the encoded length of `name`.
-  const c = b.struct({ name: b.utf8(), age: b.uint8(), score: b.uint32() })
+  const c = b.struct({ name: b.utf8(), age: b.u8(), score: b.u32() })
   const L = b.lens(c)
 
   it('reads each field correctly', () => {
@@ -346,7 +346,7 @@ describe('lens: list of unsized item', () => {
 
 describe('lens: slice() returns zero-copy view', () => {
   it('sized leaf returns subarray of correct length', () => {
-    const c = b.struct({ a: b.uint8(), b: b.uint32(), c: b.uint8() })
+    const c = b.struct({ a: b.u8(), b: b.u32(), c: b.u8() })
     const L = b.lens(c)
     const buf = b.encode(c, { a: 1, b: 0x01020304, c: 9 })
     const slice = L.b.$slice(buf)
@@ -356,7 +356,7 @@ describe('lens: slice() returns zero-copy view', () => {
   })
 
   it('unsized leaf returns subarray covering encoded form', () => {
-    const c = b.struct({ id: b.uint8(), name: b.utf8() })
+    const c = b.struct({ id: b.u8(), name: b.utf8() })
     const L = b.lens(c)
     const buf = b.encode(c, { id: 7, name: 'hello' })
     const slice = L.name.$slice(buf)
@@ -368,7 +368,7 @@ describe('lens: slice() returns zero-copy view', () => {
 
 describe('lens: Symbol.iterator on bound', () => {
   it('list spread / for-of', () => {
-    const c = b.list(b.uint16())
+    const c = b.list(b.u16())
     const L = b.lens(c)
     const buf = b.encode(c, [10, 20, 30])
     const bound = L.bind(buf)
@@ -379,7 +379,7 @@ describe('lens: Symbol.iterator on bound', () => {
   })
 
   it('set spread / for-of', () => {
-    const c = b.set(b.uint16())
+    const c = b.set(b.u16())
     const L = b.lens(c)
     const buf = b.encode(c, new Set([1, 2, 3]))
     const bound = L.bind(buf)
@@ -389,8 +389,8 @@ describe('lens: Symbol.iterator on bound', () => {
 
 describe('lens: bind() — bound lens tree', () => {
   it('scalar leaf: bound $read/$write/$slice take no buffer', () => {
-    const L = b.lens(b.uint16())
-    const buf = b.encode(b.uint16(), 0x1234)
+    const L = b.lens(b.u16())
+    const buf = b.encode(b.u16(), 0x1234)
     const bound = L.bind(buf)
     expect(bound.$offset).toBe(0)
     expect(bound.$size).toBe(2)
@@ -401,7 +401,7 @@ describe('lens: bind() — bound lens tree', () => {
   })
 
   it('struct: bound fields read/write at fixed offsets without passing buf', () => {
-    const c = b.struct({ id: b.uint32(), active: b.bool() })
+    const c = b.struct({ id: b.u32(), active: b.bool() })
     const L = b.lens(c)
     const buf = b.encode(c, { id: 1, active: true })
     const bound = L.bind(buf)
@@ -413,7 +413,7 @@ describe('lens: bind() — bound lens tree', () => {
   })
 
   it('struct: $offset on bound nodes is absolute (includes base)', () => {
-    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const c = b.struct({ a: b.u8(), b: b.u16() })
     const L = b.lens(c)
     const buf = new Uint8Array(c.s + 4)
     b.encodeInto(c, { a: 1, b: 0x1234 }, buf, 4)
@@ -426,7 +426,7 @@ describe('lens: bind() — bound lens tree', () => {
   })
 
   it('array of struct: bound.at(i).field.$write works', () => {
-    const Pt = b.struct({ x: b.uint8(), y: b.uint8() })
+    const Pt = b.struct({ x: b.u8(), y: b.u8() })
     const c = b.array(Pt, 3)
     const L = b.lens(c)
     const buf = b.encode(c, [
@@ -446,7 +446,7 @@ describe('lens: bind() — bound lens tree', () => {
   })
 
   it('tuple: bound indices read/write', () => {
-    const c = b.tuple(b.uint8(), b.uint16(), b.int32())
+    const c = b.tuple(b.u8(), b.u16(), b.i32())
     const L = b.lens(c)
     const buf = b.encode(c, [1, 2, 3])
     const bound = L.bind(buf)
@@ -458,7 +458,7 @@ describe('lens: bind() — bound lens tree', () => {
   })
 
   it('list: bind is a superset (BoundList + bound base accessors)', () => {
-    const c = b.list(b.uint16())
+    const c = b.list(b.u16())
     const L = b.lens(c)
     const buf = b.encode(c, [10, 20, 30])
     const bound = L.bind(buf)
@@ -472,7 +472,7 @@ describe('lens: bind() — bound lens tree', () => {
   })
 
   it('set: bind is a superset (BoundSet + bound base accessors)', () => {
-    const c = b.set(b.uint16())
+    const c = b.set(b.u16())
     const L = b.lens(c)
     const buf = b.encode(c, new Set([1, 2, 3]))
     const bound = L.bind(buf)
@@ -482,7 +482,7 @@ describe('lens: bind() — bound lens tree', () => {
   })
 
   it('struct containing a list: nested bound list keeps iteration helpers', () => {
-    const c = b.struct({ tag: b.uint8(), items: b.list(b.uint8()) })
+    const c = b.struct({ tag: b.u8(), items: b.list(b.u8()) })
     const L = b.lens(c)
     const buf = b.encode(c, { tag: 7, items: [10, 20, 30] })
     const bound = L.bind(buf)
@@ -493,7 +493,7 @@ describe('lens: bind() — bound lens tree', () => {
   })
 
   it('bound $write throws on unsized resize, same as unbound', () => {
-    const c = b.struct({ name: b.utf8(), age: b.uint8() })
+    const c = b.struct({ name: b.utf8(), age: b.u8() })
     const L = b.lens(c)
     const buf = b.encode(c, { name: 'alice', age: 30 })
     const bound = L.bind(buf)
@@ -506,7 +506,7 @@ describe('lens: bind() — bound lens tree', () => {
     // Regression: previously the cache was keyed by start offset only, so the
     // list's bind reading the varint length at offset 0 poisoned a later
     // $read of the list codec at offset 0.
-    const c = b.list(b.uint16())
+    const c = b.list(b.u16())
     const L = b.lens(c)
     const buf = b.encode(c, [10, 20, 30])
     const bound = L.bind(buf)
@@ -520,7 +520,7 @@ describe('lens: non-recursive lazy preserves inner codec typing', () => {
   // No annotation on `b.lazy` → its return type carries the inner struct codec,
   // so the lens drills with full structural typing (not just the LensBase leaf
   // fallback used by recursive Lazy<D, E>).
-  const c = b.lazy(() => b.struct({ a: b.uint8(), b: b.uint16() }))
+  const c = b.lazy(() => b.struct({ a: b.u8(), b: b.u16() }))
   const L = b.lens(c)
 
   it('drills into struct fields with precomputed offsets', () => {
@@ -541,7 +541,7 @@ describe('lens: non-recursive lazy preserves inner codec typing', () => {
 
 describe('lens: lazy / recursive types', () => {
   type Tree = { value: number; children: Tree[] }
-  const l: b.Lazy<Tree, Tree> = b.lazy(() => b.struct({ value: b.uint32(), children: b.list(l) }))
+  const l: b.Lazy<Tree> = b.lazy(() => b.struct({ value: b.u32(), children: b.list(l) }))
 
   const sample: Tree = {
     value: 1,

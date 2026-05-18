@@ -4,16 +4,16 @@ import * as b from '../src/index.js'
 
 // ---------------- fixtures ----------------
 
-const fxd = b.struct({ a: b.uint32(), b: b.uint32(), c: b.float64(), d: b.bool() })
-const dyn = b.struct({ id: b.uint32(), name: b.utf8(), tags: b.list(b.utf8()) })
-const dynPos = b.struct({ name: b.utf8(), age: b.uint8(), score: b.uint32() })
+const fxd = b.struct({ a: b.u32(), b: b.u32(), c: b.f64(), d: b.bool() })
+const dyn = b.struct({ id: b.u32(), name: b.utf8(), tags: b.list(b.utf8()) })
+const dynPos = b.struct({ name: b.utf8(), age: b.u8(), score: b.u32() })
 
 type Tree = { v: number; ch: Tree[] }
-const tree: b.Codec<Tree> = b.lazy(() => b.struct({ v: b.uint32(), ch: b.list(tree) }))
+const tree: b.Codec<Tree> = b.lazy(() => b.struct({ v: b.u32(), ch: b.list(tree) }))
 
 const u8 = b.utf8()
-const intList = b.list(b.uint32())
-const intArr = b.array(b.uint32(), 1000)
+const intList = b.list(b.u32())
+const intArr = b.array(b.u32(), 1000)
 const recList = b.list(dyn)
 const strList = b.list(b.utf8())
 
