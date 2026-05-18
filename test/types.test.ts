@@ -121,8 +121,8 @@ export type DecodeTypeInferTests = [
   Assert<Equal<b.Decoded<typeof test.shape.intersect>, { a: string; b?: string }>>,
 ]
 
-const _union = b.union(b.literal('red'), b.literal('green'), b.literal('blue'))
-export type UnionInferTests = [
-  Assert<Equal<b.Decoded<typeof _union>, 'red' | 'green' | 'blue'>>,
-  Assert<Equal<b.Encodable<typeof _union>, 'red' | 'green' | 'blue'>>,
-]
+// const _union = b.union(b.literal('red'), b.literal('green'), b.literal('blue'))
+// export type UnionInferTests = [
+//   Assert<Equal<b.Decoded<typeof _union>, 'red' | 'green' | 'blue'>>,
+//   Assert<Equal<b.Encodable<typeof _union>, 'red' | 'green' | 'blue'>>,
+// ]

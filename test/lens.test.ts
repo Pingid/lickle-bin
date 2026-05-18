@@ -1,6 +1,20 @@
 import { describe, it, expect } from 'vitest'
 import * as b from '../src/index.js'
 
+it('error stack trace experiment', () => {
+  const arr = b.struct({
+    a: b.f64(),
+    b: b.utf8(),
+    c: b.padded(b.u8(), 100),
+  })
+
+  try {
+    b.decode(arr, new Uint8Array(10), { trace: true })
+  } catch (e) {
+    console.log(e)
+  }
+})
+
 describe('lens: reserved-name disambiguation', () => {
   it('struct fields named like lens accessors do not collide', () => {
     const c = b.struct({
@@ -593,5 +607,125 @@ describe('lens: lazy / recursive types', () => {
     expect(L.value.$read(buf)).toBe(0)
     const c0 = L.children.bind(buf).at(0)
     expect(c0).toEqual(deep.children[0])
+  })
+})
+
+describe('lens: overlay', () => {
+  const c = b.overlay({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+  const L = b.lens(c)
+
+  it('exposes overlay $size = 1 + max(variant) and variants pinned at offset 1', () => {
+    expect(L.$offset).toBe(0)
+    expect(L.$size).toBe(1 + 4)
+    expect(L.a.$offset).toBe(1)
+    expect(L.a.$size).toBe(1)
+    expect(L.b.$offset).toBe(1)
+    expect(L.b.$size).toBe(4)
+    expect(L.c.$offset).toBe(1)
+    expect(L.c.$size).toBe(2)
+  })
+
+  it('$read returns the active variant; non-active variants read as undefined', () => {
+    const buf = b.encode(c, { b: 0xdeadbeef })
+    expect(L.a.$read(buf)).toBeUndefined()
+    expect(L.b.$read(buf)).toBe(0xdeadbeef)
+    expect(L.c.$read(buf)).toBeUndefined()
+  })
+
+  it('$write switches the tag and zero-pads to slot size', () => {
+    const buf = b.encode(c, { a: 7 })
+    L.b.$write(buf, 0x01020304)
+    expect(buf).toEqual(new Uint8Array([1, 1, 2, 3, 4]))
+    expect(b.decode(c, buf)[0]).toEqual({ b: 0x01020304 })
+
+    L.a.$write(buf, 0xab)
+    expect(buf).toEqual(new Uint8Array([0, 0xab, 0, 0, 0]))
+    expect(b.decode(c, buf)[0]).toEqual({ a: 0xab })
+
+    L.c.$write(buf, [9, 10])
+    expect(buf).toEqual(new Uint8Array([2, 9, 10, 0, 0]))
+    expect(b.decode(c, buf)[0]).toEqual({ c: [9, 10] })
+  })
+
+  it('$write(undefined) is a no-op', () => {
+    const buf = b.encode(c, { a: 5 })
+    const before = buf.slice()
+    L.b.$write(buf, undefined)
+    L.c.$write(buf, undefined)
+    expect(buf).toEqual(before)
+  })
+
+  it('$slice returns variant.s bytes at offset+1', () => {
+    const buf = b.encode(c, { b: 0x01020304 })
+    expect([...L.b.$slice(buf)]).toEqual([1, 2, 3, 4])
+    expect(L.b.$slice(buf).buffer).toBe(buf.buffer)
+    expect(L.a.$slice(buf).length).toBe(1)
+  })
+
+  it('$match dispatches to the active variant with a drillable Lens', () => {
+    const pt = b.struct({ x: b.u8(), y: b.u8() })
+    const o = b.overlay({ n: b.u8(), p: pt })
+    const Lo = b.lens(o)
+    const buf = b.encode(o, { p: { x: 11, y: 22 } })
+
+    let seen: number | undefined
+    Lo.$match(
+      {
+        n: () => {
+          throw new Error('wrong branch')
+        },
+        p: (v) => {
+          seen = v.x.$read(buf) + v.y.$read(buf)
+        },
+      },
+      buf,
+    )
+    expect(seen).toBe(33)
+  })
+
+  it('honours base offset', () => {
+    const buf = new Uint8Array(c.s + 3)
+    b.encodeInto(c, { b: 0xcafebabe }, buf, 3)
+    expect(L.b.$read(buf, 3)).toBe(0xcafebabe)
+    expect(L.a.$read(buf, 3)).toBeUndefined()
+  })
+
+  it('bind: variant accessors take no buffer; $match yields BoundLens', () => {
+    const pt = b.struct({ x: b.u8(), y: b.u8() })
+    const o = b.overlay({ n: b.u8(), p: pt })
+    const Lo = b.lens(o)
+    const buf = b.encode(o, { p: { x: 1, y: 2 } })
+    const bound = Lo.bind(buf)
+
+    expect(bound.n.$read()).toBeUndefined()
+    expect(bound.p.$read()).toEqual({ x: 1, y: 2 })
+    expect(bound.p.$offset).toBe(1)
+    expect(bound.p.$size).toBe(2)
+
+    let got: { x: number; y: number } | undefined
+    bound.$match({
+      n: () => {
+        throw new Error('wrong branch')
+      },
+      p: (v) => {
+        got = { x: v.x.$read(), y: v.y.$read() }
+      },
+    })
+    expect(got).toEqual({ x: 1, y: 2 })
+
+    bound.n.$write(0xab)
+    expect(b.decode(o, buf)[0]).toEqual({ n: 0xab })
+    expect(bound.p.$read()).toBeUndefined()
+  })
+
+  it('$match throws on out-of-range tag', () => {
+    const buf = new Uint8Array(c.s)
+    buf[0] = 9
+    expect(() =>
+      L.$match(
+        { a: () => {}, b: () => {}, c: () => {} },
+        buf,
+      ),
+    ).toThrow(RangeError)
   })
 })

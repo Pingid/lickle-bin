@@ -1,5 +1,5 @@
-import { Codec, Decoded, Encoder, Reader, Sized, Trace, Writer } from './types.js'
-import { isSized } from './bin.js'
+import { Codec, Decoded, Encoder, Reader, Sized, Writer } from './types.js'
+import { isSized } from './lib/index.js'
 
 /** Writer that owns its buffer and exposes `flush()` to return the written bytes. */
 export type FlushWriter = Writer & { flush: () => Uint8Array }
@@ -25,7 +25,7 @@ export const encode = <T>(codec: Codec<T>, value: T, w?: FlushWriter): Uint8Arra
       buf,
       dv: new DataView(buf.buffer),
       pos: 0,
-      grow: _throwGrow,
+      requires: _throwGrow,
       flush() {
         return this.buf
       },
@@ -44,7 +44,7 @@ export const encodeInto = <T>(codec: Codec<T>, value: T, buf: Uint8Array, offset
     buf,
     dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
     pos: offset,
-    grow: _throwGrow,
+    requires: _throwGrow,
   }
   codec.e(w, value)
   return w.pos
@@ -79,7 +79,7 @@ export const writer: {
       buf: arg,
       dv: new DataView(arg.buffer, arg.byteOffset, arg.byteLength),
       pos: 0,
-      grow: opts?.trust ? _noopGrow : _throwGrow,
+      requires: opts?.trust ? _noopGrow : _throwGrow,
       flush() {
         return this.buf.subarray(0, this.pos)
       },
@@ -91,7 +91,7 @@ export const writer: {
       buf,
       dv: new DataView(buf.buffer),
       pos: 0,
-      grow: _throwGrow,
+      requires: _throwGrow,
       flush() {
         return this.buf.subarray(0, this.pos)
       },
@@ -101,7 +101,7 @@ export const writer: {
     buf: new Uint8Array(256),
     dv: undefined as any,
     pos: 0,
-    grow(n) {
+    requires(n) {
       if (this.pos + n <= this.buf.length) return
       let cap = this.buf.length
       while (this.pos + n > cap) cap *= 2
@@ -128,14 +128,22 @@ function _throwGrow(this: Writer, n: number) {
 /** Decodes one value from `bytes` and returns `[value, bytesRead]`; pass an offset or `ReaderOptions`. */
 export const decode = <T>(codec: Codec<T>, value: Uint8Array, opts: ReaderOptions | number = 0): [T, number] => {
   const r = reader(value, opts)
-  return [codec.d(r), r.pos]
+  const startPos = r.pos
+  try {
+    if (isSized(codec)) r.expects(codec.s)
+    return [codec.d(r), r.pos]
+  } catch (e) {
+    // Trace mode: lift any stray RangeError into a DecodeError so the user always sees the trace contract.
+    if (r.trace && !(e instanceof DecodeError)) {
+      throw new DecodeError(startPos, e)
+    }
+    throw e
+  }
 }
 
 /** Decodes a sequence of codecs from an existing reader; returns a tuple of their values. */
-export const read = <const A extends Codec<any, any>[]>(
-  r: Reader,
-  ...codes: A
-): { [K in keyof A]: Decoded<A[K]> } => codes.map((c) => c.d(r)) as any
+export const read = <const A extends Codec<any, any>[]>(r: Reader, ...codes: A): { [K in keyof A]: Decoded<A[K]> } =>
+  codes.map((c) => c.d(r)) as any
 
 /** Options accepted by `reader` / `decode`. */
 export type ReaderOptions = {
@@ -155,9 +163,9 @@ export const reader = (buf: Uint8Array, opts: ReaderOptions | number = 0): Reade
     dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
     pos: o.offset ?? 0,
     end: buf.byteLength,
-    expected: o.trace ? _traceExpected : o.trust ? _noopExpected : _checkExpected,
+    expects: o.trust && !o.trace ? _noopExpected : _checkExpected,
+    trace: !!o.trace,
   }
-  if (o.trace) r.trace = { path: [] }
   return r
 }
 
@@ -166,44 +174,47 @@ const _checkExpected = function (this: Reader, n: number) {
 }
 const _noopExpected = () => {}
 
-// Trace mode: throw a path-tagged DecodeError instead of a bare RangeError.
-const _traceExpected = function (this: Reader, n: number) {
-  if (this.pos + n > this.end) {
-    throw new DecodeError(
-      this.trace!.path.slice(),
-      this.pos,
-      new RangeError(`Expected ${this.pos + n} bytes, got ${this.end}`),
-    )
-  }
-}
-
 /** Trace-mode child decode: pushes `seg` on the path, runs `c.d(r)`, attaches it to any thrown error. */
-export const traceChild = <T>(r: Reader, t: Trace, c: { d: (r: Reader) => T }, seg: string | number): T => {
-  t.path.push(seg)
+export const traceChild = <T>(r: Reader, _parent: Codec<any>, child: Codec<T>, seg: string | number | undefined): T => {
   const start = r.pos
   try {
-    const v = c.d(r)
-    t.path.pop()
+    // Pre-check sized leaves so the segment we just pushed gets blamed on the path; for
+    // composites (have `.kind`) we defer so their own d() can drill into the specific field.
+    if (isSized(child) && !('kind' in child)) r.expects(child.s)
+    const v = child.d(r)
     return v
   } catch (e) {
-    if (e instanceof DecodeError) throw e
-    throw new DecodeError(t.path.slice(), start, e)
+    throw DecodeError.traceCause(e, start, seg)
   }
 }
 
 /** Error thrown when a trace-mode decode fails; `path` and `offset` locate the failure. */
 export class DecodeError extends Error {
+  public path: (string | number)[] = []
+
+  static traceCause(e: unknown, offset: number = 0, at?: string | number) {
+    if (e instanceof DecodeError) {
+      if (at !== undefined) {
+        e.path.unshift(at)
+        e._fmt()
+      }
+      return e
+    }
+    return new DecodeError(offset, e, at)
+  }
+
   constructor(
-    public path: (string | number)[],
     public offset: number,
     cause: unknown,
+    at?: string | number,
   ) {
-    super('', { cause })
+    super('DecodeError', { cause })
     this.name = 'DecodeError'
+    if (at !== undefined) this.path.push(at)
     this._fmt()
   }
-  /** @internal */
-  _fmt() {
+
+  private _fmt() {
     const p = this.path.map((s, i) => (typeof s === 'number' ? `[${s}]` : i === 0 ? s : `.${s}`)).join('')
     const c = this.cause instanceof Error ? this.cause.message : String(this.cause)
     this.message = `failed decoding '${p}' at offset ${this.offset}: ${c}`

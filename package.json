@@ -23,6 +23,7 @@
   },
   "files": [
     "lib",
+    "src",
     "README.md",
     "package.json",
     "!**/*.test.*"
