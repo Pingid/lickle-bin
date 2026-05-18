@@ -188,6 +188,51 @@ describe('literal', () => {
   })
 })
 
+describe('union', () => {
+  it('round-trips every variant', () => {
+    const c = b.union(b.literal('red'), b.literal('green'), b.literal('blue'))
+    expect(rt(c, 'red')).toBe('red')
+    expect(rt(c, 'green')).toBe('green')
+    expect(rt(c, 'blue')).toBe('blue')
+  })
+  it('1-byte sized, index follows declaration order', () => {
+    const c = b.union(b.literal('a'), b.literal('b'), b.literal('c'))
+    expect(c.s).toBe(1)
+    expect(b.encode(c, 'a')).toEqual(new Uint8Array([0]))
+    expect(b.encode(c, 'b')).toEqual(new Uint8Array([1]))
+    expect(b.encode(c, 'c')).toEqual(new Uint8Array([2]))
+  })
+  it('round-trips mixed primitive literals', () => {
+    const c = b.union(b.literal('a'), b.literal(1), b.literal(true))
+    expect(rt<'a' | 1 | true>(c, 'a')).toBe('a')
+    expect(rt<'a' | 1 | true>(c, 1)).toBe(1)
+    expect(rt<'a' | 1 | true>(c, true)).toBe(true)
+  })
+  it('encode rejects non-member values', () => {
+    const c = b.union(b.literal('a'), b.literal('b'))
+    expect(() => b.encode(c, 'c' as any)).toThrow(/not a member/)
+  })
+  it('decode rejects out-of-range tag index', () => {
+    const c = b.union(b.literal('a'), b.literal('b'))
+    expect(() => b.decode(c, new Uint8Array([2]))).toThrow(/out of bounds/)
+  })
+  it('throws at construction on duplicate variants', () => {
+    expect(() => b.union(b.literal('a'), b.literal('a'))).toThrow(/duplicate/)
+  })
+  it('throws at construction on empty variant list', () => {
+    expect(() => (b.union as any)()).toThrow(/at least one variant/)
+  })
+  it('composes inside a struct (1 sized byte)', () => {
+    const c = b.struct({
+      kind: b.union(b.literal('img'), b.literal('vid')),
+      n: b.uint16(),
+    })
+    expect(c.s).toBe(3)
+    expect(rt(c, { kind: 'vid', n: 42 })).toEqual({ kind: 'vid', n: 42 })
+    expect(b.encode(c, { kind: 'vid', n: 0 })[0]).toBe(1)
+  })
+})
+
 describe('optional', () => {
   it('present and absent', () => {
     const c = b.optional(b.utf8())
