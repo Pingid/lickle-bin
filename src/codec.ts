@@ -524,23 +524,31 @@ export const set = <S extends T.Codec<any>>(item: S, p?: LenOpt): SetCodec<S> =>
   }
 }
 
-/** Defers construction for recursive schemas; `get()` memoises on first call. */
-export const lazy = <D, E = D>(fn: () => T.Codec<D, E>): T.Lazy<D, E> => {
-  let inner: T.Codec<D, E> | undefined
+/**
+ * Defers construction for recursive schemas; `get()` memoises on first call.
+ *
+ * The return type preserves the inner codec's full type — so non-recursive
+ * `b.lazy(() => b.struct({...}))` produces a value whose lens has full
+ * structural drill-down. For recursive use you still annotate to break the
+ * cycle (`const l: b.Lazy<T, T> = b.lazy(() => ...)`); the lens then falls
+ * back to `LensBase` leaves for the synthetic struct (see `lens.ts`).
+ */
+export const lazy = <C extends T.Codec<any, any>>(fn: () => C): C & { get: () => C } => {
+  let inner: C | undefined
   const get = () => (inner ??= fn())
   return {
     get,
-    e: (w, v) => {
+    e: (w: T.Writer, v: T.Encodable<C>) => {
       const c = get()
       Bin._grow(w, Bin._sz(c))
       c.e(w, v)
     },
-    d: (r) => {
+    d: (r: T.Reader) => {
       const c = get()
       r.expected(Bin._sz(c))
-      return c.d(r) as D
+      return c.d(r) as T.Decoded<C>
     },
-  }
+  } as C & { get: () => C }
 }
 
 /** Length-prefixed UTF-8 codec carrying `JSON.parse`/`JSON.stringify`-able values. */

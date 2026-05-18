@@ -25,7 +25,7 @@ export const encode = <T>(codec: Codec<T>, value: T, w?: FlushWriter): Uint8Arra
       buf,
       dv: new DataView(buf.buffer),
       pos: 0,
-      grow() {},
+      grow: _throwGrow,
       flush() {
         return this.buf
       },
@@ -44,7 +44,7 @@ export const encodeInto = <T>(codec: Codec<T>, value: T, buf: Uint8Array, offset
     buf,
     dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
     pos: offset,
-    grow() {},
+    grow: _throwGrow,
   }
   codec.e(w, value)
   return w.pos
@@ -53,15 +53,45 @@ export const encodeInto = <T>(codec: Codec<T>, value: T, buf: Uint8Array, offset
 /** Writes `value` to an existing writer using `codec`; useful for stitching multiple codecs into one buffer. */
 export const write = <E, W extends Writer>(w: W, codec: Encoder<E>, value: E): void => codec.e(w, value)
 
-/** Creates a `FlushWriter`. Pass `size` to preallocate exactly; otherwise the buffer doubles on demand. */
-export const writer = (size?: number): FlushWriter => {
-  if (typeof size === 'number') {
-    const buf = new Uint8Array(size)
+/** Options accepted by `writer(buf, opts)`. */
+export type WriterOptions = {
+  /** Make `grow()` a true no-op when you've proven capacity ahead of time. */
+  trust?: boolean
+}
+
+/**
+ * Creates a `FlushWriter`.
+ *
+ * - `writer()` allocates a 256-byte buffer that doubles on demand.
+ * - `writer(size)` preallocates exactly `size` bytes; writes past `size` throw.
+ * - `writer(buf)` wraps an existing buffer; writes past `buf.length` throw `RangeError`.
+ *   Pass `{ trust: true }` for a true no-op `grow` when capacity is guaranteed.
+ *
+ * For an `ArrayBuffer` slice, pass `new Uint8Array(ab, offset, length)`.
+ */
+export const writer: {
+  (): FlushWriter
+  (size: number): FlushWriter
+  (buf: Uint8Array, opts?: WriterOptions): FlushWriter
+} = (arg?: number | Uint8Array, opts?: WriterOptions): FlushWriter => {
+  if (arg instanceof Uint8Array) {
+    return {
+      buf: arg,
+      dv: new DataView(arg.buffer, arg.byteOffset, arg.byteLength),
+      pos: 0,
+      grow: opts?.trust ? _noopGrow : _throwGrow,
+      flush() {
+        return this.buf.subarray(0, this.pos)
+      },
+    }
+  }
+  if (typeof arg === 'number') {
+    const buf = new Uint8Array(arg)
     return {
       buf,
       dv: new DataView(buf.buffer),
       pos: 0,
-      grow() {},
+      grow: _throwGrow,
       flush() {
         return this.buf.subarray(0, this.pos)
       },
@@ -86,6 +116,13 @@ export const writer = (size?: number): FlushWriter => {
   }
   w.dv = new DataView(w.buf.buffer)
   return w
+}
+
+const _noopGrow = () => {}
+function _throwGrow(this: Writer, n: number) {
+  if (this.pos + n > this.buf.length) {
+    throw new RangeError(`writer: out of space (need ${n}, have ${this.buf.length - this.pos})`)
+  }
 }
 
 /** Decodes one value from `bytes` and returns `[value, bytesRead]`; pass an offset or `ReaderOptions`. */

@@ -387,6 +387,158 @@ describe('lens: Symbol.iterator on bound', () => {
   })
 })
 
+describe('lens: bind() — bound lens tree', () => {
+  it('scalar leaf: bound $read/$write/$slice take no buffer', () => {
+    const L = b.lens(b.uint16())
+    const buf = b.encode(b.uint16(), 0x1234)
+    const bound = L.bind(buf)
+    expect(bound.$offset).toBe(0)
+    expect(bound.$size).toBe(2)
+    expect(bound.$read()).toBe(0x1234)
+    bound.$write(0xbeef)
+    expect(bound.$read()).toBe(0xbeef)
+    expect(bound.$slice()).toEqual(new Uint8Array([0xbe, 0xef]))
+  })
+
+  it('struct: bound fields read/write at fixed offsets without passing buf', () => {
+    const c = b.struct({ id: b.uint32(), active: b.bool() })
+    const L = b.lens(c)
+    const buf = b.encode(c, { id: 1, active: true })
+    const bound = L.bind(buf)
+    expect(bound.id.$read()).toBe(1)
+    expect(bound.active.$read()).toBe(true)
+    bound.id.$write(99)
+    bound.active.$write(false)
+    expect(bound.$read()).toEqual({ id: 99, active: false })
+  })
+
+  it('struct: $offset on bound nodes is absolute (includes base)', () => {
+    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const L = b.lens(c)
+    const buf = new Uint8Array(c.s + 4)
+    b.encodeInto(c, { a: 1, b: 0x1234 }, buf, 4)
+    const bound = L.bind(buf, 4)
+    expect(bound.$offset).toBe(4)
+    expect(bound.a.$offset).toBe(4)
+    expect(bound.b.$offset).toBe(5)
+    expect(bound.a.$read()).toBe(1)
+    expect(bound.b.$read()).toBe(0x1234)
+  })
+
+  it('array of struct: bound.at(i).field.$write works', () => {
+    const Pt = b.struct({ x: b.uint8(), y: b.uint8() })
+    const c = b.array(Pt, 3)
+    const L = b.lens(c)
+    const buf = b.encode(c, [
+      { x: 1, y: 2 },
+      { x: 3, y: 4 },
+      { x: 5, y: 6 },
+    ])
+    const bound = L.bind(buf)
+    expect(bound.length).toBe(3)
+    expect(bound.at(1).x.$read()).toBe(3)
+    bound.at(1).x.$write(42)
+    expect(b.decode(c, buf)[0]).toEqual([
+      { x: 1, y: 2 },
+      { x: 42, y: 4 },
+      { x: 5, y: 6 },
+    ])
+  })
+
+  it('tuple: bound indices read/write', () => {
+    const c = b.tuple(b.uint8(), b.uint16(), b.int32())
+    const L = b.lens(c)
+    const buf = b.encode(c, [1, 2, 3])
+    const bound = L.bind(buf)
+    expect(bound.length).toBe(3)
+    expect(bound[0]!.$read()).toBe(1)
+    expect(bound[1]!.$read()).toBe(2)
+    bound[1]!.$write(0x4242)
+    expect(b.decode(c, buf)[0]).toEqual([1, 0x4242, 3])
+  })
+
+  it('list: bind is a superset (BoundList + bound base accessors)', () => {
+    const c = b.list(b.uint16())
+    const L = b.lens(c)
+    const buf = b.encode(c, [10, 20, 30])
+    const bound = L.bind(buf)
+    expect(bound.length).toBe(3)
+    expect(bound.at(0)).toBe(10)
+    expect(bound.toArray()).toEqual([10, 20, 30])
+    expect([...bound]).toEqual([10, 20, 30])
+    expect(bound.$read()).toEqual([10, 20, 30])
+    bound.set(1, 999)
+    expect(bound.at(1)).toBe(999)
+  })
+
+  it('set: bind is a superset (BoundSet + bound base accessors)', () => {
+    const c = b.set(b.uint16())
+    const L = b.lens(c)
+    const buf = b.encode(c, new Set([1, 2, 3]))
+    const bound = L.bind(buf)
+    expect(bound.length).toBe(3)
+    expect(bound.toArray()).toEqual([1, 2, 3])
+    expect([...bound.$read()]).toEqual([1, 2, 3])
+  })
+
+  it('struct containing a list: nested bound list keeps iteration helpers', () => {
+    const c = b.struct({ tag: b.uint8(), items: b.list(b.uint8()) })
+    const L = b.lens(c)
+    const buf = b.encode(c, { tag: 7, items: [10, 20, 30] })
+    const bound = L.bind(buf)
+    expect(bound.tag.$read()).toBe(7)
+    expect(bound.items.length).toBe(3)
+    expect(bound.items.toArray()).toEqual([10, 20, 30])
+    expect(bound.items.at(1)).toBe(20)
+  })
+
+  it('bound $write throws on unsized resize, same as unbound', () => {
+    const c = b.struct({ name: b.utf8(), age: b.uint8() })
+    const L = b.lens(c)
+    const buf = b.encode(c, { name: 'alice', age: 30 })
+    const bound = L.bind(buf)
+    expect(() => bound.name.$write('bob')).toThrow(RangeError)
+    bound.name.$write('becca')
+    expect(bound.$read()).toEqual({ name: 'becca', age: 30 })
+  })
+
+  it('list $read after bind: cache is keyed by codec so length-prefix read does not poison list read', () => {
+    // Regression: previously the cache was keyed by start offset only, so the
+    // list's bind reading the varint length at offset 0 poisoned a later
+    // $read of the list codec at offset 0.
+    const c = b.list(b.uint16())
+    const L = b.lens(c)
+    const buf = b.encode(c, [10, 20, 30])
+    const bound = L.bind(buf)
+    expect(bound.length).toBe(3)
+    expect(bound.$read()).toEqual([10, 20, 30])
+    expect(L.$read(buf)).toEqual([10, 20, 30])
+  })
+})
+
+describe('lens: non-recursive lazy preserves inner codec typing', () => {
+  // No annotation on `b.lazy` → its return type carries the inner struct codec,
+  // so the lens drills with full structural typing (not just the LensBase leaf
+  // fallback used by recursive Lazy<D, E>).
+  const c = b.lazy(() => b.struct({ a: b.uint8(), b: b.uint16() }))
+  const L = b.lens(c)
+
+  it('drills into struct fields with precomputed offsets', () => {
+    expect(L.a.$offset).toBe(0)
+    expect(L.a.$size).toBe(1)
+    expect(L.b.$offset).toBe(1)
+    expect(L.b.$size).toBe(2)
+  })
+
+  it('reads / writes fields end-to-end', () => {
+    const buf = b.encode(c, { a: 7, b: 0x1234 })
+    expect(L.a.$read(buf)).toBe(7)
+    expect(L.b.$read(buf)).toBe(0x1234)
+    L.b.$write(buf, 0xbeef)
+    expect(b.decode(c, buf)[0]).toEqual({ a: 7, b: 0xbeef })
+  })
+})
+
 describe('lens: lazy / recursive types', () => {
   type Tree = { value: number; children: Tree[] }
   const l: b.Lazy<Tree, Tree> = b.lazy(() => b.struct({ value: b.uint32(), children: b.list(l) }))

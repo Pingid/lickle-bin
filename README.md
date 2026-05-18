@@ -36,7 +36,7 @@ type UserIn = b.Encodable<typeof User> // encode input (may be wider, e.g. optio
 ```
 
 `measure(codec, value)` returns the encoded byte length without retaining the bytes.
-`encodeInto(codec, value, buf, offset?)` writes into an existing `Uint8Array` and returns the new write position.
+`encodeInto(codec, value, buf, offset?)` writes into an existing `Uint8Array` and returns the new write position; throws `RangeError` if the buffer is too small.
 
 ## Primitives
 
@@ -154,6 +154,27 @@ bound.at(0)
 bound.toArray()
 ```
 
+### `.bind(buf)` — preferred for repeated access
+
+Every lens node exposes `.bind(buf, base?)` which returns a parallel tree whose `$`-accessors close over the buffer. Bind once, then `$read()` / `$write()` / `$slice()` (and `at(i)`, field accessors, etc.) take no buffer argument:
+
+```ts
+const L = b.lens(User).bind(buf)
+L.$read()                  // whole struct
+L.id.$read()               // field
+L.active.$write(false)
+
+const Pts = b.lens(b.array(Point, 8)).bind(buf)
+Pts.at(3).x.$write(42)     // .at(i) returns a bound child
+
+const Names = b.lens(b.list(b.utf8())).bind(buf)
+Names.length               // BoundList helpers
+Names.at(0)
+Names.$slice()             // bound base accessors are present too
+```
+
+Bound nodes also expose absolute `$offset` (already includes `base`) and the same `$size`/`$codec` as the unbound lens. Binding once and reading many times is the recommended pattern.
+
 **In-place writes must preserve byte length.** Writing a sized field at a known offset always works. Writing an unsized field (e.g. `utf8`) or a whole composite throws `RangeError` if the new value would have a different encoded length than the existing bytes — anything else would shift downstream data. Use `encode` for resizing rewrites.
 
 ## Reader / writer
@@ -168,9 +189,26 @@ const r = b.reader(bytes)
 const [n, s] = b.read(r, b.uint8(), b.utf8())
 ```
 
-`b.writer(size)` preallocates a buffer of exactly `size` bytes; `flush()` returns only the written prefix.
+`b.writer()` allocates a 256-byte buffer that doubles on demand. The other two forms wrap a fixed-capacity buffer:
 
-Bounds-checking modes:
+```ts
+b.writer(size)                       // preallocate exactly `size` bytes
+b.writer(buf)                        // wrap an existing Uint8Array
+b.writer(buf, { trust: true })       // ...and skip the bounds check
+```
+
+When a composite encoder asks for more room than is available, `writer(size)` and `writer(buf)` throw `RangeError('writer: out of space …')` (instead of producing an opaque `DataView` error later). `{ trust: true }` makes `grow()` a true no-op — use it when you've already proven capacity.
+
+The `Uint8Array` view is the standard interchange currency for an `ArrayBuffer` slice:
+
+```ts
+b.writer(new Uint8Array(ab, offset, length))
+b.reader(new Uint8Array(ab, offset, length), { trust: true })
+```
+
+`encodeInto(codec, value, buf, offset?)` writes into an existing `Uint8Array` and throws the same clear `RangeError` if the buffer is too small.
+
+Reader modes:
 
 ```ts
 b.reader(bytes, { trust: true }) // skip bounds checks (only for buffers you produced)
