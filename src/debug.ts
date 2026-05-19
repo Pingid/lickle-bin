@@ -148,7 +148,7 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
     return value
   }
 
-  const cc = c as any as L.CompositCodec
+  const cc = c as any as L.ShapeCodec
   const node: LayoutNode = { path, offset: start, size: 0, value: undefined, type: lab, children: [] }
   const kids = node.children!
 

@@ -2,7 +2,7 @@ import type * as C from './codecs/index.js'
 
 export * from './codecs/index.js'
 
-export type CompositCodec =
+export type ShapeCodec =
   | C.StructCodec
   | C.StructCodecSized
   | C.ListCodec

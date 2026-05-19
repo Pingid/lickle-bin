@@ -30,7 +30,7 @@ const test = b.struct({
     b.struct({ tag: b.literal('a' as const), a: b.utf8() }),
     b.struct({ tag: b.literal('b' as const), b: b.utf8() }),
   ]),
-  union: b.union.padded({
+  union: b.union.fixed({
     a: b.f32(),
     b: b.f64(),
     s: b.sized(b.rawUtf8(), 2),

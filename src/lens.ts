@@ -199,12 +199,44 @@ export const lens: {
       leaf.bind = (buf: Uint8Array, base = 0) => bindNode(leaf, buf, base)
       node[k] = leaf
     }
-    node.$match = (cb: any, buf: Uint8Array, base = 0) => {
-      const tag = buf[startOf(o, buf, base)]!
-      const k = keys[tag]
-      if (k === undefined) throw new RangeError(`lens: union tag ${tag} out of bounds [0, ${keys.length})`)
-      cb[k](build(variants[k]!, payload))
+    node.$match = (cb: any) => ({
+      $read: (buf: Uint8Array, base = 0) => {
+        const tag = buf[startOf(o, buf, base)]!
+        const k = keys[tag]
+        if (k === undefined) throw new RangeError(`lens: union tag ${tag} out of bounds [0, ${keys.length})`)
+        cb[k](build(variants[k]!, payload))
+      },
+    })
+  }
+
+  const buildTaggedUnion = (node: any, o: OffsetOf, shape: L.UnionTaggedShape['shape'] & any) => {
+    const {
+      variants,
+      tag: tagC,
+      writesIndex,
+      tagValues,
+    } = shape as {
+      variants: L.Codec<any, any>[]
+      tag: L.Codec<any>
+      writesIndex: boolean
+      tagValues: unknown[]
     }
+    const payload = writesIndex ? advanceBy(o, L._sz(tagC)) : o
+    // Pre-build per-variant lenses at the payload offset; each is a Lens<variant>.
+    const variantLens = variants.map((v) => build(v, payload))
+    node.$match = (cb: any) => ({
+      $read: (buf: Uint8Array, base = 0) => {
+        const start = startOf(o, buf, base)
+        const [val] = decode(tagC, buf, start) as [unknown, number]
+        const idx = writesIndex ? (val as number) : tagValues.indexOf(val)
+        if (idx < 0 || idx >= variants.length) {
+          throw new RangeError(`lens: union tag ${JSON.stringify(val)} not found`)
+        }
+        // Tagged callbacks receive a BoundLens — bind to the buffer so handlers
+        // can drill without threading buf around.
+        cb[tagValues[idx] as any](bindNode(variantLens[idx], buf, base))
+      },
+    })
   }
 
   const buildSet = (node: any, o: OffsetOf, item: L.Codec<any, any>) => {
@@ -263,6 +295,10 @@ export const lens: {
           if (!L.isSized(c)) throw new Error('lens: union-keyed codec must be sized')
           buildUnion(node, o, c.shape.variants as L.RecordSized, (c as any).s as number)
           break
+        case 'union-tagged':
+          if (!L.isSized(c)) throw new Error('lens: union-tagged codec must be sized')
+          buildTaggedUnion(node, o, c.shape as any)
+          break
       }
     }
     // Attach `bind` last; for list/set, wrap the existing iteration-helper bind
@@ -296,8 +332,15 @@ const bindNode = (node: any, buf: Uint8Array, base: number, seqBind?: (buf: Uint
     bound.at = (i: number) => node.at(i).bind(buf, base)
   }
   if (typeof node.$match === 'function') {
-    bound.$match = (cb: any) =>
-      node.$match(Object.fromEntries(Object.keys(cb).map((k) => [k, (v: any) => cb[k](v.bind(buf, base))])), buf, base)
+    // Tagged callbacks already receive a BoundLens; keyed callbacks receive an
+    // unbound Lens and must be wrapped so the bound API exposes BoundLens too.
+    bound.$match =
+      node.$codec.label === 'union-tagged'
+        ? (cb: any) => node.$match(cb).$read(buf, base)
+        : (cb: any) =>
+            node
+              .$match(Object.fromEntries(Object.keys(cb).map((k) => [k, (v: any) => cb[k](v.bind(buf, base))])))
+              .$read(buf, base)
   }
   return bound
 }
@@ -343,25 +386,11 @@ export type LenseShapes =
   | L.SetShape
   | L.LazyShape
   | L.UnionKeyedShape<L.RecordSized>
-  // | L.UnionTaggedShape<string, (L.ConstantTagged<any> & L.Size)[]>
+  | L.UnionTaggedShape<any, any[]>
   | L.PaddedShape
   | L.FramedShape
 
 // Composite-shape type augmentations. Discriminated by kind.
-// list / set contribute nothing here — iteration helpers come via `.bind(buf)`.
-//
-// Structural shape branches (struct / tuple / array / list / set) drill in
-// recursively. For everything else — bare `Codec<D>`, lazy-wrapped recursive
-// codecs, json/imap — we unwrap one `Codec<infer Inner>` and then expand the
-// decoded shape to a flat record of `LensBase` leaves (no further drill).
-//
-// Why leaves instead of `Lens<...>`? Recursing into `Lens<T.Codec<X[K], X[K]>>`
-// re-runs `Extra` per property, which made downstream consumers hit "Type
-// instantiation is excessively deep" when threading `Lens<X>` through generics.
-// Leaves keep `$read` / `$write` / `$slice` / `bind` — the only operations that
-// have a defined runtime meaning on a synthetic field anyway (call `.bind(buf)`
-// to continue drilling via the bound API). If you have the real codec for an
-// inner field, call `b.lens(inner)` on it for full structural typing.
 type Extra<X> =
   X extends L.StructShape<infer S>
     ? StructLens<S>
@@ -370,23 +399,38 @@ type Extra<X> =
       : X extends L.ArrayShape<infer L, infer I>
         ? ArrayLens<L, I>
         : X extends L.UnionKeyedShape<infer V>
-          ? UnionLens<V>
-          : X extends L.ListShape<any> | L.SetShape<any>
-            ? {}
-            : X extends L.LazyShape<infer C>
-              ? Extra<C>
-              : X extends L.Codec<infer Inner>
-                ? Inner extends Record<string, any>
-                  ? { [K in keyof Inner]: LensBase<L.Codec<Inner[K], Inner[K]>> }
+          ? UnionKeyedLens<V>
+          : X extends L.UnionTaggedSizedCodec<infer K, infer V>
+            ? UnionTaggedLens<K, V>
+            : X extends L.ListShape<any> | L.SetShape<any>
+              ? {}
+              : X extends L.LazyShape<infer C>
+                ? Extra<C>
+                : X extends L.Codec<infer Inner>
+                  ? Inner extends Record<string, any>
+                    ? { [K in keyof Inner]: LensBase<L.Codec<Inner[K], Inner[K]>> }
+                    : {}
                   : {}
-                : {}
 
 type StructLens<S> = { readonly [K in keyof S]: Lens<S[K]> }
 type TupleLens<T> = { [K in keyof T]: Lens<T[K]> } & { readonly length: number }
 type ArrayLens<L, I> = { readonly length: L; at(i: number): Lens<I> }
-type UnionLens<V> = { readonly [K in keyof V]: LensBase<Maybe<V[K]>> } & {
-  $match(cb: { [K in keyof V]: (v: Lens<V[K]>) => void }, buf: Uint8Array, base?: number): void
+type UnionKeyedLens<V> = { readonly [K in keyof V]: LensBase<Maybe<V[K]>> } & {
+  $match(cb: { [K in keyof V]: (v: Lens<V[K]>) => void }): { $read: (buf: Uint8Array, base?: number) => void }
 }
+
+type UnionTaggedLens<K, V> = {
+  $match(cb: TaggedCb<K, V>): { $read: (buf: Uint8Array, base?: number) => void }
+}
+
+// A callback object keyed by every variant's tag value, each receiving the
+// corresponding `BoundLens<Variant>`. Built as an intersection so missing
+// branches are a type error.
+type TaggedCb<K, V> = V extends readonly unknown[]
+  ? UTI<{ [P in keyof V]: { [T in TagOf<V[P], K>]: (v: BoundLens<V[P]>) => void } }[number]>
+  : never
+type UTI<U> = (U extends any ? (_: U) => void : never) extends (_: infer I) => void ? I : never
+type TagOf<C, K> = Extract<K extends keyof L.Decoded<C> ? L.Decoded<C>[K] : never, string | number>
 
 /** Bound lens — `.bind(buf)` returns a parallel tree whose `$`-accessors close over the buffer. */
 export type BoundLens<X> = BoundLensBase<X> & BoundExtra<X>
@@ -413,23 +457,29 @@ type BoundExtra<X> =
       : X extends L.ArrayShape<infer L, infer I>
         ? { readonly length: L; at(i: number): BoundLens<I> }
         : X extends L.UnionKeyedShape<infer V>
-          ? BoundUnionLens<V>
-          : X extends L.ListShape<infer I>
-            ? BoundList<I>
-            : X extends L.SetShape<infer I>
-              ? BoundSet<I>
-              : X extends L.LazyShape<infer C>
-                ? BoundExtra<C>
-                : X extends L.Codec<infer Inner>
-                  ? Inner extends readonly (infer I)[]
-                    ? BoundList<L.Codec<I, I>>
-                    : Inner extends Record<string, any>
-                      ? { readonly [K in keyof Inner]: BoundLensBase<L.Codec<Inner[K], Inner[K]>> }
-                      : {}
-                  : {}
+          ? BoundUnionKeyedLens<V>
+          : X extends L.UnionTaggedSizedCodec<infer K, infer V>
+            ? BoundUnionTaggedLens<K, V>
+            : X extends L.ListShape<infer I>
+              ? BoundList<I>
+              : X extends L.SetShape<infer I>
+                ? BoundSet<I>
+                : X extends L.LazyShape<infer C>
+                  ? BoundExtra<C>
+                  : X extends L.Codec<infer Inner>
+                    ? Inner extends readonly (infer I)[]
+                      ? BoundList<L.Codec<I, I>>
+                      : Inner extends Record<string, any>
+                        ? { readonly [K in keyof Inner]: BoundLensBase<L.Codec<Inner[K], Inner[K]>> }
+                        : {}
+                    : {}
 
-export type BoundUnionLens<V> = { readonly [K in keyof V]: BoundLens<Maybe<V[K]>> } & {
+export type BoundUnionKeyedLens<V> = { readonly [K in keyof V]: BoundLens<Maybe<V[K]>> } & {
   $match(cb: { [K in keyof V]: (v: BoundLens<V[K]>) => void }): void
+}
+
+export type BoundUnionTaggedLens<K, V> = {
+  $match(cb: TaggedCb<K, V>): void
 }
 
 /** Reusable handle for random access into a list, returned by `lens(...).bind(buf)`. */
@@ -464,6 +514,7 @@ const LenseShapes = new Set<LenseShapes['label']>([
   'set',
   'lazy',
   'union-keyed',
+  'union-tagged',
   'padded',
   'framed',
 ])

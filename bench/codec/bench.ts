@@ -1,6 +1,6 @@
 import { run, bench, group } from 'mitata'
 
-import * as b from '../src/index.js'
+import * as b from '../../src/index.js'
 
 // ---------------- fixtures ----------------
 

@@ -1,7 +1,7 @@
 node_modules
 /lib
 .npmrc
-bench/snapshots/
+bench/*/snapshots/
 
 # No dependencies so no lock file requirement
 package-lock.json

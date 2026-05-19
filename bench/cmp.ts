@@ -2,14 +2,29 @@ import { spawn, execSync } from 'node:child_process'
 import * as path from 'node:path'
 import * as fs from 'node:fs'
 
+// Generic bench runner / snapshot comparator.
+//
+// Convention:
+//   bench/<bench>/bench.ts          — entry script
+//   bench/<bench>/snapshots/*.json  — snapshot files
+//
+// Bench scripts, when run with BENCH_JSON=1, must write a single JSON document
+// to stdout that either:
+//   (a) has a top-level `rows: Record<string, { avg, min, p75 }>` field, OR
+//   (b) is in mitata's JSON shape (auto-converted below).
+
 type Row = { avg: number; min: number; p75: number }
 type Snap = { ref: string; at: string; rows: Record<string, Row> }
 type Tgt = { label: string; snap: Snap }
 
 const root = path.resolve(import.meta.dirname, '..')
-const snapDir = path.join(root, 'bench/snapshots')
 const cache = '/tmp/lickle-bench'
 const tsx = path.join(root, 'node_modules/.bin/tsx')
+
+const benchScript = (b: string) => path.join('bench', b, 'bench.ts')
+const snapDir = (b: string) => path.join(root, 'bench', b, 'snapshots')
+const snapPath = (b: string, n: string) => path.join(snapDir(b), `${n}.json`)
+const hasBench = (b: string) => fs.existsSync(path.join(root, benchScript(b)))
 
 // ---------------- git ----------------
 
@@ -28,11 +43,26 @@ const isRef = (a: string) => {
   }
 }
 
+// ---------------- output parsing ----------------
+
+const parseRows = (j: any): Record<string, Row> => {
+  if (j && typeof j === 'object' && j.rows) return j.rows
+  // mitata format
+  const rows: Record<string, Row> = {}
+  for (const b of j.benchmarks ?? []) {
+    const s = b.runs?.[0]?.stats
+    if (!s) continue
+    const g = j.layout?.[b.group]?.name ?? ''
+    rows[`${g} / ${b.alias}`] = { avg: s.avg, min: s.min, p75: s.p75 }
+  }
+  return rows
+}
+
 // ---------------- bench runner ----------------
 
-const runBench = (cwd: string, ref: string): Promise<Snap> =>
+const runBench = (bench: string, cwd: string, ref: string): Promise<Snap> =>
   new Promise((res, rej) => {
-    const p = spawn(tsx, ['bench/bench.ts'], {
+    const p = spawn(tsx, [benchScript(bench)], {
       cwd,
       env: { ...process.env, BENCH_JSON: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -42,58 +72,56 @@ const runBench = (cwd: string, ref: string): Promise<Snap> =>
     p.stdout.on('data', (d) => (out += d))
     p.stderr.on('data', (d) => (err += d))
     p.on('close', (code) => {
-      if (code !== 0) return rej(new Error(`bench failed (${cwd}):\n${err}`))
+      if (code !== 0) return rej(new Error(`bench '${bench}' failed (${cwd}):\n${err}`))
       try {
-        const j = JSON.parse(out)
-        const rows: Record<string, Row> = {}
-        for (const b of j.benchmarks) {
-          const s = b.runs[0]?.stats
-          if (!s) continue
-          const g = j.layout?.[b.group]?.name ?? ''
-          rows[`${g} / ${b.alias}`] = { avg: s.avg, min: s.min, p75: s.p75 }
-        }
-        res({ ref, at: new Date().toISOString(), rows })
+        res({ ref, at: new Date().toISOString(), rows: parseRows(JSON.parse(out)) })
       } catch (e) {
         rej(e)
       }
     })
   })
 
-const extract = (sha: string): string => {
+const extract = (bench: string, sha: string): string => {
   const dir = path.join(cache, sha)
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true })
     execSync(`git archive ${sha} | tar -x -C ${dir}`, { cwd: root, stdio: 'inherit' })
     fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'))
   }
-  fs.mkdirSync(path.join(dir, 'bench'), { recursive: true })
-  fs.copyFileSync(path.join(root, 'bench/bench.ts'), path.join(dir, 'bench/bench.ts'))
+  // Overlay the current bench tree so cross-commit comparisons use a fixed
+  // bench harness (only `src/` changes between checkouts).
+  const benchDir = path.join('bench', bench)
+  const dst = path.join(dir, benchDir)
+  fs.rmSync(dst, { recursive: true, force: true })
+  fs.cpSync(path.join(root, benchDir), dst, {
+    recursive: true,
+    filter: (s) => path.basename(s) !== 'snapshots',
+  })
   return dir
 }
 
-const runRef = async (ref: string): Promise<Tgt> => {
+const runRef = async (bench: string, ref: string): Promise<Tgt> => {
   const sha = refSha(ref)
-  return { label: `${ref}@${sha.slice(0, 7)}`, snap: await runBench(extract(sha), sha) }
+  return { label: `${ref}@${sha.slice(0, 7)}`, snap: await runBench(bench, extract(bench, sha), sha) }
 }
 
 // ---------------- snapshots ----------------
 
-const snapPath = (n: string) => path.join(snapDir, `${n}.json`)
-const loadSnap = (n: string): Snap => JSON.parse(fs.readFileSync(snapPath(n), 'utf8'))
-const saveSnap = (n: string, s: Snap) => {
-  fs.mkdirSync(snapDir, { recursive: true })
-  fs.writeFileSync(snapPath(n), JSON.stringify(s, null, 2) + '\n')
+const loadSnap = (b: string, n: string): Snap => JSON.parse(fs.readFileSync(snapPath(b, n), 'utf8'))
+const saveSnap = (b: string, n: string, s: Snap) => {
+  fs.mkdirSync(snapDir(b), { recursive: true })
+  fs.writeFileSync(snapPath(b, n), JSON.stringify(s, null, 2) + '\n')
 }
 
-const resolveTgt = async (a: string): Promise<Tgt> => {
-  if (fs.existsSync(snapPath(a))) return { label: a, snap: loadSnap(a) }
+const resolveTgt = async (bench: string, a: string): Promise<Tgt> => {
+  if (fs.existsSync(snapPath(bench, a))) return { label: a, snap: loadSnap(bench, a) }
   if (isRef(a)) {
     const sha = refSha(a).slice(0, 7)
     const label = `${a}@${sha}`
-    if (fs.existsSync(snapPath(sha))) return { label, snap: loadSnap(sha) }
-    const tgt = await runRef(a)
-    saveSnap(sha, tgt.snap)
-    console.error(`> cached ${path.relative(root, snapPath(sha))}`)
+    if (fs.existsSync(snapPath(bench, sha))) return { label, snap: loadSnap(bench, sha) }
+    const tgt = await runRef(bench, a)
+    saveSnap(bench, sha, tgt.snap)
+    console.error(`> cached ${path.relative(root, snapPath(bench, sha))}`)
     return { label, snap: tgt.snap }
   }
   throw new Error(`'${a}' is neither a snapshot nor a git ref`)
@@ -142,27 +170,42 @@ const diffTable = (cur: Snap, tgts: Tgt[]) => {
 
 // ---------------- main ----------------
 
+const knownBenches = () =>
+  fs
+    .readdirSync(path.join(root, 'bench'), { withFileTypes: true })
+    .filter((e) => e.isDirectory() && hasBench(e.name))
+    .map((e) => e.name)
+
 const usage = `Usage:
-  tsx bench/cmp.ts save [name]        save current bench results (default: baseline)
-  tsx bench/cmp.ts diff [target...]   compare current vs snapshot name(s) or git ref(s)
-                                      (default target: baseline); ref results are cached
-                                      to bench/snapshots/<short-sha>.json
+  tsx bench/cmp.ts save <bench> [name]        save current results to bench/<bench>/snapshots/<name>.json (default: baseline)
+  tsx bench/cmp.ts diff <bench> [target...]   compare current <bench> vs snapshot name(s) or git ref(s)
+                                              (default target: baseline); ref results are cached
+                                              to bench/<bench>/snapshots/<short-sha>.json
+
+Known benches: ${knownBenches().join(', ') || '(none)'}
 `
 
-const [cmd, ...args] = process.argv.slice(2)
-if (cmd === 'save') {
+const [cmd, bench, ...args] = process.argv.slice(2)
+
+if ((cmd === 'save' || cmd === 'diff') && bench && !hasBench(bench)) {
+  console.error(`unknown bench '${bench}': no ${benchScript(bench)}\n`)
+  process.stderr.write(usage)
+  process.exit(1)
+}
+
+if (cmd === 'save' && bench) {
   const n = args[0] ?? 'baseline'
-  console.error(`> running bench ...`)
-  const s = await runBench(root, sh('git rev-parse --short HEAD'))
-  saveSnap(n, s)
-  console.log(`saved ${path.relative(root, snapPath(n))} (${Object.keys(s.rows).length} benches)`)
-} else if (cmd === 'diff') {
-  console.error(`> running bench (current) ...`)
-  const cur = await runBench(root, 'current')
+  console.error(`> running ${bench} bench ...`)
+  const s = await runBench(bench, root, sh('git rev-parse --short HEAD'))
+  saveSnap(bench, n, s)
+  console.log(`saved ${path.relative(root, snapPath(bench, n))} (${Object.keys(s.rows).length} benches)`)
+} else if (cmd === 'diff' && bench) {
+  console.error(`> running ${bench} bench (current) ...`)
+  const cur = await runBench(bench, root, 'current')
   const tgts: Tgt[] = []
   for (const a of args.length ? args : ['baseline']) {
     console.error(`> resolving ${a} ...`)
-    tgts.push(await resolveTgt(a))
+    tgts.push(await resolveTgt(bench, a))
   }
   diffTable(cur, tgts)
 } else {

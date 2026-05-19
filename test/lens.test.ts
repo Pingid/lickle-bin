@@ -611,7 +611,7 @@ describe('lens: lazy / recursive types', () => {
 })
 
 describe('lens: union', () => {
-  const c = b.union.padded({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+  const c = b.union.fixed({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
   const L = b.lens(c)
 
   it('exposes union $size = 1 + max(variant) and variants pinned at offset 1', () => {
@@ -664,22 +664,19 @@ describe('lens: union', () => {
 
   it('$match dispatches to the active variant with a drillable Lens', () => {
     const pt = b.struct({ x: b.u8(), y: b.u8() })
-    const o = b.union.padded({ n: b.u8(), p: pt })
+    const o = b.union.fixed({ n: b.u8(), p: pt })
     const Lo = b.lens(o)
     const buf = b.encode(o, { p: { x: 11, y: 22 } })
 
     let seen: number | undefined
-    Lo.$match(
-      {
-        n: () => {
-          throw new Error('wrong branch')
-        },
-        p: (v) => {
-          seen = v.x.$read(buf) + v.y.$read(buf)
-        },
+    Lo.$match({
+      n: () => {
+        throw new Error('wrong branch')
       },
-      buf,
-    )
+      p: (v) => {
+        seen = v.x.$read(buf) + v.y.$read(buf)
+      },
+    }).$read(buf)
     expect(seen).toBe(33)
   })
 
@@ -692,7 +689,7 @@ describe('lens: union', () => {
 
   it('bind: variant accessors take no buffer; $match yields BoundLens', () => {
     const pt = b.struct({ x: b.u8(), y: b.u8() })
-    const o = b.union.padded({ n: b.u8(), p: pt })
+    const o = b.union.fixed({ n: b.u8(), p: pt })
     const Lo = b.lens(o)
     const buf = b.encode(o, { p: { x: 1, y: 2 } })
     const bound = Lo.bind(buf)
@@ -721,6 +718,86 @@ describe('lens: union', () => {
   it('$match throws on out-of-range tag', () => {
     const buf = new Uint8Array(c.s)
     buf[0] = 9
-    expect(() => L.$match({ a: () => {}, b: () => {}, c: () => {} }, buf)).toThrow(RangeError)
+    expect(() => L.$match({ a: () => {}, b: () => {}, c: () => {} }).$read(buf)).toThrow(RangeError)
+  })
+})
+
+describe('lens: union.fixed (tagged)', () => {
+  // Literal-tagged: discriminator (tag-index) is a separate byte written before the variant struct.
+  const lit = b.union.fixed('kind', [
+    b.struct({ kind: b.literal('a' as const), x: b.u32() }),
+    b.struct({ kind: b.literal('b' as const), y: b.u16(), z: b.u16() }),
+  ])
+
+  it('$match dispatches via tag value with a BoundLens', () => {
+    const L = b.lens(lit)
+    const buf = b.encode(lit, { kind: 'a', x: 0x12345678 })
+    let seen: number | undefined
+    L.$match({
+      a: (v) => {
+        seen = v.x.$read()
+      },
+      b: () => {
+        throw new Error('wrong branch')
+      },
+    }).$read(buf)
+    expect(seen).toBe(0x12345678)
+  })
+
+  it('$match throws on unknown tag value', () => {
+    const L = b.lens(lit)
+    const buf = new Uint8Array(lit.s)
+    buf[0] = 9 // out-of-range tag index
+    expect(() => L.$match({ a: () => {}, b: () => {} }).$read(buf)).toThrow(RangeError)
+  })
+
+  it('bound.$match runs immediately and yields BoundLens to the active handler', () => {
+    const L = b.lens(lit)
+    const buf = b.encode(lit, { kind: 'b', y: 0x1111, z: 0x2222 })
+    const bound = L.bind(buf)
+    let got: { y: number; z: number } | undefined
+    bound.$match({
+      a: () => {
+        throw new Error('wrong branch')
+      },
+      b: (v) => {
+        got = { y: v.y.$read(), z: v.z.$read() }
+      },
+    })
+    expect(got).toEqual({ y: 0x1111, z: 0x2222 })
+  })
+
+  // Constant-tagged: discriminator lives inside the variant struct at `key`.
+  it('constant-tagged variants dispatch by decoded tag value', () => {
+    const c = b.union.fixed('kind', [
+      b.struct({ kind: b.constant(b.u8(), 0x10), v: b.u8() }),
+      b.struct({ kind: b.constant(b.u8(), 0x20), v: b.u32() }),
+    ])
+    const L = b.lens(c)
+    const buf = b.encode(c, { kind: 0x20, v: 0xdeadbeef })
+    let seen: number | undefined
+    L.$match({
+      0x10: () => {
+        throw new Error('wrong branch')
+      },
+      0x20: (v) => {
+        seen = v.v.$read()
+      },
+    }).$read(buf)
+    expect(seen).toBe(0xdeadbeef)
+  })
+
+  it('honours base offset', () => {
+    const L = b.lens(lit)
+    const buf = new Uint8Array(lit.s + 3)
+    b.encodeInto(lit, { kind: 'a', x: 7 }, buf, 3)
+    let seen: number | undefined
+    L.$match({
+      a: (v) => {
+        seen = v.x.$read()
+      },
+      b: () => {},
+    }).$read(buf, 3)
+    expect(seen).toBe(7)
   })
 })

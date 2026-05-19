@@ -345,7 +345,7 @@ describe('union (keyed, dynamic)', () => {
 })
 
 describe('union.padded (keyed, sized)', () => {
-  const c = b.union.padded({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+  const c = b.union.fixed({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
 
   it('is sized to tag + max(variant.s)', () => {
     expect(c.s).toBe(1 + 4)
@@ -374,21 +374,21 @@ describe('union.padded (keyed, sized)', () => {
   })
 
   it('throws at construction on empty variants', () => {
-    expect(() => b.union.padded({} as any)).toThrow(/at least one variant/)
+    expect(() => b.union.fixed({} as any)).toThrow(/at least one variant/)
   })
 
   it('throws at construction on a non-sized variant', () => {
-    expect(() => b.union.padded({ a: b.utf8() } as any)).toThrow(/must be sized/)
+    expect(() => b.union.fixed({ a: b.utf8() } as any)).toThrow(/must be sized/)
   })
 
   it('throws at construction on too many variants for the tag codec', () => {
     const tooMany: Record<string, b.Codec<number>> = {}
     for (let i = 0; i < 257; i++) tooMany[`v${i}`] = b.u8()
-    expect(() => b.union.padded(tooMany as any)).toThrow(/exceeds tag codec range/)
+    expect(() => b.union.fixed(tooMany as any)).toThrow(/exceeds tag codec range/)
   })
 
   it('supports a custom tag codec', () => {
-    const c = b.union.padded({ a: b.u8(), b: b.u8() }, { tag: b.u16() })
+    const c = b.union.fixed({ a: b.u8(), b: b.u8() }, { tag: b.u16() })
     expect(c.s).toBe(2 + 1)
     expect(b.encode(c, { b: 7 })).toEqual(new Uint8Array([0, 1, 7]))
   })
@@ -401,7 +401,7 @@ describe('union.padded (keyed, sized)', () => {
         throw new RangeError('boom')
       },
     }
-    const inner = b.union.padded({ a: b.u8(), b: fail })
+    const inner = b.union.fixed({ a: b.u8(), b: fail })
     const outer = b.struct({ x: inner })
     try {
       b.decode(outer, new Uint8Array([1, 0]), { trace: true })
@@ -489,7 +489,7 @@ describe('union (tagged, constant on the wire)', () => {
 })
 
 describe('union.padded (tagged, sized)', () => {
-  const c = b.union.padded('tag', [
+  const c = b.union.fixed('tag', [
     b.struct({ tag: b.literal('a' as const), v: b.u8() }),
     b.struct({ tag: b.literal('b' as const), v: b.u32() }),
   ])
