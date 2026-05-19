@@ -1,5 +1,4 @@
 import * as L from '../lib/index.js'
-import { DecodeError } from '../rw.js'
 
 /**
  * Discriminated union codec; tightly packed (no padding) so each encoding takes only as many
@@ -118,16 +117,14 @@ export const _keyedUnion = (variants: L.RecordCodec, opts: any, padded: boolean)
       const savedEnd = r.end
       r.end = slotStart + maxSize
       try {
-        const t = r.trace
-        const val = t ? DecodeError.traceChild(r, c, C, k) : C.d(r)
+        const val = C.d(r)
         r.pos = slotStart + maxSize
         return { [k]: val }
       } finally {
         r.end = savedEnd
       }
     }
-    const t = r.trace
-    return { [k]: t ? DecodeError.traceChild(r, c, C, k) : C.d(r) }
+    return { [k]: C.d(r) }
   }
 
   const c: any = { label: 'union-keyed', shape: { variants, tag }, e: encode, d: decode }
@@ -270,23 +267,20 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
     }
 
     const variant = variants[idx]
-    const seg = tagValues[idx]
 
     if (padded) {
       const slotStart = r.pos
       const savedEnd = r.end
       r.end = slotStart + maxSize
       try {
-        const t = r.trace
-        const value = t ? DecodeError.traceChild(r, c, variant, seg) : variant.d(r)
+        const value = variant.d(r)
         r.pos = slotStart + maxSize
         return value
       } finally {
         r.end = savedEnd
       }
     }
-    const t = r.trace
-    return t ? DecodeError.traceChild(r, c, variant, seg) : variant.d(r)
+    return variant.d(r)
   }
 
   const c: any = {

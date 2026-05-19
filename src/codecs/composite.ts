@@ -1,4 +1,3 @@
-import { DecodeError } from '../rw.js'
 import * as L from '../lib/index.js'
 import { optional } from './wrap.js'
 
@@ -43,20 +42,12 @@ export const struct: {
       for (let i = 0; i < n; i++) codecs[i]!.e(w, v[keys[i]!])
     }
     const d: StructCodecSized<any>['d'] = (r) => {
-      const t = r.trace
+      r.ensure(s)
       const o: any = {}
-      if (!t) {
-        r.ensure(s)
-        for (let i = 0; i < n; i++) o[keys[i]!] = codecs[i]!.d(r)
-      } else {
-        for (let i = 0; i < n; i++) {
-          o[keys[i]!] = DecodeError.traceChild(r, c, codecs[i]!, keys[i]!)
-        }
-      }
+      for (let i = 0; i < n; i++) o[keys[i]!] = codecs[i]!.d(r)
       return o
     }
-    const c: StructCodecSized<any> = { label: 'struct', shape, s, e, d }
-    return c
+    return { label: 'struct', shape, s, e, d }
   }
 
   // Mixed: `cs &&` short-circuit avoids a function call for dynamic fields.
@@ -69,22 +60,16 @@ export const struct: {
   }
 
   const d: StructCodec<any>['d'] = (r) => {
-    const t = r.trace
     const o: any = {}
-    if (!t) {
-      for (let i = 0; i < n; i++) {
-        const cs = sizes[i]!
-        if (cs) r.ensure(cs)
-        o[keys[i]!] = codecs[i]!.d(r)
-      }
-    } else {
-      for (let i = 0; i < n; i++) o[keys[i]!] = DecodeError.traceChild(r, c, codecs[i]!, keys[i]!)
+    for (let i = 0; i < n; i++) {
+      const cs = sizes[i]!
+      if (cs) r.ensure(cs)
+      o[keys[i]!] = codecs[i]!.d(r)
     }
     return o
   }
-  const c: StructCodec<any> = { label: 'struct', shape, e, d }
 
-  return c
+  return { label: 'struct', shape, e, d }
 }
 
 /** Shape descriptor for a list codec; carries the item codec and length-prefix codec. */
@@ -98,16 +83,10 @@ export const list = <S extends L.Codec<any>>(
   p?: { length?: L.Codec<number> },
 ): ListCodec<S> => {
   const len = p?.length ?? L._varint
-  if (!L.isSized(item as any)) {
-    const e = L._encList(len, item)
-    const d = L._decList(len, item, () => c)
-    const c: ListCodec<S> = { label: 'list', shape: { item, len }, e, d }
-    return c as any
-  }
-  const e = L._encListSized(len, item as any)
-  const d = L._decListSized(len, item as any, () => c)
-  const c: ListCodec<S> = { label: 'list', shape: { item, len }, e, d }
-  return c as any
+  const sized = L.isSized(item as any)
+  const e = sized ? L._encListSized(len, item as any) : L._encList(len, item)
+  const d = sized ? L._decListSized(len, item as any) : L._decList(len, item)
+  return { label: 'list', shape: { item, len }, e, d } as any
 }
 
 /** Shape descriptor for a fixed-length array codec. */
@@ -123,7 +102,7 @@ export type ArrayCodec<N extends number = number, S extends L.Sized<any> = L.Siz
 /** Fixed-length array of `size` items; no length prefix on the wire. */
 export const array = <S extends L.Sized<any, any>, N extends number>(item: S, size: N): ArrayCodec<N, S> => {
   const total = size * item.s
-  const c: ArrayCodec<N, S> = {
+  return {
     label: 'array',
     shape: { item, size },
     s: total,
@@ -132,18 +111,12 @@ export const array = <S extends L.Sized<any, any>, N extends number>(item: S, si
       for (let i = 0; i < size; i++) item.e(w, v[i]!)
     },
     d: (r) => {
-      const t = r.trace
+      r.ensure(total)
       const out = new Array(size)
-      if (!t) {
-        r.ensure(total)
-        for (let i = 0; i < size; i++) out[i] = item.d(r)
-      } else {
-        for (let i = 0; i < size; i++) out[i] = DecodeError.traceChild(r, c, item, i)
-      }
+      for (let i = 0; i < size; i++) out[i] = item.d(r)
       return out as any
     },
   }
-  return c
 }
 
 /** Merge two struct shapes; `b`'s fields win on overlap (both at the type level and on the wire). */
@@ -196,18 +169,12 @@ export const tuple: {
       for (let i = 0; i < n; i++) shape[i]!.e(w, v[i])
     }
     const d: L.Decoder<any>['d'] = (r) => {
-      const t = r.trace
+      r.ensure(s)
       const out: any = new Array(n)
-      if (!t) {
-        r.ensure(s)
-        for (let i = 0; i < n; i++) out[i] = shape[i]!.d(r)
-      } else {
-        for (let i = 0; i < n; i++) out[i] = DecodeError.traceChild(r, c, shape[i]!, i)
-      }
+      for (let i = 0; i < n; i++) out[i] = shape[i]!.d(r)
       return out
     }
-    const c: TupleSized<any> = { label: 'tuple', shape, s, e, d }
-    return c
+    return { label: 'tuple', shape, s, e, d }
   }
   const e: L.Encoder<any>['e'] = (w, v) => {
     for (let i = 0; i < n; i++) {
@@ -218,21 +185,15 @@ export const tuple: {
   }
 
   const d: L.Decoder<any>['d'] = (r) => {
-    const t = r.trace
     const out: any = new Array(n)
-    if (!t) {
-      for (let i = 0; i < n; i++) {
-        const cs = sizes[i]!
-        if (cs) r.ensure(cs)
-        out[i] = shape[i]!.d(r)
-      }
-    } else {
-      for (let i = 0; i < n; i++) out[i] = DecodeError.traceChild(r, c, shape[i]!, i)
+    for (let i = 0; i < n; i++) {
+      const cs = sizes[i]!
+      if (cs) r.ensure(cs)
+      out[i] = shape[i]!.d(r)
     }
     return out
   }
-  const c: TupleCodec<any> = { label: 'tuple', shape, e, d }
-  return c
+  return { label: 'tuple', shape, e, d }
 }
 
 /** Shape descriptor for a `Map` codec; carries the key and value codecs. */
@@ -250,7 +211,7 @@ export const map = <K extends L.Codec<any>, V extends L.Codec<any>>(key: K, valu
   const vSize = L._sz(value)
   // Bulk pre-grow is `pairSize` per pair only when *both* sides are sized.
   const bulkPair = kSize > 0 && vSize > 0 ? kSize + vSize : 0
-  const c: MapCodec<K, V> = {
+  return {
     label: 'map',
     shape: { key, value },
     unbounded: true,
@@ -264,27 +225,16 @@ export const map = <K extends L.Codec<any>, V extends L.Codec<any>>(key: K, valu
       }
     },
     d: (r) => {
-      const t = r.trace
       const out = new Map<any, any>()
-      if (!t) {
-        while (r.pos < r.end) {
-          if (kSize) r.ensure(kSize)
-          const k = key.d(r)
-          if (vSize) r.ensure(vSize)
-          out.set(k, value.d(r))
-        }
-      } else {
-        let i = 0
-        while (r.pos < r.end) {
-          const k = DecodeError.traceChild(r, c, key, i)
-          out.set(k, DecodeError.traceChild(r, c, value, i))
-          i++
-        }
+      while (r.pos < r.end) {
+        if (kSize) r.ensure(kSize)
+        const k = key.d(r)
+        if (vSize) r.ensure(vSize)
+        out.set(k, value.d(r))
       }
       return out
     },
   }
-  return c
 }
 
 /** Greedy `Set` codec; decodes items until the surrounding frame ends. */
@@ -296,7 +246,7 @@ export type SetCodec<S extends L.Codec<any> = L.Codec<any>> = SetShape<S> &
 /** Greedy `Set<T>`; encodes items back-to-back, decodes until `r.end`. Wrap in `framed` to add a length prefix. */
 export const set = <S extends L.Codec<any>>(item: S): SetCodec<S> => {
   const is = L._sz(item) // 0 if item is dynamic → bulk grow / check are no-ops
-  const c: SetCodec<S> = {
+  return {
     label: 'set',
     shape: { item },
     unbounded: true,
@@ -305,19 +255,12 @@ export const set = <S extends L.Codec<any>>(item: S): SetCodec<S> => {
       for (const it of v) item.e(w, it as any)
     },
     d: (r) => {
-      const t = r.trace
       const out = new Set<any>()
-      if (!t) {
-        while (r.pos < r.end) {
-          if (is) r.ensure(is)
-          out.add(item.d(r))
-        }
-      } else {
-        let i = 0
-        while (r.pos < r.end) out.add(DecodeError.traceChild(r, c, item, i++))
+      while (r.pos < r.end) {
+        if (is) r.ensure(is)
+        out.add(item.d(r))
       }
       return out
     },
   }
-  return c
 }

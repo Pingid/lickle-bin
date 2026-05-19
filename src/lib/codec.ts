@@ -1,5 +1,4 @@
 import { Codec, Unframed, Reader, Size, Sized, Writer, Labeled, Label } from '../types.js'
-import { DecodeError } from '../rw.js'
 
 export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
 export const noop = () => {}
@@ -352,13 +351,11 @@ export const _encList = (len: Codec<number>, item: Codec<any>) => {
     for (let i = 0; i < n; i++) item.e(w, v[i]!)
   }
 }
-export const _decList = (len: Codec<number>, item: Codec<any>, p: () => Codec<any>) => (r: Reader) => {
+export const _decList = (len: Codec<number>, item: Codec<any>) => (r: Reader) => {
   const ln = len.d(r)
   r.ensure(ln) // DoS guard: bound ln by remaining bytes (≥1 byte per item; trust mode opts out)
   const out = new Array(ln)
-  const t = r.trace
-  if (!t) for (let i = 0; i < ln; i++) out[i] = item.d(r)
-  else for (let i = 0; i < ln; i++) out[i] = DecodeError.traceChild(r, p(), item, i)
+  for (let i = 0; i < ln; i++) out[i] = item.d(r)
   return out
 }
 
@@ -376,17 +373,10 @@ export const _encListSized = (len: Codec<number>, item: Sized<any>) => {
   }
 }
 
-export const _decListSized = (len: Codec<number>, item: Sized<any>, p: () => Codec<any>) => (r: Reader) => {
+export const _decListSized = (len: Codec<number>, item: Sized<any>) => (r: Reader) => {
   const ln = len.d(r)
-  const t = r.trace
-  if (!t) {
-    r.ensure(ln * (item.s || 1)) // tight bound + DoS guard (1 byte floor for zero-byte items)
-    const out = new Array(ln)
-    for (let i = 0; i < ln; i++) out[i] = item.d(r)
-    return out
-  }
-  r.ensure(ln) // DoS guard only; per-child bounds happen in traceChild
+  r.ensure(ln * (item.s || 1)) // tight bound + DoS guard (1 byte floor for zero-byte items)
   const out = new Array(ln)
-  for (let i = 0; i < ln; i++) out[i] = DecodeError.traceChild(r, p(), item, i)
+  for (let i = 0; i < ln; i++) out[i] = item.d(r)
   return out
 }

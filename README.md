@@ -212,10 +212,9 @@ Reader modes:
 
 ```ts
 b.reader(bytes, { trust: true }) // skip bounds checks (only for buffers you produced)
-b.reader(bytes, { trace: true }) // throw DecodeError with path + offset on failure
 ```
 
-`DecodeError` exposes `path: (string | number)[]`, `offset: number`, and `cause: unknown` for programmatic inspection. Trace mode adds per-field bookkeeping — use it for diagnostics, not the hot path.
+Decode failures throw plain `RangeError`s. For path-aware diagnosis use `b.annotate(codec, bytes)` or `b.layout(codec, bytes)` — the walker catches per-field decode failures, emits `type: 'error'` slots, recovers past sized failures, and appends a `FAILED at <path> (offset N): <message>` line for dynamic failures.
 
 ## Wire format
 

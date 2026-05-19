@@ -10,8 +10,6 @@ export interface Writer {
 export interface Reader extends Writer {
   /** Exclusive upper bound. */
   end: number
-  /** Enable trace mode. */
-  trace?: boolean
 }
 
 // ---------------- Flags ----------------
