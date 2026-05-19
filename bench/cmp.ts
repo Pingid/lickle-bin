@@ -87,7 +87,15 @@ const saveSnap = (n: string, s: Snap) => {
 
 const resolveTgt = async (a: string): Promise<Tgt> => {
   if (fs.existsSync(snapPath(a))) return { label: a, snap: loadSnap(a) }
-  if (isRef(a)) return runRef(a)
+  if (isRef(a)) {
+    const sha = refSha(a).slice(0, 7)
+    const label = `${a}@${sha}`
+    if (fs.existsSync(snapPath(sha))) return { label, snap: loadSnap(sha) }
+    const tgt = await runRef(a)
+    saveSnap(sha, tgt.snap)
+    console.error(`> cached ${path.relative(root, snapPath(sha))}`)
+    return { label, snap: tgt.snap }
+  }
   throw new Error(`'${a}' is neither a snapshot nor a git ref`)
 }
 
@@ -137,7 +145,8 @@ const diffTable = (cur: Snap, tgts: Tgt[]) => {
 const usage = `Usage:
   tsx bench/cmp.ts save [name]        save current bench results (default: baseline)
   tsx bench/cmp.ts diff [target...]   compare current vs snapshot name(s) or git ref(s)
-                                      (default target: baseline)
+                                      (default target: baseline); ref results are cached
+                                      to bench/snapshots/<short-sha>.json
 `
 
 const [cmd, ...args] = process.argv.slice(2)
