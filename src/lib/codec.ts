@@ -5,7 +5,7 @@ export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c 
 export const noop = () => {}
 
 export const _sz = (c: Codec<any>): number => (isSized(c) ? (c as Sized<any>).s : 0)
-export const _grow = (w: Writer, n: number) => w.pos + n > w.buf.length && w.requires(n)
+export const _grow = (w: Writer, n: number) => w.pos + n > w.buf.length && w.ensure(n)
 
 /** Largest non-negative integer a length codec can represent (varint caps at `2^32 − 1`). */
 export const _lenMax = (lc: Codec<number>): number => {
@@ -14,24 +14,16 @@ export const _lenMax = (lc: Codec<number>): number => {
   return s >= 7 ? Number.MAX_SAFE_INTEGER : 2 ** (s * 8) - 1
 }
 
-/** Validate and write a length prefix. Grows the writer for sized length codecs (varint grows itself). */
-export const _writeLen = (w: Writer, lc: Codec<number>, n: number) => {
-  const max = _lenMax(lc)
-  if (n < 0 || n > max) throw new RangeError(`length ${n} out of range [0, ${max}] for length codec`)
-  if (isSized(lc)) _grow(w, (lc as Sized<any>).s)
-  lc.e(w, n)
-}
-
 /** Write a 1-byte "present" marker (`1`) */
 export const _wPresent = (w: Writer, ins: number) => {
-  if (w.pos + 1 + ins > w.buf.length) w.requires(1 + ins)
+  if (w.pos + 1 + ins > w.buf.length) w.ensure(1 + ins)
   w.dv.setUint8(w.pos, 1)
   w.pos += 1
 }
 
 /** Write a 1-byte unsigned integer */
 export const _wu8 = (w: Writer, v: number) => {
-  if (w.pos + 1 > w.buf.length) w.requires(1)
+  if (w.pos + 1 > w.buf.length) w.ensure(1)
   w.dv.setUint8(w.pos, v)
   w.pos += 1
 }
@@ -177,7 +169,7 @@ export const _varint: Labeled<'varint'> & Codec<number> = {
   e: (w, v) => {
     if (v < 0 || v > 0xffffffff) throw new RangeError(`varint: ${v} out of range [0, 0xffffffff]`)
     const s = v < 0x80 ? 1 : v < 0x4000 ? 2 : v < 0x200000 ? 3 : v < 0x10000000 ? 4 : 5
-    w.requires(s)
+    w.ensure(s)
     let o = w.pos
     while (v >= 0x80) {
       w.dv.setUint8(o++, (v & 0x7f) | 0x80)
@@ -191,7 +183,7 @@ export const _varint: Labeled<'varint'> & Codec<number> = {
     let s = 0
     let b: number
     do {
-      r.expects(1)
+      r.ensure(1)
       b = ru8(r)
       v |= (b & 0x7f) << s
       s += 7
@@ -228,7 +220,7 @@ export const _lpe = <E>(inner: Codec<any, E>, lp?: Codec<number>) => {
   // Dynamic inner: encode payload past a max-prefix gap, then memmove it tight.
   return (w: Writer, v: E) => {
     const start = w.pos
-    w.requires(maxLen)
+    w.ensure(maxLen)
     const tmpStart = start + maxLen
     w.pos = tmpStart
     inner.e(w, v)
@@ -259,15 +251,15 @@ export const _presence = <N extends string, M, D, E = D>(
       inner.e(w, v as E)
     }
     c.d = (r: Reader) => {
-      r.expects(1)
+      r.ensure(1)
       if (ru8(r) === 0) return missing
-      r.expects(ins)
+      r.ensure(ins)
       return inner.d(r)
     }
   } else {
     c.e = (w: Writer, v: D | E | M) => (v === missing ? _wu8(w, 0) : (_wu8(w, 1), inner.e(w, v as E)))
     c.d = (r: Reader) => {
-      r.expects(1)
+      r.ensure(1)
       return ru8(r) === 0 ? missing : inner.d(r)
     }
   }
@@ -307,7 +299,7 @@ export const _utf8: Labeled<'utf8'> & Unframed<string, string> = {
     }
     // Slow path: pre-encode to learn the exact size, then grow (or throw via _throwGrow).
     const enc = te().encode(v)
-    if (w.pos + enc.length > w.buf.length) w.requires(enc.length)
+    if (w.pos + enc.length > w.buf.length) w.ensure(enc.length)
     w.buf.set(enc, w.pos)
     w.pos += enc.length
   },
@@ -323,7 +315,7 @@ export const _lpUtf8 = (lc: Codec<number>): Label<'lpUtf8', Codec<string>> => {
       // Worst case 3 bytes/char + max varint length, encoded straight into writer buf
       const max = v.length * 3
       // Reserve length-prefix slot (worst-case 5) + payload
-      w.requires(max + maxLen)
+      w.ensure(max + maxLen)
       // Encode payload after a temp gap so we can write the real length once known
       const tmpStart = w.pos + maxLen
       const { written } = te().encodeInto(v, w.buf.subarray(tmpStart))
@@ -340,7 +332,7 @@ export const _lpUtf8 = (lc: Codec<number>): Label<'lpUtf8', Codec<string>> => {
     },
     d: (r) => {
       const n = lc.d(r)
-      r.expects(n)
+      r.ensure(n)
       const v = td().decode(r.buf.subarray(r.pos, r.pos + n))
       r.pos += n
       return v
@@ -362,13 +354,14 @@ export const _encList = (len: Codec<number>, item: Codec<any>) => {
 }
 export const _decList = (len: Codec<number>, item: Codec<any>, p: () => Codec<any>) => (r: Reader) => {
   const ln = len.d(r)
-  r.expects(ln) // DoS guard: bound ln by remaining bytes (≥1 byte per item; trust mode opts out)
+  r.ensure(ln) // DoS guard: bound ln by remaining bytes (≥1 byte per item; trust mode opts out)
   const out = new Array(ln)
   const t = r.trace
   if (!t) for (let i = 0; i < ln; i++) out[i] = item.d(r)
   else for (let i = 0; i < ln; i++) out[i] = DecodeError.traceChild(r, p(), item, i)
   return out
 }
+
 export const _encListSized = (len: Codec<number>, item: Sized<any>) => {
   const lenMax = _lenMax(len)
   const lenS = isSized(len) ? (len as Sized<number, number, number>).s : 0
@@ -382,16 +375,17 @@ export const _encListSized = (len: Codec<number>, item: Sized<any>) => {
     for (let i = 0; i < n; i++) item.e(w, v[i]!)
   }
 }
+
 export const _decListSized = (len: Codec<number>, item: Sized<any>, p: () => Codec<any>) => (r: Reader) => {
   const ln = len.d(r)
   const t = r.trace
   if (!t) {
-    r.expects(ln * (item.s || 1)) // tight bound + DoS guard (1 byte floor for zero-byte items)
+    r.ensure(ln * (item.s || 1)) // tight bound + DoS guard (1 byte floor for zero-byte items)
     const out = new Array(ln)
     for (let i = 0; i < ln; i++) out[i] = item.d(r)
     return out
   }
-  r.expects(ln) // DoS guard only; per-child bounds happen in traceChild
+  r.ensure(ln) // DoS guard only; per-child bounds happen in traceChild
   const out = new Array(ln)
   for (let i = 0; i < ln; i++) out[i] = DecodeError.traceChild(r, p(), item, i)
   return out

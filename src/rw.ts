@@ -25,7 +25,7 @@ export const encode = <T>(codec: Codec<T>, value: T, w?: FlushWriter): Uint8Arra
       buf,
       dv: new DataView(buf.buffer),
       pos: 0,
-      requires: _throwGrow,
+      ensure: _throwGrow,
       flush() {
         return this.buf
       },
@@ -44,7 +44,7 @@ export const encodeInto = <T>(codec: Codec<T>, value: T, buf: Uint8Array, offset
     buf,
     dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
     pos: offset,
-    requires: _throwGrow,
+    ensure: _throwGrow,
   }
   codec.e(w, value)
   return w.pos
@@ -79,7 +79,7 @@ export const writer: {
       buf: arg,
       dv: new DataView(arg.buffer, arg.byteOffset, arg.byteLength),
       pos: 0,
-      requires: opts?.trust ? _noopGrow : _throwGrow,
+      ensure: opts?.trust ? _noopGrow : _throwGrow,
       flush() {
         return this.buf.subarray(0, this.pos)
       },
@@ -91,7 +91,7 @@ export const writer: {
       buf,
       dv: new DataView(buf.buffer),
       pos: 0,
-      requires: _throwGrow,
+      ensure: _throwGrow,
       flush() {
         return this.buf.subarray(0, this.pos)
       },
@@ -101,7 +101,7 @@ export const writer: {
     buf: new Uint8Array(256),
     dv: undefined as any,
     pos: 0,
-    requires(n) {
+    ensure(n) {
       if (this.pos + n <= this.buf.length) return
       let cap = this.buf.length
       while (this.pos + n > cap) cap *= 2
@@ -130,7 +130,7 @@ export const decode = <T>(codec: Codec<T>, value: Uint8Array, opts: ReaderOption
   const r = reader(value, opts)
   const startPos = r.pos
   try {
-    if (isSized(codec)) r.expects(codec.s)
+    if (isSized(codec)) r.ensure(codec.s)
     return [codec.d(r), r.pos]
   } catch (e) {
     // Trace mode: lift any stray RangeError into a DecodeError so the user always sees the trace contract.
@@ -165,7 +165,7 @@ export const reader = (buf: Uint8Array, opts: ReaderOptions | number = 0): Reade
     dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
     pos: o.offset ?? 0,
     end: buf.byteLength,
-    expects: o.trust && !o.trace ? _noopExpected : _checkExpected,
+    ensure: o.trust && !o.trace ? _noopExpected : _checkExpected,
     trace: !!o.trace,
   }
   return r
@@ -184,7 +184,7 @@ export class DecodeError extends Error {
   static traceChild<T>(r: Reader, parent: Codec<any>, child: Codec<T>, seg: string | number | undefined) {
     const start = r.pos
     try {
-      if (isSized(child)) r.expects(child.s)
+      if (isSized(child)) r.ensure(child.s)
       const v = child.d(r)
       return v
     } catch (e) {

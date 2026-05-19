@@ -1,20 +1,18 @@
+export interface Writer {
+  dv: DataView
+  buf: Uint8Array
+  pos: number
+  /** Make sure `n` bytes are usable here. */
+  ensure(n: number): void
+}
+
 /** Buffered reader state */
-export type Reader = Cursor & {
+export interface Reader extends Writer {
   /** Exclusive upper bound. */
   end: number
-  /** Bounds-check; throws `RangeError` (or `DecodeError` in trace mode) when fewer than `n` bytes remain. */
-  expects(n: number): void
   /** Enable trace mode. */
   trace?: boolean
 }
-
-/** Buffered writer state */
-export type Writer = Cursor & {
-  /** Ensures capacity for at least `n` bytes. */
-  requires(n: number): void
-}
-
-export type Cursor = { dv: DataView; buf: Uint8Array; pos: number }
 
 // ---------------- Flags ----------------
 /** Marker for codecs whose encoded length is statically known (`s` bytes). */

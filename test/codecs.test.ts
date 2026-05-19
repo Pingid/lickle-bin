@@ -3,6 +3,11 @@ import * as b from '../src/index.js'
 
 const rt = <T>(c: b.Codec<T>, v: T) => b.decode(c, b.encode(c, v))[0]
 
+// const k = b._tagged_overlay('tag', [
+//   b.struct({ tag: b.literal('a'), v: b.u8() }),
+//   b.struct({ tag: b.literal('b'), v: b.utf8() }),
+// ]);
+
 describe('numeric boundaries', () => {
   it('uint min/max', () => {
     expect(rt(b.u8(), 0)).toBe(0)
