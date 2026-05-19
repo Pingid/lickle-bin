@@ -12,82 +12,84 @@
  * dispatching to the child's bare `e`/`d`. For non-sized inner codecs, just call them.
  */
 
+import { DecodeError } from './rw.js'
 import * as L from './lib/index.js'
-
-import { traceChild } from './rw.js'
 
 /** 1-byte boolean (alias for `u8`) */
 export const bool: {
   (): L.Sized<boolean, boolean, 1>
   /** 1-byte boolean */
   <D extends boolean = boolean, E = D>(): L.Sized<D, E, 1>
-} = (): L.Sized<any, any, 1> => L._bool as any
+} = () => L._bool as any
 
 export const u8: {
   /** 1-byte unsigned integer */
   (): L.Sized<number, number, 1>
   <D extends number = number, E = D>(): L.Sized<D, E, 1>
-} = (): L.Sized<any, any, 1> => L._u8c as any
+} = () => L._u8c as any
 
 export const i8: {
   /** 1-byte signed integer */
   (): L.Sized<number, number, 1>
   <D extends number = number, E = D>(): L.Sized<D, E, 1>
-} = (): L.Sized<any, any, 1> => L._i8c as any
+} = () => L._i8c as any
 
 /** 2-byte unsigned integer */
 export const u16: {
   (le?: boolean): L.Sized<number, number, 2>
   <D extends number = number, E = D>(le?: boolean): L.Sized<D, E, 2>
-} = (le?: boolean): L.Sized<any, any, 2> => (le ? L._u16Le : L._u16Be) as any
+} = (le?: boolean) => (le ? L._u16Le : L._u16Be) as any
 
 /** 2-byte signed integer */
 export const i16: {
   (le?: boolean): L.Sized<number, number, 2>
   <D extends number = number, E = D>(le?: boolean): L.Sized<D, E, 2>
-} = (le?: boolean): L.Sized<any, any, 2> => (le ? L._i16Le : L._i16Be) as any
+} = (le?: boolean) => (le ? L._i16Le : L._i16Be) as any
 
 /** 4-byte unsigned integer */
 export const u32: {
   (le?: boolean): L.Sized<number, number, 4>
   <D extends number = number, E = D>(le?: boolean): L.Sized<D, E, 4>
-} = (le?: boolean): L.Sized<any, any, 4> => (le ? L._u32Le : L._u32Be) as any
+} = (le?: boolean) => (le ? L._u32Le : L._u32Be) as any
 
 /** 4-byte signed integer */
 export const i32: {
   (le?: boolean): L.Sized<number, number, 4>
   <D extends number = number, E = D>(le?: boolean): L.Sized<D, E, 4>
-} = (le?: boolean): L.Sized<any, any, 4> => (le ? L._i32Le : L._i32Be) as any
+} = (le?: boolean) => (le ? L._i32Le : L._i32Be) as any
 
 /** 4-byte float */
 export const f32: {
   (le?: boolean): L.Sized<number, number, 4>
   <D extends number = number, E = D>(le?: boolean): L.Sized<D, E, 4>
-} = (le?: boolean): L.Sized<any, any, 4> => (le ? L._f32Le : L._f32Be) as any
+} = (le?: boolean) => (le ? L._f32Le : L._f32Be) as any
 
 /** 8-byte signed integer */
 export const i64: {
   (le?: boolean): L.Sized<bigint, bigint, 8>
   <D extends bigint = bigint, E = D>(le?: boolean): L.Sized<D, E, 8>
-} = (le?: boolean): L.Sized<any, any, 8> => (le ? L._bi64Le : L._bi64Be) as any
+} = (le?: boolean) => (le ? L._bi64Le : L._bi64Be) as any
 
 /** 8-byte unsigned integer */
 export const u64: {
   (le?: boolean): L.Sized<bigint, bigint, 8>
   <D extends bigint = bigint, E = D>(le?: boolean): L.Sized<D, E, 8>
-} = (le?: boolean): L.Sized<any, any, 8> => (le ? L._bu64Le : L._bu64Be) as any
+} = (le?: boolean) => (le ? L._bu64Le : L._bu64Be) as any
 
 /** 8-byte float */
 export const f64: {
   (le?: boolean): L.Sized<number, number, 8>
   <D extends number = number, E = D>(le?: boolean): L.Sized<D, E, 8>
-} = (le?: boolean): L.Sized<any, any, 8> => (le ? L._f64Le : L._f64Be) as any
+} = (le?: boolean) => (le ? L._f64Le : L._f64Be) as any
 
 /** LEB128, 1–5 bytes */
 export const varint = (): L.Codec<number> => L._varint
 
 /** Wraps `inner` in a fixed `size`-byte slot; throws on any length mismatch — use `padded` to zero-fill short writes. */
-export const sized = <D, E, const N extends number>(inner: L.Codec<D, E>, size: N): L.Sized<D, E, N> => {
+export const sized = <D, E, const N extends number>(
+  inner: L.Codec<D, E>,
+  size: N,
+): L.Label<'sized', L.Sized<D, E, N>> => {
   if (size < 0 || !Number.isInteger(size))
     throw new RangeError(`sized: size must be a non-negative integer (got ${size})`)
 
@@ -97,6 +99,7 @@ export const sized = <D, E, const N extends number>(inner: L.Codec<D, E>, size: 
   }
 
   return {
+    label: 'sized',
     s: size,
     e: (w, v) => {
       const start = w.pos
@@ -117,8 +120,8 @@ export const padded = <D, E = D, N extends number = number>(inner: L.Codec<D, E>
   const innerS = L._sz(inner)
   if (innerS > size) throw new RangeError(`padded: inner size ${innerS} > ${size}`)
   return {
-    kind: 'padded',
-    shape: inner,
+    label: 'padded',
+    shape: { inner },
     s: size,
     e: (w, v) => {
       const start = w.pos
@@ -146,11 +149,11 @@ export const padded = <D, E = D, N extends number = number>(inner: L.Codec<D, E>
 }
 
 /** Option carrying a custom length-prefix codec (defaults to `varint`). */
-export type LenOpt = L.LenOpt
+export type LenOpt = { length?: L.Codec<number> }
 export type FramedCodec<D, E = D> = L.FramedCodec<D, E>
 
 /** Length-prefixed codec; pass `{ length }` for a custom length codec. */
-export const framed = <D, E = D>(inner: L.Codec<D, E>, p?: L.LenOpt): L.FramedCodec<D, E> => {
+export const framed = <D, E = D>(inner: L.Codec<D, E>, p?: LenOpt): L.FramedCodec<D, E> => {
   const lc = p?.length ?? varint()
   const innerS = L._sz(inner) // 0 if inner is dynamic; pre-check is a no-op
 
@@ -173,7 +176,7 @@ export const framed = <D, E = D>(inner: L.Codec<D, E>, p?: L.LenOpt): L.FramedCo
   }
 
   const c: L.FramedCodec<D, E> = {
-    kind: 'framed',
+    label: 'framed',
     shape: { inner, lc },
     e: L._lpe(inner, lc),
     d: decode,
@@ -220,20 +223,20 @@ const swap = (b: Uint8Array, n: number) => {
     }
 }
 
+export type TypedArrayCodec<A extends L.ArrayConstructors> = L.TypedArrayCodec<A>
 /**
  * Codec for a numeric `TypedArray` (e.g. `Uint16Array`); endianness defaults to little-endian.
  *
  * Unsized on the wire — decode consumes all remaining bytes in the frame. Wrap in `framed`/`sized` to delimit.
  */
-export const typed = <Ctor extends TypedArrayCtor>(
-  Ctor: Ctor,
-  littleEndian?: boolean,
-): L.Unframed<InstanceType<Ctor>> => {
+export const typed = <A extends L.ArrayConstructors>(Ctor: A, littleEndian?: boolean): L.TypedArrayCodec<A> => {
   const bpe = BPE.get(Ctor)!
   const le = littleEndian ?? true
   const needsSwap = HOST_LE !== le && bpe > 1
   return {
+    label: 'typed',
     unbounded: true,
+    shape: { constructor: Ctor, le },
     e: (w, v) => {
       const byteLen = v.length * bpe
       L._grow(w, byteLen)
@@ -245,7 +248,7 @@ export const typed = <Ctor extends TypedArrayCtor>(
       const copy = r.buf.slice(r.pos, r.end)
       if (needsSwap) swap(copy, bpe)
       r.pos = r.end
-      return new Ctor(copy.buffer) as InstanceType<Ctor>
+      return new Ctor(copy.buffer) as InstanceType<A>
     },
   }
 }
@@ -259,27 +262,34 @@ export const rawUtf8 = (): L.Unframed<string> => L._utf8
  * Specialized over `framed(rawUtf8())` — `_lpUtf8` fuses the worst-case grow with `encodeInto`
  * to avoid the extra capacity check and indirect call that `_utf8.e` adds.
  */
-export const utf8 = (p?: LenOpt): L.Codec<string> => L._lpUtf8(p?.length ?? varint())
+export const utf8 = (p?: LenOpt) => L._lpUtf8(p?.length ?? varint())
 
 /** UTF-8 string codec that strips trailing NUL bytes on decode; pair with `sized`/`padded` for C-style fixed slots. */
-export const cstr = (): L.Unframed<string> => {
+export const cstr = (): L.Label<'cstr', L.Unframed<string>> => {
   const R = /\0+$/
-  return { unbounded: true, e: L._utf8.e, d: (r) => L._utf8.d(r).replace(R, '') }
+  return { label: 'cstr', unbounded: true, e: L._utf8.e, d: (r) => L._utf8.d(r).replace(R, '') }
 }
 
 /** Zero-byte codec that always decodes to `value`; useful as a tag in `tagged`. */
-export const literal = <const O>(value: O): L.Literal<O> => ({ s: 0, e: L.noop, d: () => value, value })
+export const literal = <const O>(value: O): L.Label<'literal', L.Literal<O>> => ({
+  label: 'literal',
+  s: 0,
+  e: L.noop,
+  d: () => value,
+  value,
+})
 
 /** Wraps `inner` with a 1-byte presence prefix; missing fields are encoded as 0 and decoded as `undefined`. */
 export const optional: {
-  <D, E = D>(inner: L.Codec<D, E>): L.Opt & L.Codec<D | undefined, E | undefined>
+  <D, E = D>(inner: L.Codec<D, E>): L.Label<'optional', L.Optional & L.Codec<D | undefined, E | undefined>>
 } = <D, E = D>(inner: L.Codec<D, E>) => ({
   optional: true,
-  ...L._presence(undefined, inner),
+  ...L._presence('optional', undefined, inner),
 })
 
 /** Wraps `inner` with a 1-byte presence prefix; `null` is encoded as 0. */
-export const nullable = <D, E = D>(inner: L.Codec<D, E>): L.Codec<D | null, E | null> => L._presence(null, inner)
+export const nullable = <D, E = D>(inner: L.Codec<D, E>): L.Label<'nullable', L.Codec<D | null, E | null>> =>
+  L._presence('nullable', null, inner)
 
 // ---------------- Struct codecs ----------------
 /** Struct codec with at least one dynamic-size field. */
@@ -311,11 +321,11 @@ export const struct: {
 
   if (allSized) {
     // Fully sized: pre-grow / pre-check once, then call children's bare e/d.
-    const e: L.Encoder<any>['e'] = (w, v) => {
+    const e: L.StructCodecSized<any>['e'] = (w, v) => {
       L._grow(w, s)
       for (let i = 0; i < n; i++) codecs[i]!.e(w, v[keys[i]!])
     }
-    const d: L.Decoder<any>['d'] = (r) => {
+    const d: L.StructCodecSized<any>['d'] = (r) => {
       const t = r.trace
       const o: any = {}
       if (!t) {
@@ -323,17 +333,17 @@ export const struct: {
         for (let i = 0; i < n; i++) o[keys[i]!] = codecs[i]!.d(r)
       } else {
         for (let i = 0; i < n; i++) {
-          o[keys[i]!] = traceChild(r, c, codecs[i]!, keys[i]!)
+          o[keys[i]!] = DecodeError.traceChild(r, c, codecs[i]!, keys[i]!)
         }
       }
       return o
     }
-    const c: L.StructCodecSized<any> = { kind: 'struct', shape, s, e, d }
+    const c: L.StructCodecSized<any> = { label: 'struct', shape, s, e, d }
     return c
   }
 
   // Mixed: `cs &&` short-circuit avoids a function call for dynamic fields.
-  const e: L.Encoder<any>['e'] = (w, v) => {
+  const e: L.StructCodec<any>['e'] = (w, v) => {
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
       if (cs) L._grow(w, cs)
@@ -341,7 +351,7 @@ export const struct: {
     }
   }
 
-  const d: L.Decoder<any>['d'] = (r) => {
+  const d: L.StructCodec<any>['d'] = (r) => {
     const t = r.trace
     const o: any = {}
     if (!t) {
@@ -351,11 +361,11 @@ export const struct: {
         o[keys[i]!] = codecs[i]!.d(r)
       }
     } else {
-      for (let i = 0; i < n; i++) o[keys[i]!] = traceChild(r, c, codecs[i]!, keys[i]!)
+      for (let i = 0; i < n; i++) o[keys[i]!] = DecodeError.traceChild(r, c, codecs[i]!, keys[i]!)
     }
     return o
   }
-  const c: L.StructCodec<any> = { kind: 'struct', shape, e, d }
+  const c: L.StructCodec<any> = { label: 'struct', shape, e, d }
 
   return c
 }
@@ -372,12 +382,12 @@ export const list = <S extends L.Codec<any>>(
   if (!L.isSized(item as any)) {
     const e = L._encList(len, item)
     const d = L._decList(len, item, () => c)
-    const c: L.ListCodec<S> = { kind: 'list', shape: { item, len }, e, d }
+    const c: L.ListCodec<S> = { label: 'list', shape: { item, len }, e, d }
     return c as any
   }
   const e = L._encListSized(len, item as any)
   const d = L._decListSized(len, item as any, () => c)
-  const c: L.ListCodec<S> = { kind: 'list', shape: { item, len }, e, d }
+  const c: L.ListCodec<S> = { label: 'list', shape: { item, len }, e, d }
   return c as any
 }
 
@@ -388,7 +398,7 @@ export type ArrayCodec<N extends number = number, S extends L.Sized<any> = L.Siz
 export const array = <S extends L.Sized<any, any>, N extends number>(item: S, size: N): L.ArrayCodec<N, S> => {
   const total = size * item.s
   const c: L.ArrayCodec<N, S> = {
-    kind: 'array',
+    label: 'array',
     shape: { item, size },
     s: total,
     e: (w, v) => {
@@ -402,7 +412,7 @@ export const array = <S extends L.Sized<any, any>, N extends number>(item: S, si
         r.expects(total)
         for (let i = 0; i < size; i++) out[i] = item.d(r)
       } else {
-        for (let i = 0; i < size; i++) out[i] = traceChild(r, c, item, i)
+        for (let i = 0; i < size; i++) out[i] = DecodeError.traceChild(r, c, item, i)
       }
       return out as any
     },
@@ -425,7 +435,7 @@ export const intersect: {
 /** Wraps every field of a struct in `optional`; all keys become optional on the decoded type. */
 export const partial = <S extends L.StructFields>(
   str: L.StructShape<S>,
-): L.StructCodec<{ [K in keyof S]: L.Opt & S[K] }> =>
+): L.StructCodec<{ [K in keyof S]: L.Optional & S[K] }> =>
   struct(Object.fromEntries(Object.entries(str.shape).map(([k, v]) => [k, optional(v as L.Codec<any>)]))) as any
 
 /** Positional tuple codec; produces a fixed-length array. */
@@ -459,11 +469,11 @@ export const tuple: {
         r.expects(s)
         for (let i = 0; i < n; i++) out[i] = shape[i]!.d(r)
       } else {
-        for (let i = 0; i < n; i++) out[i] = traceChild(r, c, shape[i]!, i)
+        for (let i = 0; i < n; i++) out[i] = DecodeError.traceChild(r, c, shape[i]!, i)
       }
       return out
     }
-    const c: L.TupleSized<any> = { kind: 'tuple', shape, s, e, d }
+    const c: L.TupleSized<any> = { label: 'tuple', shape, s, e, d }
     return c
   }
   const e: L.Encoder<any>['e'] = (w, v) => {
@@ -484,11 +494,11 @@ export const tuple: {
         out[i] = shape[i]!.d(r)
       }
     } else {
-      for (let i = 0; i < n; i++) out[i] = traceChild(r, c, shape[i]!, i)
+      for (let i = 0; i < n; i++) out[i] = DecodeError.traceChild(r, c, shape[i]!, i)
     }
     return out
   }
-  const c: L.TupleCodec<any> = { kind: 'tuple', shape, e, d }
+  const c: L.TupleCodec<any> = { label: 'tuple', shape, e, d }
   return c
 }
 
@@ -539,7 +549,7 @@ export const overlay: <V extends L.OverlayVariants>(variants: V) => OverlayCodec
     r.end = start + maxSize
     try {
       const t = r.trace
-      const d = t ? traceChild(r, c, C, k) : C.d(r)
+      const d = t ? DecodeError.traceChild(r, c, C, k) : C.d(r)
       r.pos = start + maxSize
       return { [k]: d }
     } finally {
@@ -547,15 +557,15 @@ export const overlay: <V extends L.OverlayVariants>(variants: V) => OverlayCodec
     }
   }
 
-  const c: L.OverlayCodec<any> = { kind: 'overlay', shape: { shape: variants }, s: total, e: encode, d: decode }
+  const c: L.OverlayCodec<any> = { label: 'overlay', shape: { shape: variants }, s: total, e: encode, d: decode }
 
   return c as any
 }
 
 /** Discriminated-union codec; decodes to the union of its variants. */
-export type TaggedCodec<T extends string, S extends L.Disc<T>[]> = L.TaggedCodec<T, S>
+export type TaggedCodec<T extends string, S extends L.TaggedStructShape<T>[]> = L.TaggedCodec<T, S>
 /** Discriminated union of structs keyed by a shared literal field; tag defaults to `uint8`. */
-export const tagged = <T extends string, const S extends L.Disc<T>[]>(
+export const tagged = <T extends string, const S extends L.TaggedStructShape<T>[]>(
   tag: T,
   shape: S,
   p?: { tag?: L.Codec<number> },
@@ -565,7 +575,7 @@ export const tagged = <T extends string, const S extends L.Disc<T>[]>(
   const tagVal = shape.map((s) => s.shape[tag].value as string | number) // path segment in trace mode
   const tcS = L._sz(tc) // 0 if tag codec is dynamic; _grow / expected become no-ops
   const c: L.TaggedCodec<T, S> = {
-    kind: 'tagged',
+    label: 'tagged',
     shape: { tag: tc, shape },
     e: (w, v) => {
       const idx = idxm[(v as any)[tag]]
@@ -577,7 +587,7 @@ export const tagged = <T extends string, const S extends L.Disc<T>[]>(
       r.expects(tcS)
       const idx = tc.d(r)
       const t = r.trace
-      return t ? traceChild(r, c, shape[idx]! as any, tagVal[idx]!) : (shape[idx] as any).d(r)
+      return t ? DecodeError.traceChild(r, c, shape[idx]! as any, tagVal[idx]!) : (shape[idx] as any).d(r)
     },
   }
   return c
@@ -590,7 +600,7 @@ export const map = <K extends L.Codec<any>, V extends L.Codec<any>>(key: K, valu
   // Bulk pre-grow is `pairSize` per pair only when *both* sides are sized.
   const bulkPair = kSize > 0 && vSize > 0 ? kSize + vSize : 0
   const c: L.MapCodec<K, V> = {
-    kind: 'map',
+    label: 'map',
     shape: { key, value },
     unbounded: true,
     e: (w, v) => {
@@ -615,8 +625,8 @@ export const map = <K extends L.Codec<any>, V extends L.Codec<any>>(key: K, valu
       } else {
         let i = 0
         while (r.pos < r.end) {
-          const k = traceChild(r, c, key, i)
-          out.set(k, traceChild(r, c, value, i))
+          const k = DecodeError.traceChild(r, c, key, i)
+          out.set(k, DecodeError.traceChild(r, c, value, i))
           i++
         }
       }
@@ -633,7 +643,7 @@ export type SetCodec<S extends L.Codec<any> = L.Codec<any>> = L.SetCodec<S>
 export const set = <S extends L.Codec<any>>(item: S): L.SetCodec<S> => {
   const is = L._sz(item) // 0 if item is dynamic → bulk grow / check are no-ops
   const c: L.SetCodec<S> = {
-    kind: 'set',
+    label: 'set',
     shape: { item },
     unbounded: true,
     e: (w, v) => {
@@ -650,7 +660,7 @@ export const set = <S extends L.Codec<any>>(item: S): L.SetCodec<S> => {
         }
       } else {
         let i = 0
-        while (r.pos < r.end) out.add(traceChild(r, c, item, i++))
+        while (r.pos < r.end) out.add(DecodeError.traceChild(r, c, item, i++))
       }
       return out
     },
@@ -667,9 +677,11 @@ export const lazy = <C extends L.Codec<any, any>>(fn: () => C): L.LazyCodec<C> =
   let inner: any | undefined
   const get = () => (inner ??= fn())
   const c: L.LazyCodec<C> = {
-    kind: 'lazy',
-    get shape() {
-      return get() as any
+    label: 'lazy',
+    shape: {
+      get inner() {
+        return get()
+      },
     },
     e: (w: L.Writer, v: any) => {
       const c = get()
@@ -688,12 +700,12 @@ export const lazy = <C extends L.Codec<any, any>>(fn: () => C): L.LazyCodec<C> =
 /** Length-prefixed UTF-8 codec carrying `JSON.parse`/`JSON.stringify`-able values. */
 export const json = <T>(): L.Codec<T, T> => imap(utf8(), JSON.parse, JSON.stringify) as any
 
-/** Bijective map over `inner`; preserves `s` but strips `kind`/`shape`/`value` so lenses don't drill. */
+/** Bijective map over `inner`; preserves `s` but strips `label`/`shape`/`value` so lenses don't drill. */
 export const imap = <B extends L.Codec<any>, D>(
   inner: B,
   d: (v: L.Decoded<B>) => D,
   e: (v: D) => NoInfer<L.Encodable<B>>,
-): L.Compute<Omit<B, 'd' | 'e' | 'kind' | 'shape' | 'value'> & L.Codec<D>> => {
+): L.Compute<Omit<B, 'd' | 'e' | 'label' | 'shape' | 'value'> & L.Codec<D>> => {
   const c: any = { e: (w: L.Writer, v: D) => inner.e(w, e(v)), d: (r: L.Reader) => d(inner.d(r)) }
   if (L.isSized(inner)) c.s = (inner as L.Sized<any>).s
   return c
@@ -716,7 +728,7 @@ export const fallback = <B extends L.Codec<any>>(inner: B, value: L.Decoded<B>):
 /** 1-byte sum type over a fixed set of `Literal`s (max 256). */
 export const union = <const T extends readonly L.Literal<any>[]>(
   ...variants: T
-): L.Sized<T[number]['value'], T[number]['value'], 1> => {
+): L.Labeled<'union'> & L.Sized<T[number]['value'], T[number]['value'], 1> => {
   if (variants.length === 0) throw new RangeError('union: at least one variant required')
   if (variants.length > 256) {
     throw new RangeError(`union: max 256 variants (got ${variants.length}); use b.tagged for larger sums`)
@@ -724,6 +736,7 @@ export const union = <const T extends readonly L.Literal<any>[]>(
   const idx = new Map<unknown, number>(variants.map((v, i) => [v.value, i]))
   if (idx.size !== variants.length) throw new RangeError('union: duplicate literal values')
   return {
+    label: 'union',
     s: 1,
     e: (w, v) => {
       const i = idx.get(v)

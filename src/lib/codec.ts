@@ -1,7 +1,5 @@
-import { traceChild } from '../rw.js'
-import { Codec, Unframed, Reader, Size, Sized, Writer } from '../types.js'
-
-type Scalar<S extends number = number, D = number, E = D> = Sized<D, E, S>
+import { DecodeError } from '../rw.js'
+import { Codec, Unframed, Reader, Size, Sized, Writer, Labeled, Label } from '../types.js'
 
 export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
 export const noop = () => {}
@@ -45,115 +43,137 @@ export const ru8 = (r: Reader): number => {
   return v
 }
 
+type Scalar<N extends string, S extends number = number, D = number, E = D> = Labeled<N> & Sized<D, E, S>
+
 // ---------------- Scalars ----------------
 
-export const _bool: Scalar<1, boolean> = {
+export const _bool: Scalar<'bool', 1, boolean> = {
+  label: 'bool',
   s: 1,
   e: (w, v) => (w.dv.setUint8(w.pos, v ? 1 : 0), (w.pos += 1)),
   d: (r) => ru8(r) !== 0,
 }
 
-export const _u8c: Scalar<1> = {
+export const _u8c: Scalar<'u8', 1> = {
+  label: 'u8',
   s: 1,
   e: (w, v) => (w.dv.setUint8(w.pos, v), (w.pos += 1)),
   d: (r) => r.dv.getUint8((r.pos += 1) - 1),
 }
 
-export const _i8c: Scalar<1> = {
+export const _i8c: Scalar<'i8', 1> = {
+  label: 'i8',
   s: 1,
   e: (w, v) => (w.dv.setInt8(w.pos, v), (w.pos += 1)),
   d: (r) => r.dv.getInt8((r.pos += 1) - 1),
 }
 
-export const _u16Be: Scalar<2> = {
+export const _u16Be: Scalar<'u16Be', 2> = {
+  label: 'u16Be',
   s: 2,
   e: (w, v) => (w.dv.setUint16(w.pos, v, false), (w.pos += 2)),
   d: (r) => r.dv.getUint16((r.pos += 2) - 2, false),
 }
-export const _u16Le: Scalar<2> = {
+export const _u16Le: Scalar<'u16Le', 2> = {
+  label: 'u16Le',
   s: 2,
   e: (w, v) => (w.dv.setUint16(w.pos, v, true), (w.pos += 2)),
   d: (r) => r.dv.getUint16((r.pos += 2) - 2, true),
 }
 
-export const _i16Be: Scalar<2> = {
+export const _i16Be: Scalar<'i16Be', 2> = {
+  label: 'i16Be',
   s: 2,
   e: (w, v) => (w.dv.setInt16(w.pos, v, false), (w.pos += 2)),
   d: (r) => r.dv.getInt16((r.pos += 2) - 2, false),
 }
-export const _i16Le: Scalar<2> = {
+export const _i16Le: Scalar<'i16Le', 2> = {
+  label: 'i16Le',
   s: 2,
   e: (w, v) => (w.dv.setInt16(w.pos, v, true), (w.pos += 2)),
   d: (r) => r.dv.getInt16((r.pos += 2) - 2, true),
 }
 
-export const _u32Be: Scalar<4> = {
+export const _u32Be: Scalar<'u32Be', 4> = {
+  label: 'u32Be',
   s: 4,
   e: (w, v) => (w.dv.setUint32(w.pos, v, false), (w.pos += 4)),
   d: (r) => r.dv.getUint32((r.pos += 4) - 4, false),
 }
-export const _u32Le: Scalar<4> = {
+export const _u32Le: Scalar<'u32Le', 4> = {
+  label: 'u32Le',
   s: 4,
   e: (w, v) => (w.dv.setUint32(w.pos, v, true), (w.pos += 4)),
   d: (r) => r.dv.getUint32((r.pos += 4) - 4, true),
 }
 
-export const _i32Be: Scalar<4> = {
+export const _i32Be: Scalar<'i32Be', 4> = {
+  label: 'i32Be',
   s: 4,
   e: (w, v) => (w.dv.setInt32(w.pos, v, false), (w.pos += 4)),
   d: (r) => r.dv.getInt32((r.pos += 4) - 4, false),
 }
-export const _i32Le: Scalar<4> = {
+export const _i32Le: Scalar<'i32Le', 4> = {
+  label: 'i32Le',
   s: 4,
   e: (w, v) => (w.dv.setInt32(w.pos, v, true), (w.pos += 4)),
   d: (r) => r.dv.getInt32((r.pos += 4) - 4, true),
 }
 
-export const _f32Be: Scalar<4> = {
+export const _f32Be: Scalar<'f32Be', 4> = {
+  label: 'f32Be',
   s: 4,
   e: (w, v) => (w.dv.setFloat32(w.pos, v, false), (w.pos += 4)),
   d: (r) => r.dv.getFloat32((r.pos += 4) - 4, false),
 }
-export const _f32Le: Scalar<4> = {
+export const _f32Le: Scalar<'f32Le', 4> = {
+  label: 'f32Le',
   s: 4,
   e: (w, v) => (w.dv.setFloat32(w.pos, v, true), (w.pos += 4)),
   d: (r) => r.dv.getFloat32((r.pos += 4) - 4, true),
 }
 
-export const _f64Be: Scalar<8> = {
+export const _f64Be: Scalar<'f64Be', 8> = {
+  label: 'f64Be',
   s: 8,
   e: (w, v) => (w.dv.setFloat64(w.pos, v, false), (w.pos += 8)),
   d: (r) => r.dv.getFloat64((r.pos += 8) - 8, false),
 }
-export const _f64Le: Scalar<8> = {
+export const _f64Le: Scalar<'f64Le', 8> = {
+  label: 'f64Le',
   s: 8,
   e: (w, v) => (w.dv.setFloat64(w.pos, v, true), (w.pos += 8)),
   d: (r) => r.dv.getFloat64((r.pos += 8) - 8, true),
 }
 
-export const _bi64Be: Scalar<8, bigint> = {
+export const _bi64Be: Scalar<'bi64Be', 8, bigint> = {
+  label: 'bi64Be',
   s: 8,
   e: (w, v) => (w.dv.setBigInt64(w.pos, v, false), (w.pos += 8)),
   d: (r) => r.dv.getBigInt64((r.pos += 8) - 8, false),
 }
-export const _bi64Le: Scalar<8, bigint> = {
+export const _bi64Le: Scalar<'bi64Le', 8, bigint> = {
+  label: 'bi64Le',
   s: 8,
   e: (w, v) => (w.dv.setBigInt64(w.pos, v, true), (w.pos += 8)),
   d: (r) => r.dv.getBigInt64((r.pos += 8) - 8, true),
 }
 
-export const _bu64Be: Scalar<8, bigint> = {
+export const _bu64Be: Scalar<'bu64Be', 8, bigint> = {
+  label: 'bu64Be',
   s: 8,
   e: (w, v) => (w.dv.setBigUint64(w.pos, v, false), (w.pos += 8)),
   d: (r) => r.dv.getBigUint64((r.pos += 8) - 8, false),
 }
-export const _bu64Le: Scalar<8, bigint> = {
+export const _bu64Le: Scalar<'bu64Le', 8, bigint> = {
+  label: 'bu64Le',
   s: 8,
   e: (w, v) => (w.dv.setBigUint64(w.pos, v, true), (w.pos += 8)),
   d: (r) => r.dv.getBigUint64((r.pos += 8) - 8, true),
 }
 
-export const _varint: Codec<number> = {
+export const _varint: Labeled<'varint'> & Codec<number> = {
+  label: 'varint',
   e: (w, v) => {
     if (v < 0 || v > 0xffffffff) throw new RangeError(`varint: ${v} out of range [0, 0xffffffff]`)
     const s = v < 0x80 ? 1 : v < 0x4000 ? 2 : v < 0x200000 ? 3 : v < 0x10000000 ? 4 : 5
@@ -225,8 +245,12 @@ export const _lpe = <E>(inner: Codec<any, E>, lp?: Codec<number>) => {
 }
 
 /** Decode and encode if present flag (1 byte set to 0 if missing) */
-export const _presence = <M, D, E = D>(missing: M, inner: Codec<D, E>): Codec<D | M, E | M> => {
-  const c: any = {}
+export const _presence = <N extends string, M, D, E = D>(
+  label: N,
+  missing: M,
+  inner: Codec<D, E>,
+): Label<N, Codec<D | M, E | M>> => {
+  const c: any = { label }
   const ins = _sz(inner)
   if (ins > 0) {
     c.e = (w: Writer, v: D | E | null) => {
@@ -271,7 +295,8 @@ let _td: TextDecoder | undefined
 const te = () => (_te ??= new TextEncoder())
 const td = () => (_td ??= new TextDecoder())
 
-export const _utf8: Unframed<string, string> = {
+export const _utf8: Labeled<'utf8'> & Unframed<string, string> = {
+  label: 'utf8',
   unbounded: true,
   e: (w, v) => {
     // Fast path: enough room for the worst-case 3×UTF-16-units expansion.
@@ -289,10 +314,11 @@ export const _utf8: Unframed<string, string> = {
   d: (r) => td().decode(r.buf.subarray(r.pos, r.end)),
 }
 
-export const _lpUtf8 = (lc: Codec<number>): Codec<string> => {
+export const _lpUtf8 = (lc: Codec<number>): Label<'lpUtf8', Codec<string>> => {
   const maxLen = isSized(lc) ? lc.s : 5
   const lenCap = _lenMax(lc)
   return {
+    label: 'lpUtf8',
     e: (w, v) => {
       // Worst case 3 bytes/char + max varint length, encoded straight into writer buf
       const max = v.length * 3
@@ -340,7 +366,7 @@ export const _decList = (len: Codec<number>, item: Codec<any>, p: () => Codec<an
   const out = new Array(ln)
   const t = r.trace
   if (!t) for (let i = 0; i < ln; i++) out[i] = item.d(r)
-  else for (let i = 0; i < ln; i++) out[i] = traceChild(r, p(), item, i)
+  else for (let i = 0; i < ln; i++) out[i] = DecodeError.traceChild(r, p(), item, i)
   return out
 }
 export const _encListSized = (len: Codec<number>, item: Sized<any>) => {
@@ -367,6 +393,6 @@ export const _decListSized = (len: Codec<number>, item: Sized<any>, p: () => Cod
   }
   r.expects(ln) // DoS guard only; per-child bounds happen in traceChild
   const out = new Array(ln)
-  for (let i = 0; i < ln; i++) out[i] = traceChild(r, p(), item, i)
+  for (let i = 0; i < ln; i++) out[i] = DecodeError.traceChild(r, p(), item, i)
   return out
 }

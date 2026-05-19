@@ -168,7 +168,9 @@ export const lens = <X extends L.Codec<any, any>>(codec: X): Lens<X> => {
     const keys = Object.keys(variants)
     const payload = advanceBy(o, 1)
     for (let i = 0; i < keys.length; i++) {
-      const k = keys[i]!, v = variants[k]!, idx = i
+      const k = keys[i]!,
+        v = variants[k]!,
+        idx = i
       const leaf: any = {
         $codec: v,
         $size: v.s,
@@ -181,7 +183,8 @@ export const lens = <X extends L.Codec<any, any>>(codec: X): Lens<X> => {
           const start = startOf(o, buf, base)
           buf[start] = idx
           write(v, buf, start + 1, value)
-          const end = start + 1 + v.s, slotEnd = start + slot
+          const end = start + 1 + v.s,
+            slotEnd = start + slot
           if (end < slotEnd) buf.fill(0, end, slotEnd)
         },
         $slice: (buf: Uint8Array, base = 0) => {
@@ -225,8 +228,8 @@ export const lens = <X extends L.Codec<any, any>>(codec: X): Lens<X> => {
   const build = (c: L.Codec<any, any>, o: OffsetOf): any => {
     const node: any = buildNode(c, o)
     if (L.isShape(c)) {
-      if (c.kind === 'lazy') return build(c.shape, o)
-      switch (c.kind) {
+      if (c.label === 'lazy') return build(c.shape.inner, o)
+      switch (c.label) {
         case 'struct':
           buildStruct(node, o, Object.entries(c.shape))
           break
@@ -290,11 +293,7 @@ const bindNode = (node: any, buf: Uint8Array, base: number, seqBind?: (buf: Uint
   }
   if (typeof node.$match === 'function') {
     bound.$match = (cb: any) =>
-      node.$match(
-        Object.fromEntries(Object.keys(cb).map((k) => [k, (v: any) => cb[k](v.bind(buf, base))])),
-        buf,
-        base,
-      )
+      node.$match(Object.fromEntries(Object.keys(cb).map((k) => [k, (v: any) => cb[k](v.bind(buf, base))])), buf, base)
   }
   return bound
 }
@@ -307,7 +306,7 @@ type OffsetOf =
 const advanceBy = (o: OffsetOf, n: number): OffsetOf =>
   o.type === 'resolved' ? { type: 'resolved', offset: o.offset + n } : { type: 'unresolved', fn: o.fn, add: o.add + n }
 
-const describeCodec = (c: L.Codec<any, any>): string => (L.isShape(c) ? `${c.kind} codec` : 'codec')
+const describeCodec = (c: L.Codec<any, any>): string => (L.isShape(c) ? `${c.label} codec` : 'codec')
 
 // ---------------- Types ----------------
 /** Lens over a codec; composites expose extra field/index accessors via `Extra<X>`. */

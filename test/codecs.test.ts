@@ -764,10 +764,19 @@ describe('decode error context', () => {
     expectDecodeError(() => b.decode(c, new Uint8Array([0x80]), { trace: true }), 'outer.inner', 0)
   })
 
-  it('list of struct: reports index and field', () => {
+  it('list of sized struct: stops at the element (sized composites fail at pre-check)', () => {
     const c = b.list(b.struct({ id: b.u32() }))
     const buf = b.encode(c, [{ id: 1 }, { id: 2 }]).slice(0, 7)
-    expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1].id', 5)
+    expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1]', 5)
+  })
+
+  it('list of dynamic struct: drills into the field that ran out of bytes', () => {
+    const c = b.list(b.struct({ id: b.varint() }))
+    // 2-byte varints (id=128 → 0x80 0x01) keep enough room past the DoS guard for the
+    // list to start iterating; item [1] then truncates inside its `.id` varint.
+    const buf = b.encode(c, [{ id: 128 }, { id: 128 }]).slice(0, 4)
+    // varint starts at offset 3 (len=1 + item0=2) and runs out trying to read its 2nd byte.
+    expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1].id', 3)
   })
 
   it('tuple: reports element index', () => {
@@ -775,12 +784,12 @@ describe('decode error context', () => {
     expectDecodeError(() => b.decode(c, new Uint8Array([1, 0x80]), { trace: true }), '[1]', 1)
   })
 
-  it('array: reports element index', () => {
-    // wrap in a non-sized struct (trailing utf8 makes the root dynamic) so the array
-    // codec's per-element trace path is exercised without the decode-root pre-check firing.
+  it('array: reports the array field (sized composite, no per-element drill)', () => {
+    // `array` requires Sized items, so the array itself is always sized — trace stops at
+    // the array field rather than drilling to an index.
     const c = b.struct({ arr: b.array(b.u32(), 3), _: b.utf8() })
     const buf = b.encode(c, { arr: [1, 2, 3], _: '' }).slice(0, 9)
-    expectDecodeError(() => b.decode(c, buf, { trace: true }), 'arr[2]', 8)
+    expectDecodeError(() => b.decode(c, buf, { trace: true }), 'arr', 0)
   })
 
   it('set: reports element index', () => {
@@ -790,12 +799,21 @@ describe('decode error context', () => {
     expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1]', 4)
   })
 
-  it('tagged: reports variant tag value', () => {
+  it('tagged with sized variant: stops at the variant tag', () => {
     const c = b.tagged('kind', [
       b.struct({ kind: b.literal('a' as const), n: b.u8() }),
       b.struct({ kind: b.literal('b' as const), n: b.u32() }),
     ])
     const buf = new Uint8Array([1, 0, 0])
+    expectDecodeError(() => b.decode(c, buf, { trace: true }), 'b', 1)
+  })
+
+  it('tagged with dynamic variant: drills into the failing field', () => {
+    const c = b.tagged('kind', [
+      b.struct({ kind: b.literal('a' as const), n: b.u8() }),
+      b.struct({ kind: b.literal('b' as const), n: b.varint() }),
+    ])
+    const buf = new Uint8Array([1, 0x80])
     expectDecodeError(() => b.decode(c, buf, { trace: true }), 'b.n', 1)
   })
 
@@ -810,16 +828,18 @@ describe('decode error context', () => {
   })
 
   it('fallback restores trace path on inner failure (does not leak into siblings)', () => {
-    // fallback over a composite: the inner traceChild pushes its segment onto the
-    // path stack and only pops on success. Without the fix, the segment stays on
+    // fallback over a dynamic composite: the inner traceChild pushes its segment onto
+    // the path stack and only pops on success. Without the fix, the segment stays on
     // the stack after fallback catches, polluting paths of later siblings.
+    // (Inner must be unsized so trace actually enters its d() — sized children are
+    // pre-checked by traceChild before fallback gets a chance to run.)
     const c = b.struct({
-      a: b.fallback(b.struct({ inner: b.u32() }), { inner: 0 }),
+      a: b.fallback(b.struct({ inner: b.varint() }), { inner: 0 }),
       b: b.varint(),
     })
     try {
-      // a's inner u32 fails (buffer too small) → fallback recovers and rewinds to 0,
-      // then b's varint reads the continuation byte and runs out of input.
+      // a's inner varint fails (continuation bit, no next byte) → fallback rewinds to 0,
+      // then b's varint reads the same continuation byte and runs out of input.
       b.decode(c, new Uint8Array([0x80]), { trace: true })
       throw new Error('expected throw')
     } catch (e) {
@@ -833,5 +853,127 @@ describe('decode error context', () => {
     const buf = new Uint8Array([0, 0, 0, 0, 0, 1, 2, 3])
     expect(b.decode(c, buf, { offset: 4 })[0]).toBe(0x00010203)
     expect(b.decode(c, buf, { offset: 4, trace: true })[0]).toBe(0x00010203)
+  })
+
+  describe('debug()', () => {
+    const dbg = (fn: () => unknown) => {
+      try {
+        fn()
+        throw new Error('expected throw')
+      } catch (e) {
+        return (e as b.DecodeError).debug()
+      }
+    }
+
+    it('includes the formatted message as the header', () => {
+      const c = b.struct({ outer: b.struct({ inner: b.varint() }) })
+      const out = dbg(() => b.decode(c, new Uint8Array([0x80]), { trace: true }))
+      expect(out.split('\n')[0]).toBe("failed decoding 'outer.inner' at offset 0: Expected 2 bytes, got 1")
+    })
+
+    it('renders a nested tree down the failure path with the leaf marked', () => {
+      const c = b.struct({ outer: b.struct({ inner: b.varint() }) })
+      const out = dbg(() => b.decode(c, new Uint8Array([0x80]), { trace: true }))
+      expect(out).toContain('struct\n└─ .outer: struct\n  └─ .inner: <dyn>  ← failed')
+    })
+
+    it('renders index segments for list/array/tuple/set/map', () => {
+      // Sized child (struct of u32) — path stops at the element, but `.s` drilling
+      // walks the struct's fields to point at the one that crossed the buffer end.
+      const lst = b.list(b.struct({ id: b.u32() }))
+      const lo = dbg(() => b.decode(lst, b.encode(lst, [{ id: 1 }, { id: 2 }]).slice(0, 7), { trace: true }))
+      expect(lo).toContain('list\n└─ [1]: struct\n  └─ .id: <4B>  ← failed')
+
+      const tup = b.tuple(b.u8(), b.varint())
+      expect(dbg(() => b.decode(tup, new Uint8Array([1, 0x80]), { trace: true }))).toContain(
+        'tuple\n└─ [1]: <dyn>  ← failed',
+      )
+
+      const setc = b.set(b.u32())
+      expect(dbg(() => b.decode(setc, b.encode(setc, new Set([1, 2])).slice(0, 6), { trace: true }))).toContain(
+        'set\n└─ [1]: <4B>  ← failed',
+      )
+
+      const mc = b.map(b.u8(), b.u32())
+      expect(dbg(() => b.decode(mc, new Uint8Array([1, 0, 0]), { trace: true }))).toContain(
+        'map\n└─ [0]: <4B>  ← failed',
+      )
+    })
+
+    it('drills into a dynamic child via the failing field', () => {
+      // varint id makes the struct dynamic, so trace can drill through to `.id`.
+      const lst = b.list(b.struct({ id: b.varint() }))
+      const lo = dbg(() => b.decode(lst, b.encode(lst, [{ id: 128 }, { id: 128 }]).slice(0, 4), { trace: true }))
+      expect(lo).toContain('list\n└─ [1]: struct\n  └─ .id: <dyn>  ← failed')
+    })
+
+    it('drills into a sized tagged variant via `.s`', () => {
+      const c = b.tagged('kind', [
+        b.struct({ kind: b.literal('a' as const), n: b.u8() }),
+        b.struct({ kind: b.literal('b' as const), n: b.u32() }),
+      ])
+      expect(dbg(() => b.decode(c, new Uint8Array([1, 0, 0]), { trace: true }))).toContain(
+        'tagged\n└─ .b: struct\n  └─ .n: <4B>  ← failed',
+      )
+    })
+
+    it('descends into a dynamic tagged variant', () => {
+      const c = b.tagged('kind', [
+        b.struct({ kind: b.literal('a' as const), n: b.u8() }),
+        b.struct({ kind: b.literal('b' as const), n: b.varint() }),
+      ])
+      expect(dbg(() => b.decode(c, new Uint8Array([1, 0x80]), { trace: true }))).toContain(
+        'tagged\n└─ .b: struct\n  └─ .n: <dyn>  ← failed',
+      )
+    })
+
+    it('shows transparent wrappers but peels them when stepping into the child', () => {
+      const c = b.struct({ outer: b.framed(b.struct({ inner: b.varint() }), { length: b.u8() }) })
+      expect(dbg(() => b.decode(c, new Uint8Array([1, 0x80]), { trace: true }))).toContain(
+        'struct\n└─ .outer: framed\n  └─ .inner: <dyn>  ← failed',
+      )
+    })
+
+    it('top-level sized scalar shows its size label below the header', () => {
+      expect(dbg(() => b.decode(b.u32(), new Uint8Array(2), { trace: true }))).toBe(
+        "failed decoding '' at offset 0: Expected 4 bytes, got 2\n<4B>  ← failed",
+      )
+    })
+
+    it('drills through a sized struct to the field that crossed the boundary', () => {
+      // s = 1 + 4 + 1 = 6; with 3 bytes available, `a` (1B) fits, `b` (4B) overruns.
+      const c = b.struct({ a: b.u8(), b: b.u32(), c: b.u8() })
+      const out = dbg(() => b.decode(c, new Uint8Array(3), { trace: true }))
+      expect(out).toContain('struct\n└─ .b: <4B>  ← failed')
+    })
+
+    it('recurses through nested sized structs to the innermost overrun', () => {
+      // outer.s = 1 + 8 = 9; with 4 bytes the u8 (1B) fits, leaving 3 for the nested
+      // struct — not enough for its first u32, so drill points at `.b.x`.
+      const c = b.struct({ a: b.u8(), b: b.struct({ x: b.u32(), y: b.u32() }) })
+      const out = dbg(() => b.decode(c, new Uint8Array(4), { trace: true }))
+      expect(out).toContain('struct\n└─ .b: struct\n  └─ .x: <4B>  ← failed')
+    })
+
+    it('drills a sized array to the element index that overran', () => {
+      const c = b.array(b.u32(), 4) // s = 16
+      const out = dbg(() => b.decode(c, new Uint8Array(9), { trace: true }))
+      expect(out).toContain('array\n└─ [2]: <4B>  ← failed')
+    })
+
+    it('peels padded/framed wrappers when drilling', () => {
+      const c = b.padded(b.struct({ a: b.u8(), b: b.u32() }), 5)
+      const out = dbg(() => b.decode(c, new Uint8Array(2), { trace: true }))
+      expect(out).toContain('padded\n└─ .b: <4B>  ← failed')
+    })
+
+    it('stops drilling once it hits a dynamic field (cannot infer further)', () => {
+      // Outer is wrapped in `padded` to keep it sized so its pre-check fires; the inner
+      // struct's first field is a varint — drilling bails out before it can blame anything.
+      const c = b.padded(b.struct({ first: b.varint(), c: b.u32() }), 6)
+      const out = dbg(() => b.decode(c, new Uint8Array(0), { trace: true }))
+      expect(out).toContain('padded  ← failed')
+      expect(out).not.toContain('└─')
+    })
   })
 })
