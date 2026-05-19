@@ -37,8 +37,10 @@ export type Codec<D, E = D> = Decoder<D> & Encoder<E>
 // ---------------- Codec families ----------------
 /** Codec with a statically-known byte size `S`. */
 export type Sized<D, E = D, S extends number = number> = Size<S> & Codec<D, E>
+/** Codec that always decodes to a fixed value. */
+export type Constant<V, S extends number = number> = { value: V } & Sized<V, V, S>
 /** Zero-byte codec that always decodes to a fixed value. */
-export type Literal<V> = { value: V } & Sized<V, V, 0>
+export type Literal<V> = Constant<V, 0>
 /** Greedy codec that decodes all remaining bytes in the frame. */
 export type Unframed<D, E = D> = NoBounds & Codec<D, E>
 
@@ -48,10 +50,13 @@ export type Decoded<T> = T extends Codec<infer D, any> ? D : never
 /** Extracts the encodable input type from a `Codec`. */
 export type Encodable<T> = T extends Codec<any, infer E> ? E : never
 
+/** Labeled codec. */
+export type Label<K extends string, C> = Labeled<K> & C
+
 /** Marker for codecs that can be composed into a struct or tuple. */
 export type Bounded<C> = C extends NoBounds
   ? ['error: greedy codec must be wrapped in sized() or framed() to be composable', C]
   : C
 
-/** Labeled codec. */
-export type Label<K extends string, C> = Labeled<K> & C
+/** Helper type to filter out codecs with a `shape` property */
+export type NoShape<T> = T extends Codec<any> & { shape?: undefined } ? T : never

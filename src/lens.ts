@@ -2,7 +2,10 @@ import { decode, encode, encodeInto } from './rw.js'
 import * as L from './lib/index.js'
 
 /** Build a lens tree mirroring `codec`'s shape for random-access read/write at fixed offsets. */
-export const lens = <X extends L.Codec<any, any>>(codec: X): Lens<X> => {
+export const lens: {
+  <X extends LenseShapes>(codec: X): Lens<X>
+  <X extends L.Codec<any, any> & { shape?: undefined }>(codec: X): Lens<X>
+} = <X extends LenseShapes>(codec: X): Lens<X> => {
   // Two-level cache: per-buffer, per-codec, keyed by start offset.
   // Codec-level keying matters because list/set bind reads the length codec at the
   // same offset the list codec itself starts — without it the entries collide.
@@ -164,7 +167,7 @@ export const lens = <X extends L.Codec<any, any>>(codec: X): Lens<X> => {
     }
   }
 
-  const buildOverlay = (node: any, o: OffsetOf, variants: L.OverlayVariants, slot: number) => {
+  const buildOverlay = (node: any, o: OffsetOf, variants: L.RecordSized, slot: number) => {
     const keys = Object.keys(variants)
     const payload = advanceBy(o, 1)
     for (let i = 0; i < keys.length; i++) {
@@ -227,7 +230,7 @@ export const lens = <X extends L.Codec<any, any>>(codec: X): Lens<X> => {
   /** Dispatch on the codec's structural kind to attach composite accessors. */
   const build = (c: L.Codec<any, any>, o: OffsetOf): any => {
     const node: any = buildNode(c, o)
-    if (L.isShape(c)) {
+    if (isLenseShape(c)) {
       if (c.label === 'lazy') return build(c.shape.inner, o)
       switch (c.label) {
         case 'struct':
@@ -256,8 +259,9 @@ export const lens = <X extends L.Codec<any, any>>(codec: X): Lens<X> => {
         case 'set':
           buildSet(node, o, c.shape.item)
           break
-        case 'overlay':
-          buildOverlay(node, o, c.shape.shape, (c as any).s as number)
+        case 'overlay-keyed':
+          if (!L.isSized(c)) throw new Error('lens: overlay-keyed codec must be sized')
+          buildOverlay(node, o, c.shape.variants as L.RecordSized, (c as any).s as number)
           break
       }
     }
@@ -268,7 +272,7 @@ export const lens = <X extends L.Codec<any, any>>(codec: X): Lens<X> => {
     return node
   }
 
-  return build(codec, { type: 'resolved', offset: 0 }) as Lens<X>
+  return build(codec as any, { type: 'resolved', offset: 0 }) as Lens<X>
 }
 
 /** Build a parallel lens tree whose `$`-accessors close over `(buf, base)`. */
@@ -306,7 +310,7 @@ type OffsetOf =
 const advanceBy = (o: OffsetOf, n: number): OffsetOf =>
   o.type === 'resolved' ? { type: 'resolved', offset: o.offset + n } : { type: 'unresolved', fn: o.fn, add: o.add + n }
 
-const describeCodec = (c: L.Codec<any, any>): string => (L.isShape(c) ? `${c.label} codec` : 'codec')
+const describeCodec = (c: L.Codec<any, any>): string => (isLenseShape(c) ? `${c.label} codec` : 'codec')
 
 // ---------------- Types ----------------
 /** Lens over a codec; composites expose extra field/index accessors via `Extra<X>`. */
@@ -328,6 +332,20 @@ export type LensBase<X> = {
   /** Bind `buf` (+ optional `base`) once; returns a parallel tree whose `$`-accessors take no buffer. */
   bind(buf: Uint8Array, base?: number): BoundLens<X>
 }
+
+export type LenseShapes =
+  | L.StructShape
+  | L.ListShape
+  | L.ArrayShape
+  | L.TupleShape
+  | L.TupleSized
+  | L.MapShape
+  | L.SetShape
+  | L.LazyShape
+  | L.OverlayKeyedShape<L.RecordSized>
+  // | L.OverlayTaggedShape<string, (L.ConstantTagged<any> & L.Size)[]>
+  | L.PaddedShape
+  | L.FramedShape
 
 // Composite-shape type augmentations. Discriminated by kind.
 // list / set contribute nothing here — iteration helpers come via `.bind(buf)`.
@@ -351,7 +369,7 @@ type Extra<X> =
       ? TupleLens<T>
       : X extends L.ArrayShape<infer L, infer I>
         ? ArrayLens<L, I>
-        : X extends L.OverlayShape<infer V>
+        : X extends L.OverlayKeyedShape<infer V>
           ? OverlayLens<V>
           : X extends L.ListShape<any> | L.SetShape<any>
             ? {}
@@ -394,7 +412,7 @@ type BoundExtra<X> =
       ? { [K in keyof T]: BoundLens<T[K]> } & { readonly length: number }
       : X extends L.ArrayShape<infer L, infer I>
         ? { readonly length: L; at(i: number): BoundLens<I> }
-        : X extends L.OverlayShape<infer V>
+        : X extends L.OverlayKeyedShape<infer V>
           ? BoundOverlayLens<V>
           : X extends L.ListShape<infer I>
             ? BoundList<I>
@@ -438,3 +456,15 @@ export interface BoundSet<I> {
 
 // ---------------- Utility types ----------------
 type Maybe<T> = T extends L.Codec<infer D, infer E> ? L.Codec<D | undefined, E | undefined> : never
+const LenseShapes = new Set<LenseShapes['label']>([
+  'struct',
+  'tuple',
+  'array',
+  'list',
+  'set',
+  'lazy',
+  'overlay-keyed',
+  'padded',
+  'framed',
+])
+const isLenseShape = (shape: any): shape is LenseShapes => LenseShapes.has(shape.label)

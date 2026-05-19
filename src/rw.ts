@@ -1,5 +1,5 @@
 import { Codec, Decoded, Encoder, Reader, Sized, Writer } from './types.js'
-import { isShape, isSized } from './lib/index.js'
+import { ShapeKinds, isSized } from './lib/index.js'
 
 /** Writer that owns its buffer and exposes `flush()` to return the written bytes. */
 export type FlushWriter = Writer & { flush: () => Uint8Array }
@@ -275,10 +275,10 @@ const _step = (c: Codec<any>, seg: string | number): Codec<any> | undefined => {
       return c.shape[seg as number]
     case 'map':
       return c.shape.value
-    case 'overlay':
-      return c.shape.shape[seg]
-    case 'tagged':
-      return c.shape.shape.find((v) => Object.values(v.shape).some((l) => l?.value === seg)) as any
+    case 'overlay-keyed':
+      return c.shape.variants[seg]
+    case 'overlay-tagged':
+      return c.shape.variants.find((v) => Object.values(v.shape).some((l) => l?.value === seg)) as any
     case 'lazy':
     case 'padded':
     case 'framed':
@@ -330,3 +330,6 @@ const _drill = (c: Codec<any>, avail: number, depth: number): string[] => {
       return []
   }
 }
+
+const isShape = (c: unknown): c is ShapeKinds =>
+  typeof c === 'object' && c !== null && 'label' in (c as any) && 'shape' in (c as any)

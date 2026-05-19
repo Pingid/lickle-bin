@@ -3,11 +3,6 @@ import * as b from '../src/index.js'
 
 const rt = <T>(c: b.Codec<T>, v: T) => b.decode(c, b.encode(c, v))[0]
 
-// const k = b._tagged_overlay('tag', [
-//   b.struct({ tag: b.literal('a'), v: b.u8() }),
-//   b.struct({ tag: b.literal('b'), v: b.utf8() }),
-// ]);
-
 describe('numeric boundaries', () => {
   it('uint min/max', () => {
     expect(rt(b.u8(), 0)).toBe(0)
@@ -128,41 +123,6 @@ describe('bool', () => {
   })
 })
 
-// describe('utf8', () => {
-//   it('empty', () => expect(rt(b.utf8(), '')).toBe(''))
-//   it('unicode/multi-byte', () => {
-//     const s = '🦄 héllo 世界 שלום'
-//     expect(rt(b.utf8(), s)).toBe(s)
-//   })
-//   it('fixed: exact length', () => {
-//     const c = b.utf8({ size: 5 })
-//     expect(rt(c, 'hello')).toBe('hello')
-//   })
-//   it('fixed: strips trailing null padding on decode', () => {
-//     const c = b.utf8({ size: 5 })
-//     const buf = new Uint8Array(5)
-//     buf.set(new TextEncoder().encode('hi'))
-//     expect(b.decode(c, buf)[0]).toBe('hi')
-//   })
-//   it('fixed: throws RangeError when encoded length exceeds size', () => {
-//     const c = b.utf8({ size: 4 })
-//     expect(() => b.encode(c, 'toolong')).toThrow(RangeError)
-//   })
-//   it('fixed: pads shorter strings with null bytes when pad is set', () => {
-//     const c = b.utf8({ size: 5, pad: true })
-//     const buf = new Uint8Array([1, 2, 3, 4, 5])
-//     b.encodeInto(c, 'hi', buf)
-//     expect(buf).toEqual(new Uint8Array([0x68, 0x69, 0, 0, 0]))
-//     expect(b.decode(c, buf)[0]).toBe('hi')
-//   })
-//   it('fixed: without pad, leaves trailing bytes of caller buffer untouched', () => {
-//     const c = b.utf8({ size: 5 })
-//     const buf = new Uint8Array([1, 2, 3, 4, 5])
-//     b.encodeInto(c, 'hi', buf)
-//     expect(buf).toEqual(new Uint8Array([0x68, 0x69, 3, 4, 5]))
-//   })
-// })
-
 describe('bytes', () => {
   it('dynamic: empty and non-empty', () => {
     expect(rt(b.framed(b.typed(Uint8Array)), new Uint8Array())).toEqual(new Uint8Array())
@@ -193,50 +153,6 @@ describe('literal', () => {
   })
 })
 
-// describe('union', () => {
-//   it('round-trips every variant', () => {
-//     const c = b.union(b.literal('red'), b.literal('green'), b.literal('blue'))
-//     expect(rt(c, 'red')).toBe('red')
-//     expect(rt(c, 'green')).toBe('green')
-//     expect(rt(c, 'blue')).toBe('blue')
-//   })
-//   it('1-byte sized, index follows declaration order', () => {
-//     const c = b.union(b.literal('a'), b.literal('b'), b.literal('c'))
-//     expect(c.s).toBe(1)
-//     expect(b.encode(c, 'a')).toEqual(new Uint8Array([0]))
-//     expect(b.encode(c, 'b')).toEqual(new Uint8Array([1]))
-//     expect(b.encode(c, 'c')).toEqual(new Uint8Array([2]))
-//   })
-//   it('round-trips mixed primitive literals', () => {
-//     const c = b.union(b.literal('a'), b.literal(1), b.literal(true))
-//     expect(rt<'a' | 1 | true>(c, 'a')).toBe('a')
-//     expect(rt<'a' | 1 | true>(c, 1)).toBe(1)
-//     expect(rt<'a' | 1 | true>(c, true)).toBe(true)
-//   })
-//   it('encode rejects non-member values', () => {
-//     const c = b.union(b.literal('a'), b.literal('b'))
-//     expect(() => b.encode(c, 'c' as any)).toThrow(/not a member/)
-//   })
-//   it('decode rejects out-of-range tag index', () => {
-//     const c = b.union(b.literal('a'), b.literal('b'))
-//     expect(() => b.decode(c, new Uint8Array([2]))).toThrow(/out of bounds/)
-//   })
-//   it('throws at construction on duplicate variants', () => {
-//     expect(() => b.union(b.literal('a'), b.literal('a'))).toThrow(/duplicate/)
-//   })
-//   it('throws at construction on empty variant list', () => {
-//     expect(() => (b.union as any)()).toThrow(/at least one variant/)
-//   })
-//   it('composes inside a struct (1 sized byte)', () => {
-//     const c = b.struct({
-//       kind: b.union(b.literal('img'), b.literal('vid')),
-//       n: b.u16(),
-//     })
-//     expect(c.s).toBe(3)
-//     expect(rt(c, { kind: 'vid', n: 42 })).toEqual({ kind: 'vid', n: 42 })
-//     expect(b.encode(c, { kind: 'vid', n: 0 })[0]).toBe(1)
-//   })
-// })
 
 describe('optional', () => {
   it('present and absent', () => {
@@ -399,30 +315,41 @@ describe('intersection', () => {
   })
 })
 
-describe('tagged', () => {
-  it('all variants round-trip', () => {
-    const c = b.tagged('tag', [
-      b.struct({ tag: b.literal('a' as const), v: b.u8() }),
-      b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
-    ])
-    expect(rt(c, { tag: 'a', v: 5 })).toEqual({ tag: 'a', v: 5 })
-    expect(rt(c, { tag: 'b', v: 'hi' })).toEqual({ tag: 'b', v: 'hi' })
+
+describe('overlay (keyed, dynamic)', () => {
+  const c = b.overlay({ a: b.u8(), b: b.utf8() })
+
+  it('is unsized when variants vary in size', () => {
+    expect((c as any).s).toBeUndefined()
   })
-  it('supports custom tag codec', () => {
-    const c = b.tagged(
-      'tag',
-      [b.struct({ tag: b.literal('a' as const), v: b.u8() }), b.struct({ tag: b.literal('b' as const), v: b.u8() })],
-      { tag: b.u16() },
-    )
-    expect(b.encode(c, { tag: 'b', v: 7 })).toEqual(new Uint8Array([0, 1, 7]))
-    expect(rt(c, { tag: 'a', v: 5 })).toEqual({ tag: 'a', v: 5 })
+
+  it('round-trips each variant', () => {
+    expect(rt(c, { a: 7 })).toEqual({ a: 7 })
+    expect(rt(c, { b: 'hi' })).toEqual({ b: 'hi' })
+  })
+
+  it('encodes tag byte + tight payload (no padding)', () => {
+    expect(b.encode(c, { a: 0xab })).toEqual(new Uint8Array([0, 0xab]))
+    expect(b.encode(c, { b: 'hi' })).toEqual(new Uint8Array([1, 2, 0x68, 0x69]))
+  })
+
+  it('encode rejects when no variant is set', () => {
+    expect(() => b.encode(c, {} as any)).toThrow(/no variant set/)
+  })
+
+  it('ignores keys whose value is undefined', () => {
+    expect(b.encode(c, { a: 1, b: undefined } as any)).toEqual(new Uint8Array([0, 1]))
+  })
+
+  it('decode throws on out-of-range tag index', () => {
+    expect(() => b.decode(c, new Uint8Array([9, 0]))).toThrow(/out of bounds/)
   })
 })
 
-describe('overlay', () => {
-  const c = b.overlay({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+describe('overlay.padded (keyed, sized)', () => {
+  const c = b.overlay.padded({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
 
-  it('is sized to 1 + max(variant.s)', () => {
+  it('is sized to tag + max(variant.s)', () => {
     expect(c.s).toBe(1 + 4)
   })
 
@@ -438,19 +365,6 @@ describe('overlay', () => {
     expect(b.encode(c, { c: [0xaa, 0xbb] })).toEqual(new Uint8Array([2, 0xaa, 0xbb, 0, 0]))
   })
 
-  it('encode rejects when no variant is set', () => {
-    expect(() => b.encode(c, {} as any)).toThrow(/no variant set/)
-  })
-
-  it('ignores keys whose value is undefined', () => {
-    expect(b.encode(c, { a: 1, b: undefined } as any)).toEqual(new Uint8Array([0, 1, 0, 0, 0]))
-  })
-
-  it('decode throws on out-of-range tag index', () => {
-    const buf = new Uint8Array([9, 0, 0, 0, 0])
-    expect(() => b.decode(c, buf)).toThrow(/out of bounds/)
-  })
-
   it('decode throws on truncated buffer', () => {
     expect(() => b.decode(c, new Uint8Array([0, 1]))).toThrow(RangeError)
   })
@@ -462,28 +376,34 @@ describe('overlay', () => {
   })
 
   it('throws at construction on empty variants', () => {
-    expect(() => b.overlay({} as any)).toThrow(/at least one variant/)
+    expect(() => b.overlay.padded({} as any)).toThrow(/at least one variant/)
   })
 
   it('throws at construction on a non-sized variant', () => {
-    expect(() => b.overlay({ a: b.utf8() } as any)).toThrow(/must be sized/)
+    expect(() => b.overlay.padded({ a: b.utf8() } as any)).toThrow(/must be sized/)
   })
 
-  it('throws at construction on >256 variants', () => {
+  it('throws at construction on too many variants for the tag codec', () => {
     const tooMany: Record<string, b.Codec<number>> = {}
     for (let i = 0; i < 257; i++) tooMany[`v${i}`] = b.u8()
-    expect(() => b.overlay(tooMany as any)).toThrow(/max 256 variants/)
+    expect(() => b.overlay.padded(tooMany as any)).toThrow(/exceeds tag codec range/)
+  })
+
+  it('supports a custom tag codec', () => {
+    const c = b.overlay.padded({ a: b.u8(), b: b.u8() }, { tag: b.u16() })
+    expect(c.s).toBe(2 + 1)
+    expect(b.encode(c, { b: 7 })).toEqual(new Uint8Array([0, 1, 7]))
   })
 
   it('reports variant path in trace mode when an inner decode fails', () => {
-    const fail = b.imap(
-      b.u8(),
-      () => {
+    const fail: b.Codec<number> & { s: 1 } = {
+      s: 1,
+      e: (w, v) => b.u8().e(w, v),
+      d: () => {
         throw new RangeError('boom')
       },
-      (v: number) => v,
-    )
-    const inner = b.overlay({ a: b.u8(), b: fail })
+    }
+    const inner = b.overlay.padded({ a: b.u8(), b: fail })
     const outer = b.struct({ x: inner })
     try {
       b.decode(outer, new Uint8Array([1, 0]), { trace: true })
@@ -495,11 +415,106 @@ describe('overlay', () => {
   })
 })
 
-describe('json', () => {
-  it('round-trips arbitrary structures', () => {
-    const c = b.json<{ a: number; b: string[]; c: { d: boolean | null } }>()
-    const v = { a: 5, b: ['x', 'y'], c: { d: null } }
-    expect(rt(c, v)).toEqual(v)
+describe('overlay (tagged, dynamic)', () => {
+  const c = b.overlay('tag', [
+    b.struct({ tag: b.literal('a' as const), v: b.u8() }),
+    b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
+  ])
+
+  it('round-trips every variant', () => {
+    expect(rt(c, { tag: 'a', v: 5 })).toEqual({ tag: 'a', v: 5 })
+    expect(rt(c, { tag: 'b', v: 'hi' })).toEqual({ tag: 'b', v: 'hi' })
+  })
+
+  it('writes the tag index byte first when discriminator is a literal', () => {
+    expect(b.encode(c, { tag: 'a', v: 7 })).toEqual(new Uint8Array([0, 7]))
+    expect(b.encode(c, { tag: 'b', v: 'hi' })).toEqual(new Uint8Array([1, 2, 0x68, 0x69]))
+  })
+
+  it('supports a custom discriminator codec for literal-tagged variants', () => {
+    const c = b.overlay(
+      'tag',
+      [b.struct({ tag: b.literal('a' as const), v: b.u8() }), b.struct({ tag: b.literal('b' as const), v: b.u8() })],
+      { tag: b.u16() },
+    )
+    expect(b.encode(c, { tag: 'b', v: 7 })).toEqual(new Uint8Array([0, 1, 7]))
+    expect(rt(c, { tag: 'a', v: 5 })).toEqual({ tag: 'a', v: 5 })
+  })
+
+  it('encode rejects unknown tag values', () => {
+    expect(() => b.encode(c, { tag: 'c', v: 1 } as any)).toThrow(/unknown tag/)
+  })
+
+  it('throws at construction on empty variants', () => {
+    expect(() => b.overlay('tag', [] as any)).toThrow(/at least one variant/)
+  })
+
+  it('throws on non-struct variant', () => {
+    expect(() => b.overlay('tag', [b.u8() as any])).toThrow(/must be a struct/)
+  })
+
+  it('throws when variant is missing the tag field', () => {
+    expect(() => b.overlay('tag', [b.struct({ x: b.u8() }) as any])).toThrow(/literal\/constant/)
+  })
+
+  it('throws on duplicate tag values', () => {
+    expect(() =>
+      b.overlay('tag', [
+        b.struct({ tag: b.literal('a' as const), v: b.u8() }),
+        b.struct({ tag: b.literal('a' as const), v: b.u8() }),
+      ] as any),
+    ).toThrow(/duplicate tag/)
+  })
+})
+
+describe('overlay (tagged, constant on the wire)', () => {
+  // Tag is a `constant` with non-zero size, so the variant struct itself emits
+  // the tag bytes — the overlay just peeks + dispatches without writing an index.
+  const c = b.overlay('kind', [
+    b.struct({ kind: b.constant(b.u8(), 0x10), v: b.u8() }),
+    b.struct({ kind: b.constant(b.u8(), 0x20), v: b.utf8() }),
+  ])
+
+  it('round-trips both variants', () => {
+    expect(rt(c, { kind: 0x10, v: 7 })).toEqual({ kind: 0x10, v: 7 })
+    expect(rt(c, { kind: 0x20, v: 'hi' })).toEqual({ kind: 0x20, v: 'hi' })
+  })
+
+  it('does not double-emit the tag (variant owns it)', () => {
+    expect(b.encode(c, { kind: 0x10, v: 7 })).toEqual(new Uint8Array([0x10, 7]))
+    expect(b.encode(c, { kind: 0x20, v: 'hi' })).toEqual(new Uint8Array([0x20, 2, 0x68, 0x69]))
+  })
+
+  it('decode rejects an unknown tag value on the wire', () => {
+    expect(() => b.decode(c, new Uint8Array([0x99]))).toThrow(/unknown tag/)
+  })
+})
+
+describe('overlay.padded (tagged, sized)', () => {
+  const c = b.overlay.padded('tag', [
+    b.struct({ tag: b.literal('a' as const), v: b.u8() }),
+    b.struct({ tag: b.literal('b' as const), v: b.u32() }),
+  ])
+
+  it('pads each variant to the largest slot', () => {
+    expect(c.s).toBe(1 + 4)
+    expect(b.encode(c, { tag: 'a', v: 7 })).toEqual(new Uint8Array([0, 7, 0, 0, 0]))
+    expect(b.encode(c, { tag: 'b', v: 0x01020304 })).toEqual(new Uint8Array([1, 1, 2, 3, 4]))
+  })
+
+  it('round-trips every variant', () => {
+    expect(rt(c, { tag: 'a', v: 5 })).toEqual({ tag: 'a', v: 5 })
+    expect(rt(c, { tag: 'b', v: 0xdeadbeef })).toEqual({ tag: 'b', v: 0xdeadbeef })
+  })
+
+  it('composes inside a struct as a fixed-size field', () => {
+    const s = b.struct({ before: b.u8(), body: c, after: b.u8() })
+    expect(s.s).toBe(1 + (1 + 4) + 1)
+    expect(rt(s, { before: 9, body: { tag: 'b', v: 0xcafebabe }, after: 8 })).toEqual({
+      before: 9,
+      body: { tag: 'b', v: 0xcafebabe },
+      after: 8,
+    })
   })
 })
 
@@ -620,40 +635,6 @@ describe('lazy', () => {
     const bRef: b.Codec<B> = b.lazy(() => b.struct({ tag: b.literal('b' as const), a: b.optional(a) }))
     const v: A = { tag: 'a', b: { tag: 'b', a: { tag: 'a' } } }
     expect(rt(a, v)).toEqual(v)
-  })
-})
-
-describe('transform', () => {
-  const date = b.imap(
-    b.f64(),
-    (n) => new Date(n),
-    (d) => d.getTime(),
-  )
-  // const buf = new Uint8Array(4)
-  // const s = b.encodeInto(b.uint16(), 10, buf)
-  // console.log(b.decode(b.uint32(), buf, 0)[0])
-
-  it('round-trips Date through float64', () => {
-    const v = new Date('2026-05-09T15:30:00Z')
-    expect(rt(date, v)).toEqual(v)
-  })
-  it('preserves fixed size when wrapping a fixed codec', () => {
-    expect(b.encode(date, new Date()).length).toBe(8)
-  })
-  it('produces dynamic size when wrapping a dynamic codec', () => {
-    const set = b.imap(
-      b.list(b.utf8()),
-      (a) => new Set(a),
-      (s: Set<string>) => [...s],
-    )
-
-    const v = new Set(['x', 'y', 'z'])
-    expect(rt(set, v)).toEqual(v)
-  })
-  it('composes inside a struct', () => {
-    const c = b.struct({ id: b.u32(), at: date })
-    const v = { id: 1, at: new Date('2026-01-01T00:00:00Z') }
-    expect(rt(c, v)).toEqual(v)
   })
 })
 
@@ -804,8 +785,8 @@ describe('decode error context', () => {
     expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1]', 4)
   })
 
-  it('tagged with sized variant: stops at the variant tag', () => {
-    const c = b.tagged('kind', [
+  it('overlay (tagged) with sized variant: stops at the variant tag', () => {
+    const c = b.overlay('kind', [
       b.struct({ kind: b.literal('a' as const), n: b.u8() }),
       b.struct({ kind: b.literal('b' as const), n: b.u32() }),
     ])
@@ -813,8 +794,8 @@ describe('decode error context', () => {
     expectDecodeError(() => b.decode(c, buf, { trace: true }), 'b', 1)
   })
 
-  it('tagged with dynamic variant: drills into the failing field', () => {
-    const c = b.tagged('kind', [
+  it('overlay (tagged) with dynamic variant: drills into the failing field', () => {
+    const c = b.overlay('kind', [
       b.struct({ kind: b.literal('a' as const), n: b.u8() }),
       b.struct({ kind: b.literal('b' as const), n: b.varint() }),
     ])
@@ -912,23 +893,23 @@ describe('decode error context', () => {
       expect(lo).toContain('list\n└─ [1]: struct\n  └─ .id: <dyn>  ← failed')
     })
 
-    it('drills into a sized tagged variant via `.s`', () => {
-      const c = b.tagged('kind', [
+    it('drills into a sized overlay (tagged) variant via `.s`', () => {
+      const c = b.overlay('kind', [
         b.struct({ kind: b.literal('a' as const), n: b.u8() }),
         b.struct({ kind: b.literal('b' as const), n: b.u32() }),
       ])
       expect(dbg(() => b.decode(c, new Uint8Array([1, 0, 0]), { trace: true }))).toContain(
-        'tagged\n└─ .b: struct\n  └─ .n: <4B>  ← failed',
+        'overlay-tagged\n└─ .b: struct\n  └─ .n: <4B>  ← failed',
       )
     })
 
-    it('descends into a dynamic tagged variant', () => {
-      const c = b.tagged('kind', [
+    it('descends into a dynamic overlay (tagged) variant', () => {
+      const c = b.overlay('kind', [
         b.struct({ kind: b.literal('a' as const), n: b.u8() }),
         b.struct({ kind: b.literal('b' as const), n: b.varint() }),
       ])
       expect(dbg(() => b.decode(c, new Uint8Array([1, 0x80]), { trace: true }))).toContain(
-        'tagged\n└─ .b: struct\n  └─ .n: <dyn>  ← failed',
+        'overlay-tagged\n└─ .b: struct\n  └─ .n: <dyn>  ← failed',
       )
     })
 

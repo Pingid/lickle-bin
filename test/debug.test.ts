@@ -26,17 +26,16 @@ const test = b.struct({
   struct: b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) }),
   partial: b.partial(b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) })),
 
-  tagged: b.tagged('tag', [
-    b.struct({ tag: b.literal('a'), a: b.utf8() }),
-    b.struct({ tag: b.literal('b'), b: b.utf8() }),
+  tagged: b.overlay('tag', [
+    b.struct({ tag: b.literal('a' as const), a: b.utf8() }),
+    b.struct({ tag: b.literal('b' as const), b: b.utf8() }),
   ]),
-  overlay: b.overlay({
-    a: b.struct({ tag: b.literal('a'), a: b.f32() }),
-    b: b.struct({ tag: b.literal('b'), b: b.f64() }),
+  overlay: b.overlay.padded({
+    a: b.f32(),
+    b: b.f64(),
     s: b.sized(b.rawUtf8(), 2),
   }),
 
-  json: b.json<{ a: string; b: number }>(),
   intersect: b.intersect(b.struct({ a: b.utf8() }), b.partial(b.struct({ b: b.utf8() }))),
 })
 
@@ -61,8 +60,7 @@ const value: b.Decoded<typeof test> = {
   struct: { b: 'bar', a: 'foo' },
   partial: { a: 'foo', optional: 'test' },
   tagged: { tag: 'a', a: 'foo' },
-  overlay: { a: { tag: 'a', a: 10 } },
-  json: { a: 'foo', b: 10 },
+  overlay: { a: 10 },
   intersect: { a: 'foo', b: 'bar' },
 }
 

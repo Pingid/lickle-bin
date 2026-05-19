@@ -95,9 +95,18 @@ const codecLabel = (c: L.Codec<any>): string => {
 const variantTag = (variant: L.Codec<any>): string | number | undefined => {
   if (label(variant) !== 'struct') return undefined
   for (const v of Object.values((variant as any).shape as Record<string, L.Codec<any>>)) {
-    if (label(v) === 'literal' && 'value' in (v as any)) return (v as any).value
+    if ((label(v) === 'literal' || label(v) === 'constant') && 'value' in (v as any)) return (v as any).value
   }
   return undefined
+}
+
+/** Static byte size of the first tag-shaped (literal/constant) field on a struct variant. */
+const firstTagFieldSize = (variant: L.Codec<any>): number => {
+  if (label(variant) !== 'struct') return 0
+  for (const v of Object.values((variant as any).shape as Record<string, L.Codec<any>>)) {
+    if ((label(v) === 'literal' || label(v) === 'constant') && 'value' in (v as any)) return (v as any).s ?? 0
+  }
+  return 0
 }
 
 // Labels we know how to descend into. Everything else (sized, cstr, optional,
@@ -113,8 +122,8 @@ const COMPOSITES = new Set<L.ShapeKinds['label']>([
   'map',
   'framed',
   'padded',
-  'overlay',
-  'tagged',
+  'overlay-keyed',
+  'overlay-tagged',
 ])
 
 // ---------------- Byte walker ----------------
@@ -239,24 +248,18 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
       }
       break
     }
-    case 'overlay': {
-      const variants = cc.shape.shape as Record<string, L.Codec<any>>
+    case 'overlay-keyed': {
+      const { variants, tag } = cc.shape as { variants: Record<string, L.Codec<any>>; tag: L.Codec<number> }
       const keys = Object.keys(variants)
-      const slot = cc.s as number
-      const tagIdx = L.ru8(r)
-      kids.push({
-        path: [...path, 'tag'],
-        offset: start,
-        size: 1,
-        value: tagIdx,
-        type: 'u8',
-      })
+      const sized = L.isSized(cc as any)
+      const slot = sized ? (cc as any).s : 0
+      const tagIdx = walkBytes(tag, r, [...path, 'tag'], kids) as number
       if (tagIdx >= keys.length) {
         throw new RangeError(`overlay: tag index ${tagIdx} out of bounds [0, ${keys.length})`)
       }
       const k = keys[tagIdx]!
       const v = walkBytes(variants[k]!, r, [...path, k], kids)
-      if (r.pos < start + slot) {
+      if (sized && r.pos < start + slot) {
         kids.push({
           path: [...path, PADDING],
           offset: r.pos,
@@ -269,13 +272,38 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
       node.value = { [k]: v }
       break
     }
-    case 'tagged': {
-      const { tag, shape } = cc.shape
-      const idx = walkBytes(tag, r, [...path, 'tag'], kids) as number
-      const variant = shape[idx]
-      if (!variant) throw new RangeError(`tagged: tag ${idx} out of bounds [0, ${shape.length})`)
-      const seg = variantTag(variant as any) ?? idx
-      node.value = walkBytes(variant as any, r, [...path, seg], kids)
+    case 'overlay-tagged': {
+      const { variants, tag } = cc.shape as unknown as { variants: L.Codec<any>[]; tag: L.Codec<any> }
+      const sized = L.isSized(cc as any)
+      const slot = sized ? (cc as any).s : 0
+      // Wire format depends on the variants' tag field size.
+      //   literal tag (s=0): a separate index byte is written, walk it as a slot.
+      //   constant tag (s>0): the variant struct emits the tag itself — peek to find the variant.
+      const firstTagS = firstTagFieldSize(variants[0]!)
+      let idx: number
+      if (firstTagS === 0) {
+        idx = walkBytes(tag, r, [...path, 'tag'], kids) as number
+      } else {
+        const peek = r.pos
+        const v = tag.d(r)
+        r.pos = peek
+        idx = variants.findIndex((va: any) => Object.values(va.shape).some((l: any) => l?.value === v))
+      }
+      const variant = variants[idx]
+      if (!variant) throw new RangeError(`overlay: tag ${idx} out of bounds [0, ${variants.length})`)
+      const seg = variantTag(variant) ?? idx
+      const v = walkBytes(variant, r, [...path, seg], kids)
+      if (sized && r.pos < start + slot) {
+        kids.push({
+          path: [...path, PADDING],
+          offset: r.pos,
+          size: start + slot - r.pos,
+          value: undefined,
+          type: 'padding',
+        })
+        r.pos = start + slot
+      }
+      node.value = v
       break
     }
   }
@@ -339,16 +367,16 @@ const describeNode = (c: L.Codec<any>, name: string, out: string[], stack: boole
     case 'padded':
       children.push(['inner', cc.shape.inner])
       break
-    case 'overlay': {
-      const variants = cc.shape.shape as Record<string, L.Codec<any>>
-      children.push(['tag', L._u8c])
+    case 'overlay-keyed': {
+      const { variants, tag } = cc.shape as { variants: Record<string, L.Codec<any>>; tag: L.Codec<number> }
+      children.push(['tag', tag])
       for (const [k, v] of Object.entries(variants)) children.push([`'${k}'`, v])
       break
     }
-    case 'tagged': {
-      const { tag, shape } = cc.shape as { tag: L.Codec<number>; shape: L.Codec<any>[] }
+    case 'overlay-tagged': {
+      const { variants, tag } = cc.shape as unknown as { variants: L.Codec<any>[]; tag: L.Codec<any> }
       children.push(['tag', tag])
-      shape.forEach((v, i) => {
+      variants.forEach((v, i) => {
         const tv = variantTag(v)
         children.push([`variant ${tv !== undefined ? JSON.stringify(tv) : `#${i}`}`, v])
       })

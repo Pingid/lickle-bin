@@ -1,11 +1,13 @@
 import * as L from '../lib/index.js'
 import type { LenOpt } from './string.js'
-import { utf8 } from './string.js'
 
 export type PaddedShape<C extends L.Codec<any, any> = L.Codec<any, any>> = L.Shape<'padded', { inner: C }>
 export type PaddedCodec<D = any, E = D, N extends number = number> = L.Sized<D, E, N> & PaddedShape<L.Codec<D, E>>
 
-export type FramedShape<C extends L.Codec<any, any> = L.Codec<any, any>> = L.Shape<'framed', { inner: C; lc: L.Codec<number> }>
+export type FramedShape<C extends L.Codec<any, any> = L.Codec<any, any>> = L.Shape<
+  'framed',
+  { inner: C; lc: L.Codec<number> }
+>
 export type FramedCodec<D = any, E = D> = L.Codec<D, E> & FramedShape<L.Codec<D, E>>
 
 /** Lazy codec. */
@@ -109,6 +111,39 @@ export const framed = <D, E = D>(inner: L.Codec<D, E>, p?: LenOpt): FramedCodec<
   return c
 }
 
+/** Zero-byte codec that always decodes to `value`; useful as a tag in `tagged`. */
+export const literal = <const O>(value: O): L.Label<'literal', L.Literal<O>> => ({
+  label: 'literal',
+  s: 0,
+  e: L.noop,
+  d: () => value,
+  value,
+})
+
+/** codec that always decodes to a fixed value. */
+export const constant = <const V, const S extends number = number>(
+  inner: L.Sized<V, V, S>,
+  value: V,
+  opts?: { eq?: (a: V, b: V) => boolean },
+): L.Shape<'constant', { inner: L.Sized<V, V, S> }> & L.Constant<V, S> => {
+  const eq = opts?.eq ?? ((a, b) => a === b)
+  return {
+    label: 'constant',
+    shape: { inner },
+    s: inner.s,
+    value,
+    e: (w, v) => {
+      if (!eq(v, value)) throw new RangeError(`constant: expected ${String(value)}, got ${String(v)}`)
+      inner.e(w, value)
+    },
+    d: (r) => {
+      const got = inner.d(r)
+      if (!eq(got, value)) throw new RangeError(`constant: expected ${String(value)}, got ${String(got)}`)
+      return value
+    },
+  }
+}
+
 /** Wraps `inner` with a 1-byte presence prefix; missing fields are encoded as 0 and decoded as `undefined`. */
 export const optional: {
   <D, E = D>(inner: L.Codec<D, E>): L.Label<'optional', L.Optional & L.Codec<D | undefined, E | undefined>>
@@ -146,19 +181,19 @@ export const lazy = <C extends L.Codec<any, any>>(fn: () => C): LazyCodec<C> => 
   return c
 }
 
-/** Length-prefixed UTF-8 codec carrying `JSON.parse`/`JSON.stringify`-able values. */
-export const json = <T>(): L.Codec<T, T> => imap(utf8(), JSON.parse, JSON.stringify) as any
+// /** Length-prefixed UTF-8 codec carrying `JSON.parse`/`JSON.stringify`-able values. */
+// export const json = <T>(): L.Codec<T, T> => imap(utf8(), JSON.parse, JSON.stringify) as any
 
-/** Bijective map over `inner`; preserves `s` but strips `label`/`shape`/`value` so lenses don't drill. */
-export const imap = <B extends L.Codec<any>, D>(
-  inner: B,
-  d: (v: L.Decoded<B>) => D,
-  e: (v: D) => NoInfer<L.Encodable<B>>,
-): L.Compute<Omit<B, 'd' | 'e' | 'label' | 'shape' | 'value'> & L.Codec<D>> => {
-  const c: any = { e: (w: L.Writer, v: D) => inner.e(w, e(v)), d: (r: L.Reader) => d(inner.d(r)) }
-  if (L.isSized(inner)) c.s = (inner as L.Sized<any>).s
-  return c
-}
+// /** Bijective map over `inner`; preserves `s` but strips `label`/`shape`/`value` so lenses don't drill. */
+// export const imap = <B extends L.Codec<any>, D>(
+//   inner: B,
+//   d: (v: L.Decoded<B>) => D,
+//   e: (v: D) => NoInfer<L.Encodable<B>>,
+// ): L.Compute<Omit<B, 'd' | 'e' | 'label' | 'shape' | 'value'> & L.Codec<D>> => {
+//   const c: any = { e: (w: L.Writer, v: D) => inner.e(w, e(v)), d: (r: L.Reader) => d(inner.d(r)) }
+//   if (L.isSized(inner)) c.s = (inner as L.Sized<any>).s
+//   return c
+// }
 
 /** Returns `value` (and rewinds the reader) when `inner.d` throws. */
 export const fallback = <B extends L.Codec<any>>(inner: B, value: L.Decoded<B>): B => ({
