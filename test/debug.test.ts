@@ -212,3 +212,67 @@ describe('inspect', () => {
     expect(b.inspect(c, v)).toBe(b.annotate(c, b.encode(c, v)))
   })
 })
+
+describe('error tolerance', () => {
+  it('sized leaf in struct: recover and continue with siblings', () => {
+    const c = b.struct({ a: b.u32(), b: b.u8() })
+    const out = b.slots(c, new Uint8Array(2))
+    expect(out).toHaveLength(2)
+    expect(out[0]).toMatchObject({ path: ['a'], offset: 0, size: 4, type: 'error' })
+    expect(out[1]).toMatchObject({ path: ['b'], offset: 4, size: 1, type: 'error' })
+    expect(out[0]!.value).toContain('bounds')
+  })
+
+  it('dynamic leaf failure bails: siblings not walked', () => {
+    const c = b.struct({ a: b.utf8(), b: b.u8() })
+    const out = b.slots(c, new Uint8Array([0x80]))
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ path: ['a'], offset: 0, type: 'error', value: 'Expected 2 bytes, got 1' })
+  })
+
+  it('array element recovery: first element decoded, rest emitted as errors', () => {
+    const c = b.array(b.u32(), 3)
+    const out = b.slots(c, new Uint8Array(5))
+    expect(out[0]).toMatchObject({ path: [0], value: 0, type: 'u32Be' })
+    expect(out[1]).toMatchObject({ path: [1], offset: 4, size: 4, type: 'error' })
+    expect(out[2]).toMatchObject({ path: [2], offset: 8, size: 4, type: 'error' })
+  })
+
+  it('list with dynamic item: first item decoded, second bails', () => {
+    // len=2, then utf8('hi') = [2, 0x68, 0x69], then truncated 0x80 (continuation, no next byte)
+    const c = b.list(b.utf8())
+    const out = b.slots(c, new Uint8Array([2, 2, 0x68, 0x69, 0x80]))
+    expect(out.map((s) => [s.path, s.type, s.value])).toEqual([
+      [['length'], 'varint', 2],
+      [[0], 'lpUtf8', 'hi'],
+      [[1], 'error', 'Expected 6 bytes, got 5'],
+    ])
+  })
+
+  it('union-keyed: out-of-range tag emits a single error slot (no duplicate u8 row)', () => {
+    const c = b.union.fixed({ a: b.u8(), bb: b.u8() })
+    const out = b.slots(c, new Uint8Array([9, 0]))
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ path: ['tag'], offset: 0, size: 1, type: 'error' })
+    expect(out[0]!.value).toMatch(/out of bounds/)
+  })
+
+  it('annotate trailer appears on dynamic bail', () => {
+    const c = b.struct({ a: b.utf8(), b: b.u8() })
+    const txt = b.annotate(c, new Uint8Array([0x80]))
+    expect(txt).toMatch(/\n\nFAILED at a \(offset 0\): Expected 2 bytes, got 1$/)
+  })
+
+  it('annotate has no FAILED trailer when only sized recovery happened', () => {
+    const c = b.struct({ a: b.u32(), b: b.u8() })
+    const txt = b.annotate(c, new Uint8Array(2))
+    expect(txt).not.toMatch(/FAILED at/)
+  })
+
+  it('inspect on valid input is unaffected', () => {
+    const c = b.struct({ a: b.u8(), n: b.utf8() })
+    const txt = b.inspect(c, { a: 7, n: 'hi' })
+    expect(txt).not.toMatch(/error/)
+    expect(txt).not.toMatch(/FAILED at/)
+  })
+})

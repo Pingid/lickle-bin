@@ -20,7 +20,8 @@ export const describe = (codec: Codec<any>): string => {
 
 /** Decode `bytes` through `codec` and pretty-print the per-region table. */
 export const annotate = <T>(codec: Codec<T>, bytes: Uint8Array): string => {
-  const all = slots(codec, bytes)
+  const { root, bailedAt } = walk(codec, bytes)
+  const all = flatten(root)
   const rows: string[][] = [['offset', 'size', 'hex', 'path', 'type', 'value']]
   for (const s of all) {
     rows.push([
@@ -37,22 +38,37 @@ export const annotate = <T>(codec: Codec<T>, bytes: Uint8Array): string => {
   const trailer =
     `\n\n${all.length} region${all.length === 1 ? '' : 's'}, ${consumed}/${bytes.length} byte${bytes.length === 1 ? '' : 's'}` +
     (consumed < bytes.length ? ` (${bytes.length - consumed} unconsumed)` : '')
-  return formatTable(rows) + trailer
+  const bail = bailedAt
+    ? `\n\nFAILED at ${formatPath(bailedAt.path) || '·'} (offset ${bailedAt.offset}): ${bailedAt.value}`
+    : ''
+  return formatTable(rows) + trailer + bail
 }
 
 /** Encode `value` with `codec`, then annotate the resulting bytes. */
 export const inspect = <T>(codec: Codec<T>, value: T): string => annotate(codec, encode(codec, value))
 
 /** Decode `bytes` through `codec`, returning the hierarchical layout tree. */
-export const layout = <T>(codec: Codec<T>, bytes: Uint8Array): LayoutNode => {
-  const r = reader(bytes)
-  const root: LayoutNode[] = []
-  walkBytes(codec, r, [], root)
-  return root[0]!
-}
+export const layout = <T>(codec: Codec<T>, bytes: Uint8Array): LayoutNode => walk(codec, bytes).root
 
 /** Flat leaf-region list: same data as `layout` but with composites elided. */
-export const slots = <T>(codec: Codec<T>, bytes: Uint8Array): Slot[] => flatten(layout(codec, bytes))
+export const slots = <T>(codec: Codec<T>, bytes: Uint8Array): Slot[] => flatten(walk(codec, bytes).root)
+
+/**
+ * Walk `codec` against `bytes`, catching decode failures as `type: 'error'` slots.
+ * Sized failures recover (advance to slot end, continue siblings); dynamic failures
+ * bail out and surface the deepest error site in `bailedAt`.
+ */
+const walk = <T>(codec: Codec<T>, bytes: Uint8Array): { root: LayoutNode; bailedAt?: Slot } => {
+  const r = reader(bytes)
+  const out: LayoutNode[] = []
+  const result = walkBytes(codec, r, [], out)
+  const root = out[0]!
+  if (result !== WALK_BAIL) return { root }
+  // Deepest error slot = bail site.
+  const all = flatten(root)
+  for (let i = all.length - 1; i >= 0; i--) if (all[i]!.type === 'error') return { root, bailedAt: all[i]! }
+  return { root }
+}
 
 // ---------------- Types ----------------
 
@@ -131,21 +147,46 @@ const COMPOSITES = new Set<L.ShapeKinds['label']>([
 const PADDING = '<padding>'
 const UNUSED = '<unused>'
 
+/** Sentinel returned by `walkBytes` when a dynamic decode failure bubbles up. */
+const WALK_BAIL = Symbol('walk_bail')
+type WalkBail = typeof WALK_BAIL
+
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/** Finalize a partial composite when a child bailed: record size, push, propagate. */
+const onBail = (node: LayoutNode, out: LayoutNode[], start: number, r: Reader): WalkBail => {
+  node.size = r.pos - start
+  out.push(node)
+  return WALK_BAIL
+}
+
 // Walks `c` against `r`, appending one `LayoutNode` per visited codec to `out`.
-// Leaves push a flat slot. Composites push a node with their own `children`
-// array populated by the recursive descent. `lazy` is transparent.
+// Leaves push a flat slot; failed leaves push a `type: 'error'` slot (and either
+// recover via `r.pos = start + c.s` for sized codecs, or return WALK_BAIL).
+// Composites push a node with their own `children` array; if any child bails,
+// the partial composite is pushed and WALK_BAIL is re-returned. `lazy` is transparent.
 const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: LayoutNode[]): unknown => {
   const start = r.pos
   const lab = label(c)
 
-  // Transparent wrapper — emit nothing, pass through.
   if (lab === 'lazy') return walkBytes((c as any).shape.inner, r, path, out)
 
   // Leaf (label not in the composite set, or unlabeled).
   if (!lab || !COMPOSITES.has(lab as L.ShapeKinds['label'])) {
-    const value = c.d(r)
-    out.push({ path, offset: start, size: r.pos - start, value, type: codecLabel(c) })
-    return value
+    try {
+      const value = c.d(r)
+      out.push({ path, offset: start, size: r.pos - start, value, type: codecLabel(c) })
+      return value
+    } catch (e) {
+      const sized = L.isSized(c)
+      const sz = sized ? (c as L.Sized<any>).s : r.pos - start
+      out.push({ path, offset: start, size: sz, value: errMsg(e), type: 'error' })
+      if (sized) {
+        r.pos = start + (c as L.Sized<any>).s
+        return undefined
+      }
+      return WALK_BAIL
+    }
   }
 
   const cc = c as any as L.ShapeCodec
@@ -156,7 +197,9 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
     case 'struct': {
       const o: any = {}
       for (const [k, child] of Object.entries(cc.shape)) {
-        o[k] = walkBytes(child, r, [...path, k], kids)
+        const v = walkBytes(child, r, [...path, k], kids)
+        if (v === WALK_BAIL) return onBail(node, out, start, r)
+        o[k] = v
       }
       node.value = o
       break
@@ -164,29 +207,46 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
     case 'tuple': {
       const sh = cc.shape
       const o: any[] = new Array(sh.length)
-      for (let i = 0; i < sh.length; i++) o[i] = walkBytes(sh[i]!, r, [...path, i], kids)
+      for (let i = 0; i < sh.length; i++) {
+        const v = walkBytes(sh[i]!, r, [...path, i], kids)
+        if (v === WALK_BAIL) return onBail(node, out, start, r)
+        o[i] = v
+      }
       node.value = o
       break
     }
     case 'array': {
       const { item, size } = cc.shape
       const o: any[] = new Array(size)
-      for (let i = 0; i < size; i++) o[i] = walkBytes(item, r, [...path, i], kids)
+      for (let i = 0; i < size; i++) {
+        const v = walkBytes(item, r, [...path, i], kids)
+        if (v === WALK_BAIL) return onBail(node, out, start, r)
+        o[i] = v
+      }
       node.value = o
       break
     }
     case 'list': {
       const { item, len } = cc.shape
-      const n = walkBytes(len, r, [...path, 'length'], kids) as number
-      const o: any[] = new Array(n)
-      for (let i = 0; i < n; i++) o[i] = walkBytes(item, r, [...path, i], kids)
+      const n = walkBytes(len, r, [...path, 'length'], kids)
+      if (n === WALK_BAIL) return onBail(node, out, start, r)
+      const o: any[] = new Array(n as number)
+      for (let i = 0; i < (n as number); i++) {
+        const v = walkBytes(item, r, [...path, i], kids)
+        if (v === WALK_BAIL) return onBail(node, out, start, r)
+        o[i] = v
+      }
       node.value = o
       break
     }
     case 'set': {
       const s = new Set()
       let i = 0
-      while (r.pos < r.end) s.add(walkBytes(cc.shape.item, r, [...path, i++], kids))
+      while (r.pos < r.end) {
+        const v = walkBytes(cc.shape.item, r, [...path, i++], kids)
+        if (v === WALK_BAIL) return onBail(node, out, start, r)
+        s.add(v)
+      }
       node.value = s
       break
     }
@@ -196,7 +256,9 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
       let i = 0
       while (r.pos < r.end) {
         const k = walkBytes(key, r, [...path, i, 'key'], kids)
+        if (k === WALK_BAIL) return onBail(node, out, start, r)
         const v = walkBytes(value, r, [...path, i, 'value'], kids)
+        if (v === WALK_BAIL) return onBail(node, out, start, r)
         m.set(k, v)
         i++
       }
@@ -205,12 +267,15 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
     }
     case 'framed': {
       const { inner, lc } = cc.shape
-      const n = walkBytes(lc, r, [...path, 'length'], kids) as number
+      const n = walkBytes(lc, r, [...path, 'length'], kids)
+      if (n === WALK_BAIL) return onBail(node, out, start, r)
       const savedEnd = r.end
-      const frameEnd = r.pos + n
+      const frameEnd = r.pos + (n as number)
       r.end = frameEnd
       try {
-        node.value = walkBytes(inner, r, path, kids)
+        const v = walkBytes(inner, r, path, kids)
+        if (v === WALK_BAIL) return onBail(node, out, start, r)
+        node.value = v
         if (r.pos < frameEnd) {
           kids.push({
             path: [...path, UNUSED],
@@ -232,7 +297,14 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
       const savedEnd = r.end
       r.end = start + slot
       try {
-        node.value = walkBytes(inner, r, path, kids)
+        const v = walkBytes(inner, r, path, kids)
+        if (v === WALK_BAIL) {
+          // padded is sized — recover by skipping to slot end and surface partial node.
+          r.pos = start + slot
+          node.value = undefined
+          break
+        }
+        node.value = v
         if (r.pos < start + slot) {
           kids.push({
             path: [...path, PADDING],
@@ -253,12 +325,24 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
       const keys = Object.keys(variants)
       const sized = L.isSized(cc as any)
       const slot = sized ? (cc as any).s : 0
-      const tagIdx = walkBytes(tag, r, [...path, 'tag'], kids) as number
-      if (tagIdx >= keys.length) {
-        throw new RangeError(`union: tag index ${tagIdx} out of bounds [0, ${keys.length})`)
+      const tagStart = r.pos
+      const tagBefore = kids.length
+      const tagIdx = walkBytes(tag, r, [...path, 'tag'], kids)
+      if (tagIdx === WALK_BAIL) return onBail(node, out, start, r)
+      if ((tagIdx as number) >= keys.length) {
+        kids.length = tagBefore // replace success slot with error
+        kids.push({
+          path: [...path, 'tag'],
+          offset: tagStart,
+          size: r.pos - tagStart,
+          value: `union: tag index ${tagIdx} out of bounds [0, ${keys.length})`,
+          type: 'error',
+        })
+        return onBail(node, out, start, r)
       }
-      const k = keys[tagIdx]!
+      const k = keys[tagIdx as number]!
       const v = walkBytes(variants[k]!, r, [...path, k], kids)
+      if (v === WALK_BAIL) return onBail(node, out, start, r)
       if (sized && r.pos < start + slot) {
         kids.push({
           path: [...path, PADDING],
@@ -276,23 +360,53 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
       const { variants, tag } = cc.shape as unknown as { variants: L.Codec<any>[]; tag: L.Codec<any> }
       const sized = L.isSized(cc as any)
       const slot = sized ? (cc as any).s : 0
-      // Wire format depends on the variants' tag field size.
-      //   literal tag (s=0): a separate index byte is written, walk it as a slot.
-      //   constant tag (s>0): the variant struct emits the tag itself — peek to find the variant.
+      // literal tag (s=0): a separate index byte is written, walk it as a slot.
+      // constant tag (s>0): the variant struct emits the tag itself — peek to find the variant.
       const firstTagS = firstTagFieldSize(variants[0]!)
       let idx: number
+      let tagValue: unknown
+      const tagStart = r.pos
+      const tagBefore = kids.length
       if (firstTagS === 0) {
-        idx = walkBytes(tag, r, [...path, 'tag'], kids) as number
+        const ti = walkBytes(tag, r, [...path, 'tag'], kids)
+        if (ti === WALK_BAIL) return onBail(node, out, start, r)
+        idx = ti as number
+        tagValue = ti
       } else {
         const peek = r.pos
-        const v = tag.d(r)
+        try {
+          tagValue = tag.d(r)
+        } catch (e) {
+          kids.push({
+            path: [...path, 'tag'],
+            offset: peek,
+            size: r.pos - peek,
+            value: errMsg(e),
+            type: 'error',
+          })
+          return onBail(node, out, start, r)
+        }
         r.pos = peek
-        idx = variants.findIndex((va: any) => Object.values(va.shape).some((l: any) => l?.value === v))
+        idx = variants.findIndex((va: any) => Object.values(va.shape).some((l: any) => l?.value === tagValue))
       }
-      const variant = variants[idx]
-      if (!variant) throw new RangeError(`union: tag ${idx} out of bounds [0, ${variants.length})`)
+      if (!variants[idx]) {
+        kids.length = tagBefore // replace any pushed tag slot with error
+        kids.push({
+          path: [...path, 'tag'],
+          offset: tagStart,
+          size: firstTagS === 0 ? r.pos - tagStart : firstTagS,
+          value:
+            firstTagS === 0
+              ? `union: tag index ${idx} out of bounds [0, ${variants.length})`
+              : `union: unknown tag value ${JSON.stringify(tagValue)}`,
+          type: 'error',
+        })
+        return onBail(node, out, start, r)
+      }
+      const variant = variants[idx]!
       const seg = variantTag(variant) ?? idx
       const v = walkBytes(variant, r, [...path, seg], kids)
+      if (v === WALK_BAIL) return onBail(node, out, start, r)
       if (sized && r.pos < start + slot) {
         kids.push({
           path: [...path, PADDING],
