@@ -1,20 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import * as b from '../src/index.js'
 
-it('error stack trace experiment', () => {
-  const arr = b.struct({
-    a: b.f64(),
-    b: b.utf8(),
-    c: b.padded(b.u8(), 100),
-  })
-
-  try {
-    b.decode(arr, new Uint8Array(10), { trace: true })
-  } catch (e) {
-    console.log(e)
-  }
-})
-
 describe('lens: reserved-name disambiguation', () => {
   it('struct fields named like lens accessors do not collide', () => {
     const c = b.struct({

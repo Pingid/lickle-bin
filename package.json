@@ -51,11 +51,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "bench": "tsx bench/codec/bench.ts",
-    "bench:save": "tsx bench/cmp.ts save codec",
-    "bench:diff": "tsx bench/cmp.ts diff codec",
-    "bench:tsc": "tsx bench/tsc/bench.ts",
-    "bench:tsc:save": "tsx bench/cmp.ts save tsc",
-    "bench:tsc:diff": "tsx bench/cmp.ts diff tsc",
+    "bench:diff": "tsx bench/cmp.ts diff",
+    "bench:save": "tsx bench/cmp.ts save",
     "sync-version": "node scripts/sync-version.mjs",
     "version": "npm run sync-version && git add jsr.json",
     "prepublishOnly": "npm run sync-version && npm run clean && npm run build"
