@@ -15,8 +15,8 @@ export type StructCodecSized<S extends L.RecordSized = L.RecordSized> = StructSh
 
 /** Encodes fields in declaration order; result is sized when every field is sized. */
 export const struct: {
-  <const S extends L.RecordSized>(shape: S & { [K in keyof S]: L.Bounded<S[K]> }): StructCodecSized<S>
-  <const S extends L.RecordCodec>(shape: S & { [K in keyof S]: L.Bounded<S[K]> }): StructCodec<S>
+  <const S extends L.RecordSized>(shape: S): StructCodecSized<S>
+  <const S extends L.RecordCodec>(shape: S & L.BoundedRecord<S>): StructCodec<S>
 } = (shape: L.RecordCodec): any => {
   const keys = Object.keys(shape)
   const codecs = keys.map((k) => shape[k]!)
@@ -26,7 +26,7 @@ export const struct: {
   let allSized = true
   for (let i = 0; i < n; i++) {
     const c = codecs[i]!
-    if (!L.isSized(c)) {
+    if (!L.is.sized(c)) {
       allSized = false
       break
     }
@@ -38,7 +38,7 @@ export const struct: {
   if (allSized) {
     // Fully sized: pre-grow / pre-check once, then call children's bare e/d.
     const e: StructCodecSized<any>['e'] = (w, v) => {
-      L._grow(w, s)
+      w.ensure(s)
       for (let i = 0; i < n; i++) codecs[i]!.e(w, v[keys[i]!])
     }
     const d: StructCodecSized<any>['d'] = (r) => {
@@ -54,7 +54,7 @@ export const struct: {
   const e: StructCodec<any>['e'] = (w, v) => {
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
-      if (cs) L._grow(w, cs)
+      if (cs) w.ensure(cs)
       codecs[i]!.e(w, v[keys[i]!])
     }
   }
@@ -83,7 +83,7 @@ export const list = <S extends L.Codec<any>>(
   p?: { length?: L.Codec<number> },
 ): ListCodec<S> => {
   const len = p?.length ?? L._varint
-  const sized = L.isSized(item as any)
+  const sized = L.is.sized(item as any)
   const e = sized ? L._encListSized(len, item as any) : L._encList(len, item)
   const d = sized ? L._decListSized(len, item as any) : L._decList(len, item)
   return { label: 'list', shape: { item, len }, e, d } as any
@@ -107,7 +107,7 @@ export const array = <S extends L.Sized<any, any>, N extends number>(item: S, si
     shape: { item, size },
     s: total,
     e: (w, v) => {
-      L._grow(w, total)
+      w.ensure(total)
       for (let i = 0; i < size; i++) item.e(w, v[i]!)
     },
     d: (r) => {
@@ -124,12 +124,14 @@ export const intersect: {
   <const A extends StructShape<L.RecordSized>, const B extends StructShape<L.RecordSized>>(
     a: A,
     b: B,
-  ): StructCodecSized<L.Compute<Omit<A['shape'], keyof B['shape']> & B['shape']>>
+  ): StructCodecSized<MergeShape<A['shape'], B['shape']>>
   <const A extends StructShape, const B extends StructShape>(
     a: A,
     b: B,
-  ): StructCodec<L.Compute<Omit<A['shape'], keyof B['shape']> & B['shape']>>
+  ): StructCodec<MergeShape<A['shape'], B['shape']>>
 } = (a: StructShape<any>, b: StructShape<any>): any => struct({ ...a.shape, ...b.shape })
+
+type MergeShape<A, B> = { [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never }
 
 /** Wraps every field of a struct in `optional`; all keys become optional on the decoded type. */
 export const partial = <S extends L.RecordCodec>(
@@ -149,14 +151,14 @@ export type TupleSized<T extends L.Sized<any>[] = L.Sized<any>[]> = TupleShape<T
 
 /** Positional tuple of codecs; the result is sized when every element is sized. */
 export const tuple: {
-  <const T extends L.Sized<any, any>[]>(...shape: T & { [K in keyof T]: L.Bounded<T[K]> }): TupleSized<T>
+  <const T extends L.Sized<any, any>[]>(...shape: T): TupleSized<T>
   <const T extends L.Codec<any>[]>(...shape: T & { [K in keyof T]: L.Bounded<T[K]> }): TupleCodec<T>
 } = (...shape: L.Codec<any>[]): any => {
   const n = shape.length
   let s = 0
   let allSized = true
   for (const c of shape) {
-    if (!L.isSized(c)) {
+    if (!L.is.sized(c)) {
       allSized = false
       break
     }
@@ -165,7 +167,7 @@ export const tuple: {
   const sizes = shape.map(L._sz)
   if (allSized) {
     const e: L.Encoder<any>['e'] = (w, v) => {
-      L._grow(w, s)
+      w.ensure(s)
       for (let i = 0; i < n; i++) shape[i]!.e(w, v[i])
     }
     const d: L.Decoder<any>['d'] = (r) => {
@@ -179,7 +181,7 @@ export const tuple: {
   const e: L.Encoder<any>['e'] = (w, v) => {
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
-      if (cs) L._grow(w, cs)
+      if (cs) w.ensure(cs)
       shape[i]!.e(w, v[i])
     }
   }
@@ -216,11 +218,11 @@ export const map = <K extends L.Codec<any>, V extends L.Codec<any>>(key: K, valu
     shape: { key, value },
     unbounded: true,
     e: (w, v) => {
-      if (bulkPair) L._grow(w, v.size * bulkPair)
+      if (bulkPair) w.ensure(v.size * bulkPair)
       for (const [k, val] of v) {
-        if (kSize) L._grow(w, kSize)
+        if (kSize) w.ensure(kSize)
         key.e(w, k as any)
-        if (vSize) L._grow(w, vSize)
+        if (vSize) w.ensure(vSize)
         value.e(w, val as any)
       }
     },
@@ -251,7 +253,7 @@ export const set = <S extends L.Codec<any>>(item: S): SetCodec<S> => {
     shape: { item },
     unbounded: true,
     e: (w, v) => {
-      if (is) L._grow(w, v.size * is)
+      if (is) w.ensure(v.size * is)
       for (const it of v) item.e(w, it as any)
     },
     d: (r) => {

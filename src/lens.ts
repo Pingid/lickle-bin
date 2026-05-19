@@ -1,4 +1,4 @@
-import { decode, encode, encodeInto } from './rw.js'
+import { decode, encode } from './rw.js'
 import * as L from './lib/index.js'
 
 /** Build a lens tree mirroring `codec`'s shape for random-access read/write at fixed offsets. */
@@ -20,7 +20,7 @@ export const lens: {
 
   /** Decode at `start` → `[value, end]`; unsized decodes are cached per `[buffer, codec, start]`. */
   const read = (c: L.Codec<any, any>, buf: Uint8Array, start: number): [unknown, number] => {
-    if (L.isSized(c)) return decode(c, buf, start) as [unknown, number]
+    if (L.is.sized(c)) return decode(c, buf, start) as [unknown, number]
     const cm = cacheFor(buf, c)
     let entry = cm.get(start)
     if (!entry) cm.set(start, (entry = decode(c, buf, start) as [unknown, number]))
@@ -29,8 +29,8 @@ export const lens: {
 
   /** Write `value` at `start`; unsized rewrites must match the existing encoded byte length. */
   const write = (c: L.Codec<any, any>, buf: Uint8Array, start: number, value: unknown): void => {
-    if (L.isSized(c)) {
-      encodeInto(c, value, buf, start)
+    if (L.is.sized(c)) {
+      encode(c, value, buf, start)
       cache.get(buf)?.clear() // sized write may invalidate composite reads spanning this offset
       return
     }
@@ -47,7 +47,7 @@ export const lens: {
   }
 
   const slice = (c: L.Codec<any, any>, buf: Uint8Array, start: number): Uint8Array => {
-    if (L.isSized(c)) return buf.subarray(start, start + c.s)
+    if (L.is.sized(c)) return buf.subarray(start, start + c.s)
     const [, end] = read(c, buf, start)
     return buf.subarray(start, end)
   }
@@ -58,7 +58,7 @@ export const lens: {
 
   /** Offset of the field after the one at `o`; sized successors collapse to arithmetic. */
   const advance = (o: OffsetOf, c: L.Codec<any, any>): OffsetOf => {
-    if (L.isSized(c)) return advanceBy(o, c.s)
+    if (L.is.sized(c)) return advanceBy(o, c.s)
     const prev = o
     const fn = (buf: Uint8Array, base: number) => read(c, buf, startOf(prev, buf, base))[1]
     return { type: 'unresolved', fn, add: 0 }
@@ -79,7 +79,7 @@ export const lens: {
 
   const buildIterator = (buf: Uint8Array, item: L.Codec<any, any>, length: number, dataStart: number) =>
     function* () {
-      if (L.isSized(item)) {
+      if (L.is.sized(item)) {
         for (let i = 0; i < length; i++) yield read(item, buf, dataStart + i * item.s)[0]
       } else {
         let pos = dataStart
@@ -94,7 +94,7 @@ export const lens: {
   const buildForEach =
     (buf: Uint8Array, item: L.Codec<any, any>, length: number, dataStart: number) =>
     (fn: (v: unknown, i: number) => void) => {
-      if (L.isSized(item)) {
+      if (L.is.sized(item)) {
         for (let i = 0; i < length; i++) fn(read(item, buf, dataStart + i * item.s)[0], i)
       } else {
         let pos = dataStart
@@ -109,7 +109,7 @@ export const lens: {
   const buildToArray =
     (buf: Uint8Array, item: L.Codec<any, any>, length: number, dataStart: number) => (): unknown[] => {
       const out = new Array(length)
-      if (L.isSized(item)) {
+      if (L.is.sized(item)) {
         for (let i = 0; i < length; i++) out[i] = read(item, buf, dataStart + i * item.s)[0]
       } else {
         let pos = dataStart
@@ -130,7 +130,7 @@ export const lens: {
       $slice: (buf: Uint8Array, base = 0) => slice(c, buf, startOf(o, buf, base)),
     }
     if (o.type === 'resolved') node.$offset = o.offset
-    if (L.isSized(c)) node.$size = c.s
+    if (L.is.sized(c)) node.$size = c.s
     return node
   }
 
@@ -146,7 +146,7 @@ export const lens: {
     node.bind = (buf: Uint8Array, base = 0) => {
       const start = startOf(o, buf, base)
       const [length, dataStart] = read(len, buf, start) as [number, number]
-      const itemStart = L.isSized(item)
+      const itemStart = L.is.sized(item)
         ? (i: number) => dataStart + i * item.s
         : makeUnsizedItemStart(buf, item, length, dataStart)
       const check = (i: number) => {
@@ -155,7 +155,7 @@ export const lens: {
       const at = (i: number) => (check(i), read(item, buf, itemStart(i))[0])
       return {
         length,
-        ...(L.isSized(item) && { size: item.s }),
+        ...(L.is.sized(item) && { size: item.s }),
         at,
         set: (i: number, v: unknown) => (check(i), write(item, buf, itemStart(i), v)),
         forEach: buildForEach(buf, item, length, dataStart),
@@ -239,14 +239,14 @@ export const lens: {
       const start = startOf(o, buf, base)
       const end = buf.byteLength
       let length: number
-      if (L.isSized(item)) length = ((end - start) / item.s) | 0
+      if (L.is.sized(item)) length = ((end - start) / item.s) | 0
       else {
         length = 0
         for (let pos = start; pos < end; length++) pos = read(item, buf, pos)[1]
       }
       return {
         length,
-        ...(L.isSized(item) && { size: item.s }),
+        ...(L.is.sized(item) && { size: item.s }),
         forEach: buildForEach(buf, item, length, start),
         toArray: buildToArray(buf, item, length, start),
         [Symbol.iterator]: buildIterator(buf, item, length, start),
@@ -271,7 +271,7 @@ export const lens: {
         }
         case 'array': {
           const { item, size } = c.shape
-          const itemSize = L.isSized(item) ? item.s : 0
+          const itemSize = L.is.sized(item) ? item.s : 0
           const itemCache: any[] = new Array(size)
           node.length = size
           node.at = (i: number) => {
@@ -287,11 +287,11 @@ export const lens: {
           buildSet(node, o, c.shape.item)
           break
         case 'union-keyed':
-          if (!L.isSized(c)) throw new Error('lens: union-keyed codec must be sized')
+          if (!L.is.sized(c)) throw new Error('lens: union-keyed codec must be sized')
           buildUnion(node, o, c.shape.variants as L.RecordSized, (c as any).s as number)
           break
         case 'union-tagged':
-          if (!L.isSized(c)) throw new Error('lens: union-tagged codec must be sized')
+          if (!L.is.sized(c)) throw new Error('lens: union-tagged codec must be sized')
           buildTaggedUnion(node, o, c.shape as any)
           break
       }
@@ -385,32 +385,33 @@ export type LenseShapes =
   | L.PaddedShape
   | L.FramedShape
 
-// Composite-shape type augmentations. Discriminated by kind.
-type Extra<X> =
-  X extends L.StructShape<infer S>
-    ? StructLens<S>
-    : X extends L.TupleShape<infer T>
-      ? TupleLens<T>
-      : X extends L.ArrayShape<infer L, infer I>
-        ? ArrayLens<L, I>
-        : X extends L.UnionKeyedShape<infer V>
-          ? UnionKeyedLens<V>
-          : X extends L.UnionTaggedSizedCodec<infer K, infer V>
-            ? UnionTaggedLens<K, V>
-            : X extends L.ListShape<any> | L.SetShape<any>
-              ? {}
-              : X extends L.LazyShape<infer C>
-                ? Extra<C>
-                : X extends L.Codec<infer Inner>
-                  ? Inner extends Record<string, any>
-                    ? { [K in keyof Inner]: LensBase<L.Codec<Inner[K], Inner[K]>> }
-                    : {}
-                  : {}
+// Composite-shape type augmentations. Discriminated by `label` so TS does one
+// `infer K` + one indexed access instead of walking N sequential `extends`.
+// Slots missing the structural match (e.g. unsized `union-tagged`) fall back to LeafX.
+type ExtraMap<X> = {
+  struct: X extends L.StructShape<infer S> ? StructLens<S> : LeafX<X>
+  tuple: X extends L.TupleShape<infer T> ? TupleLens<T> : LeafX<X>
+  array: X extends L.ArrayShape<infer L, infer I> ? ArrayLens<L, I> : LeafX<X>
+  'union-keyed': X extends L.UnionKeyedShape<infer V> ? UnionKeyedLens<V> : LeafX<X>
+  'union-tagged': X extends L.UnionTaggedSizedCodec<infer K, infer V> ? UnionTaggedLens<K, V> : LeafX<X>
+  list: {}
+  set: {}
+  lazy: X extends L.LazyShape<infer C> ? Extra<C> : LeafX<X>
+}
+type Extra<X> = X extends { label: infer K extends keyof ExtraMap<X> } ? ExtraMap<X>[K] : LeafX<X>
+type LeafX<X> =
+  X extends L.Codec<infer Inner>
+    ? Inner extends Record<string, any>
+      ? { [K in keyof Inner]: LensBase<L.Codec<Inner[K], Inner[K]>> }
+      : {}
+    : {}
 
 type StructLens<S> = { readonly [K in keyof S]: Lens<S[K]> }
 type TupleLens<T> = { [K in keyof T]: Lens<T[K]> } & { readonly length: number }
 type ArrayLens<L, I> = { readonly length: L; at(i: number): Lens<I> }
-type UnionKeyedLens<V> = { readonly [K in keyof V]: LensBase<Maybe<V[K]>> } & {
+type UnionKeyedLens<V> = {
+  readonly [K in keyof V]: LensBase<L.Codec<L.Decoded<V[K]> | undefined, L.Encodable<V[K]> | undefined>>
+} & {
   $match(cb: { [K in keyof V]: (v: Lens<V[K]>) => void }): { $read: (buf: Uint8Array, base?: number) => void }
 }
 
@@ -419,12 +420,16 @@ type UnionTaggedLens<K, V> = {
 }
 
 // A callback object keyed by every variant's tag value, each receiving the
-// corresponding `BoundLens<Variant>`. Built as an intersection so missing
-// branches are a type error.
+// corresponding `BoundLens<Variant>`. Single mapped type over the tag union
+// (no UnionToIntersection — costly distribute+collapse); variant is resolved
+// via `Extract` against the variant struct's `shape[K].value`.
 type TaggedCb<K, V> = V extends readonly unknown[]
-  ? UTI<{ [P in keyof V]: { [T in TagOf<V[P], K>]: (v: BoundLens<V[P]>) => void } }[number]>
+  ? {
+      [T in TagOf<V[number], K>]: (
+        v: BoundLens<Extract<V[number], { shape: { [_ in K & string]: { value: T } } }>>,
+      ) => void
+    }
   : never
-type UTI<U> = (U extends any ? (_: U) => void : never) extends (_: infer I) => void ? I : never
 type TagOf<C, K> = Extract<K extends keyof L.Decoded<C> ? L.Decoded<C>[K] : never, string | number>
 
 /** Bound lens — `.bind(buf)` returns a parallel tree whose `$`-accessors close over the buffer. */
@@ -443,33 +448,32 @@ export type BoundLensBase<X> = {
   $slice(): Uint8Array
 }
 
-// Same leaf-on-fallback discipline as `Extra<X>`; see the comment there.
-type BoundExtra<X> =
-  X extends L.StructShape<infer S>
-    ? { readonly [K in keyof S]: BoundLens<S[K]> }
-    : X extends L.TupleShape<infer T>
-      ? { [K in keyof T]: BoundLens<T[K]> } & { readonly length: number }
-      : X extends L.ArrayShape<infer L, infer I>
-        ? { readonly length: L; at(i: number): BoundLens<I> }
-        : X extends L.UnionKeyedShape<infer V>
-          ? BoundUnionKeyedLens<V>
-          : X extends L.UnionTaggedSizedCodec<infer K, infer V>
-            ? BoundUnionTaggedLens<K, V>
-            : X extends L.ListShape<infer I>
-              ? BoundList<I>
-              : X extends L.SetShape<infer I>
-                ? BoundSet<I>
-                : X extends L.LazyShape<infer C>
-                  ? BoundExtra<C>
-                  : X extends L.Codec<infer Inner>
-                    ? Inner extends readonly (infer I)[]
-                      ? BoundList<L.Codec<I, I>>
-                      : Inner extends Record<string, any>
-                        ? { readonly [K in keyof Inner]: BoundLensBase<L.Codec<Inner[K], Inner[K]>> }
-                        : {}
-                    : {}
+// Same label-indexed dispatch as `Extra<X>`; see the comment there.
+type BoundExtraMap<X> = {
+  struct: X extends L.StructShape<infer S> ? { readonly [K in keyof S]: BoundLens<S[K]> } : BoundLeafX<X>
+  tuple: X extends L.TupleShape<infer T>
+    ? { [K in keyof T]: BoundLens<T[K]> } & { readonly length: number }
+    : BoundLeafX<X>
+  array: X extends L.ArrayShape<infer L, infer I> ? { readonly length: L; at(i: number): BoundLens<I> } : BoundLeafX<X>
+  'union-keyed': X extends L.UnionKeyedShape<infer V> ? BoundUnionKeyedLens<V> : BoundLeafX<X>
+  'union-tagged': X extends L.UnionTaggedSizedCodec<infer K, infer V> ? BoundUnionTaggedLens<K, V> : BoundLeafX<X>
+  list: X extends L.ListShape<infer I> ? BoundList<I> : BoundLeafX<X>
+  set: X extends L.SetShape<infer I> ? BoundSet<I> : BoundLeafX<X>
+  lazy: X extends L.LazyShape<infer C> ? BoundExtra<C> : BoundLeafX<X>
+}
+type BoundExtra<X> = X extends { label: infer K extends keyof BoundExtraMap<X> } ? BoundExtraMap<X>[K] : BoundLeafX<X>
+type BoundLeafX<X> =
+  X extends L.Codec<infer Inner>
+    ? Inner extends readonly (infer I)[]
+      ? BoundList<L.Codec<I, I>>
+      : Inner extends Record<string, any>
+        ? { readonly [K in keyof Inner]: BoundLensBase<L.Codec<Inner[K], Inner[K]>> }
+        : {}
+    : {}
 
-export type BoundUnionKeyedLens<V> = { readonly [K in keyof V]: BoundLens<Maybe<V[K]>> } & {
+export type BoundUnionKeyedLens<V> = {
+  readonly [K in keyof V]: BoundLens<L.Codec<L.Decoded<V[K]> | undefined, L.Encodable<V[K]> | undefined>>
+} & {
   $match(cb: { [K in keyof V]: (v: BoundLens<V[K]>) => void }): void
 }
 
@@ -499,8 +503,6 @@ export interface BoundSet<I> {
   [Symbol.iterator](): IterableIterator<L.Decoded<I>>
 }
 
-// ---------------- Utility types ----------------
-type Maybe<T> = T extends L.Codec<infer D, infer E> ? L.Codec<D | undefined, E | undefined> : never
 const LenseShapes = new Set<LenseShapes['label']>([
   'struct',
   'tuple',

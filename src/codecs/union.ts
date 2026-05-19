@@ -20,7 +20,7 @@ export const union: {
   /** Tagged dynamic-size union over struct variants discriminated by a `literal`/`constant` at `key`. */
   <const K extends string, const V extends ConstantTagged<K>[]>(
     key: K,
-    variants: V,
+    variants: V & L.BoundedRecord<V>,
     opts?: { tag?: L.Codec<number> },
   ): UnionTaggedCodec<K, V>
   /**
@@ -76,7 +76,7 @@ const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
           break
         }
       if (chosen === undefined) throw new Error('union: no variant set')
-      if (tagS) L._grow(w, tagS)
+      if (tagS) w.ensure(tagS)
       tag.e(w, idxOf.get(chosen)!)
       vs[chosen].e(w, v[chosen])
     }
@@ -103,7 +103,7 @@ const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
         break
       }
     if (chosen === undefined) throw new Error('union: no variant set')
-    L._grow(w, total)
+    w.ensure(total)
     tag.e(w, idxOf.get(chosen)!)
     const payloadStart = w.pos
     vs[chosen].e(w, v[chosen])
@@ -241,7 +241,6 @@ const _collectVariants = (key: string, variants: any[], opts: any, padded: boole
     }
 
     if (byValue.has(tf.value)) {
-      console.log('duplicate tag value', tf, byValue)
       throw new RangeError(`union: duplicate tag value at variants ${byValue.get(tf.value)} and ${i}`)
     }
     byValue.set(tf.value, i)
@@ -287,7 +286,7 @@ const _maxSized = (vs: any): number => {
   let m = 0
   for (const k of Object.keys(vs)) {
     const v = vs[k]
-    if (!L.isSized(v)) throw new TypeError(`union.padded: variant '${k}' must be sized`)
+    if (!L.is.sized(v)) throw new TypeError(`union.padded: variant '${k}' must be sized`)
     if (v.s > m) m = v.s
   }
   return m

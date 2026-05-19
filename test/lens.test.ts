@@ -89,7 +89,7 @@ describe('lens: struct', () => {
 
   it('honours base offset', () => {
     const buf = new Uint8Array(c.s + 4)
-    b.encodeInto(c, { a: 1, b: 0x1234, c: -42 }, buf, 4)
+    b.encode(c, { a: 1, b: 0x1234, c: -42 }, buf, 4)
     expect(L.a.$read(buf, 4)).toBe(1)
     expect(L.b.$read(buf, 4)).toBe(0x1234)
   })
@@ -416,7 +416,7 @@ describe('lens: bind() — bound lens tree', () => {
     const c = b.struct({ a: b.u8(), b: b.u16() })
     const L = b.lens(c)
     const buf = new Uint8Array(c.s + 4)
-    b.encodeInto(c, { a: 1, b: 0x1234 }, buf, 4)
+    b.encode(c, { a: 1, b: 0x1234 }, buf, 4)
     const bound = L.bind(buf, 4)
     expect(bound.$offset).toBe(4)
     expect(bound.a.$offset).toBe(4)
@@ -668,7 +668,7 @@ describe('lens: union', () => {
 
   it('honours base offset', () => {
     const buf = new Uint8Array(c.s + 3)
-    b.encodeInto(c, { b: 0xcafebabe }, buf, 3)
+    b.encode(c, { b: 0xcafebabe }, buf, 3)
     expect(L.b.$read(buf, 3)).toBe(0xcafebabe)
     expect(L.a.$read(buf, 3)).toBeUndefined()
   })
@@ -776,7 +776,7 @@ describe('lens: union.fixed (tagged)', () => {
   it('honours base offset', () => {
     const L = b.lens(lit)
     const buf = new Uint8Array(lit.s + 3)
-    b.encodeInto(lit, { kind: 'a', x: 7 }, buf, 3)
+    b.encode(lit, { kind: 'a', x: 7 }, buf, 3)
     let seen: number | undefined
     L.$match({
       a: (v) => {

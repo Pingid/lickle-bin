@@ -563,16 +563,18 @@ describe('encodeInto: capacity guard', () => {
   it('throws RangeError with clear message when the buffer is too small', () => {
     const c = b.struct({ a: b.u32(), b: b.u32() })
     const buf = new Uint8Array(6)
-    expect(() => b.encodeInto(c, { a: 1, b: 2 }, buf)).toThrow(/writer: out of space/)
+    expect(() => b.encode(c, { a: 1, b: 2 }, buf)).toThrow(/writer: out of space/)
   })
   it('throws when offset leaves insufficient room (via composite encoder)', () => {
     const c = b.struct({ a: b.u32(), b: b.u32() })
     const buf = new Uint8Array(10)
-    expect(() => b.encodeInto(c, { a: 1, b: 2 }, buf, 5)).toThrow(/writer: out of space/)
+    expect(() => b.encode(c, { a: 1, b: 2 }, buf, 5)).toThrow(/writer: out of space/)
   })
   it('succeeds when there is exactly enough room', () => {
     const buf = new Uint8Array(4)
-    expect(b.encodeInto(b.u32(), 0x01020304, buf)).toBe(4)
+    const out = b.encode(b.u32(), 0x01020304, buf)
+    expect(out).toBeInstanceOf(Uint8Array)
+    expect(out.byteLength).toBe(4)
     expect(buf).toEqual(new Uint8Array([1, 2, 3, 4]))
   })
 })

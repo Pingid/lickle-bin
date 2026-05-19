@@ -174,7 +174,7 @@ export const lazy = <C extends L.Codec<any, any>>(fn: () => C): LazyCodec<C> => 
     },
     e: (w: L.Writer, v: any) => {
       const c = get()
-      L._grow(w, L._sz(c))
+      w.ensure(L._sz(c))
       c.e(w, v)
     },
     d: (r: L.Reader) => {

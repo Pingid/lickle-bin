@@ -1,13 +1,13 @@
 import type * as C from '../codecs/index.js'
 import type * as L from '../types.js'
 
-import { ShapeKinds } from './types.js'
+import { ShapeKindMap } from './types.js'
 
 /** Type guard: codec carries a `label` and a `shape` descriptor. */
-export const shape = (c: unknown): c is ShapeKinds =>
+export const shape = (c: unknown): c is ShapeKindMap =>
   typeof c === 'object' && c !== null && 'label' in (c as any) && 'shape' in (c as any)
 
-export const shapeKind = <K extends ShapeKinds['label']>(kind: K, c: unknown): c is Extract<ShapeKinds, { label: K }> =>
+export const shapeKind = <K extends keyof ShapeKindMap>(kind: K, c: unknown): c is ShapeKindMap[K] =>
   typeof c === 'object' && c !== null && 'label' in (c as any) && (c as any).label === kind
 
 export const sized = <D, E = D, S extends number = number>(c: L.Codec<D, E>): c is L.Size<S> & L.Codec<D, E> => 's' in c

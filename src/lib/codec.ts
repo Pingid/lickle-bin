@@ -1,15 +1,14 @@
-import { Codec, Unframed, Reader, Size, Sized, Writer, Labeled, Label } from '../types.js'
-// import * as is from './guard.js'
+import { Codec, Unframed, Reader, Sized, Writer, Labeled, Label } from '../types.js'
+import * as is from './guard.js'
 
-export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
 export const noop = () => {}
 
-export const _sz = (c: Codec<any>): number => (isSized(c) ? (c as Sized<any>).s : 0)
-export const _grow = (w: Writer, n: number) => w.pos + n > w.buf.length && w.ensure(n)
+export const _sz = (c: Codec<any>): number => (is.sized(c) ? (c as Sized<any>).s : 0)
+// export const _grow = (w: Writer, n: number) => w.pos + n > w.buf.length && w.ensure(n)
 
 /** Largest non-negative integer a length codec can represent (varint caps at `2^32 − 1`). */
 export const _lenMax = (lc: Codec<number>): number => {
-  if (!isSized(lc)) return 0xffffffff
+  if (!is.sized(lc)) return 0xffffffff
   const s = (lc as Sized<any>).s
   return s >= 7 ? Number.MAX_SAFE_INTEGER : 2 ** (s * 8) - 1
 }
@@ -39,41 +38,6 @@ export const ru8 = (r: Reader): number => {
   r.pos += 1
   return v
 }
-
-// export const _litTags = <T>(codecs: Literal<T>[], tag?: Codec<number>): Codec<T, T> => {
-//   const valueToIdx = new Map<any, number>()
-//   let tagC = tag ?? _u8c
-
-//   for (let i = 0; i < codecs.length; i++) {
-//     valueToIdx.set(codecs[i]!.value, i)
-//   }
-//   const c: Codec<any, any> = {} as any
-
-//   if (isSized(tagC)) {
-//     ;(c as Sized<any>).s = tagC.s
-//     c.e = (w: Writer, v: any) => {
-//       w.ensure(tagC.s)
-//       const idx = valueToIdx.get(v)!
-//       tagC.e(w, idx)
-//     }
-//     c.d = (r: Reader) => {
-//       r.ensure(tagC.s)
-//       const idx = tagC.d(r)
-//       return codecs[idx]!.value
-//     }
-//   }
-
-//   c.e = (w: Writer, v: any) => {
-//     const idx = valueToIdx.get(v)!
-//     tagC.e(w, idx)
-//   }
-//   c.d = (r: Reader) => {
-//     const idx = tagC.d(r)
-//     return codecs[idx]!.value
-//   }
-
-//   return c
-// }
 
 type Scalar<N extends string, S extends number = number, D = number, E = D> = Labeled<N> & Sized<D, E, S>
 
@@ -237,7 +201,7 @@ export const _varint: Labeled<'varint'> & Codec<number> = {
 /** Length prefix encode */
 export const _lpe = <E>(inner: Codec<any, E>, lp?: Codec<number>) => {
   const lc = lp ?? _varint
-  const lcSized = isSized(lc)
+  const lcSized = is.sized(lc)
   const lcS = lcSized ? (lc as Sized<number, number, number>).s : 0
   const maxLen = lcSized ? lcS : 5
   const lenCap = _lenMax(lc)
@@ -250,9 +214,9 @@ export const _lpe = <E>(inner: Codec<any, E>, lp?: Codec<number>) => {
       throw new RangeError(`framed: inner size ${innerS} exceeds length codec max ${lenCap}`)
     }
     return (w: Writer, v: E) => {
-      if (lcSized) _grow(w, lcS)
+      if (lcSized) w.ensure(lcS)
       lc.e(w, innerS)
-      _grow(w, innerS)
+      w.ensure(innerS)
       inner.e(w, v)
     }
   }
@@ -347,7 +311,7 @@ export const _utf8: Labeled<'utf8'> & Unframed<string, string> = {
 }
 
 export const _lpUtf8 = (lc: Codec<number>): Label<'lpUtf8', Codec<string>> => {
-  const maxLen = isSized(lc) ? lc.s : 5
+  const maxLen = is.sized(lc) ? lc.s : 5
   const lenCap = _lenMax(lc)
   return {
     label: 'lpUtf8',
@@ -383,11 +347,11 @@ export const _lpUtf8 = (lc: Codec<number>): Label<'lpUtf8', Codec<string>> => {
 // ---------------- Sequences ----------------
 export const _encList = (len: Codec<number>, item: Codec<any>) => {
   const lenMax = _lenMax(len)
-  const lenS = isSized(len) ? (len as Sized<number, number, number>).s : 0
+  const lenS = is.sized(len) ? (len as Sized<number, number, number>).s : 0
   return (w: Writer, v: any[]) => {
     const n = v.length
     if (n > lenMax) throw new RangeError(`length ${n} out of range [0, ${lenMax}] for length codec`)
-    if (lenS) _grow(w, lenS)
+    if (lenS) w.ensure(lenS)
     len.e(w, n)
     for (let i = 0; i < n; i++) item.e(w, v[i]!)
   }
@@ -402,14 +366,14 @@ export const _decList = (len: Codec<number>, item: Codec<any>) => (r: Reader) =>
 
 export const _encListSized = (len: Codec<number>, item: Sized<any>) => {
   const lenMax = _lenMax(len)
-  const lenS = isSized(len) ? (len as Sized<number, number, number>).s : 0
+  const lenS = is.sized(len) ? (len as Sized<number, number, number>).s : 0
   const itemS = item.s
   return (w: Writer, v: any[]) => {
     const n = v.length
     if (n > lenMax) throw new RangeError(`length ${n} out of range [0, ${lenMax}] for length codec`)
-    if (lenS) _grow(w, lenS)
+    if (lenS) w.ensure(lenS)
     len.e(w, n)
-    _grow(w, n * itemS)
+    w.ensure(n * itemS)
     for (let i = 0; i < n; i++) item.e(w, v[i]!)
   }
 }

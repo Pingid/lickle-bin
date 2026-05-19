@@ -83,7 +83,7 @@ const codecLabel = (c: L.Codec<any>): string => {
 }
 
 const sizeLabel = (c: L.Codec<any>): string =>
-  c === L._varint ? '1–5 bytes' : L.isSized(c) ? `${c.s} byte${s(c.s)}` : 'dynamic'
+  c === L._varint ? '1–5 bytes' : L.is.sized(c) ? `${c.s} byte${s(c.s)}` : 'dynamic'
 
 const isTagField = (v: any): boolean => (label(v) === 'literal' || label(v) === 'constant') && 'value' in v
 
@@ -207,7 +207,7 @@ const leaf = (c: L.Codec<any>, r: Reader, path: Path, out: LayoutNode[], start: 
     out.push({ path, offset: start, size: r.pos - start, value, type: codecLabel(c) })
     return value
   } catch (e) {
-    const sized = L.isSized(c)
+    const sized = L.is.sized(c)
     out.push({ path, offset: start, size: sized ? c.s : r.pos - start, value: errMsg(e), type: 'error' })
     if (!sized) return BAIL
     r.pos = start + c.s
@@ -225,7 +225,7 @@ const visit = (c: L.Codec<any>, r: Reader, path: Path, out: LayoutNode[]): unkno
   const lab = label(c)
   if (!L.is.shape(c)) return leaf(c, r, path, out, start)
   if (L.is.lazy(c)) return visit((c as any).shape.inner, r, path, out)
-  const handler = composites[lab as L.ShapeKinds['label']]
+  const handler = composites[lab as keyof L.ShapeCodecKindMap]!
   const node: LayoutNode = { path, offset: start, size: 0, value: undefined, type: lab!, children: [] }
   const result = handler(c as any, r, path, node.children!, start)
   node.size = r.pos - start
@@ -238,7 +238,7 @@ const visit = (c: L.Codec<any>, r: Reader, path: Path, out: LayoutNode[]): unkno
 // `node.value`) or `BAIL` on dynamic failure — in which case the outer `visit`
 // pushes the partial node with whatever children were accumulated so far.
 
-const composites: { [K in L.ShapeCodec['label']]: Walker<Extract<L.ShapeCodec, { label: K }>> } = {
+const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap[K]> } = {
   constant: (cc, r, path, kids) => {
     return visit(cc.shape.inner, r, path, kids)
   },
@@ -353,7 +353,7 @@ const composites: { [K in L.ShapeCodec['label']]: Walker<Extract<L.ShapeCodec, {
     const k = keys[idx as number]!
     const v = visit(variants[k]!, r, [...path, k], kids)
     if (isBail(v)) return BAIL
-    if (L.isSized(cc)) fillTo(r, start + cc.s, kids, path, PADDING, 'padding')
+    if (L.is.sized(cc)) fillTo(r, start + cc.s, kids, path, PADDING, 'padding')
     return { [k]: v }
   },
   'union-tagged': (cc, r, path, kids, start) => {
@@ -398,7 +398,7 @@ const composites: { [K in L.ShapeCodec['label']]: Walker<Extract<L.ShapeCodec, {
     const seg = variantTag(variant) ?? idx
     const v = visit(variant, r, [...path, seg], kids)
     if (isBail(v)) return BAIL
-    if (L.isSized(cc)) fillTo(r, start + cc.s, kids, path, PADDING, 'padding')
+    if (L.is.sized(cc)) fillTo(r, start + cc.s, kids, path, PADDING, 'padding')
     return v
   },
 }

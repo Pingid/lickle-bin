@@ -18,7 +18,7 @@ export const typed = <A extends TypedArrayCtor>(Ctor: A, littleEndian?: boolean)
     shape: { constructor: Ctor, le },
     e: (w, v) => {
       const byteLen = v.length * bpe
-      L._grow(w, byteLen)
+      w.ensure(byteLen)
       w.buf.set(new Uint8Array(v.buffer, v.byteOffset, byteLen), w.pos)
       if (needsSwap) swap(w.buf.subarray(w.pos, w.pos + byteLen), bpe)
       w.pos += byteLen
