@@ -12,8 +12,8 @@ export type CompositCodec =
   | C.MapCodec
   | C.SetCodec
   | C.LazyCodec
-  | C.OverlayKeyedCodec
-  | C.OverlayTaggedCodec
+  | C.UnionKeyedCodec
+  | C.UnionTaggedCodec
   | C.PaddedCodec
   | C.FramedCodec
 
@@ -25,7 +25,7 @@ export type ShapeKinds =
   | C.MapShape
   | C.SetShape
   | C.LazyShape
-  | C.OverlayKeyedShape
-  | C.OverlayTaggedShape
+  | C.UnionKeyedShape
+  | C.UnionTaggedShape
   | C.PaddedShape
   | C.FramedShape

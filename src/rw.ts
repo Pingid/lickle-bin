@@ -275,9 +275,9 @@ const _step = (c: Codec<any>, seg: string | number): Codec<any> | undefined => {
       return c.shape[seg as number]
     case 'map':
       return c.shape.value
-    case 'overlay-keyed':
+    case 'union-keyed':
       return c.shape.variants[seg]
-    case 'overlay-tagged':
+    case 'union-tagged':
       return c.shape.variants.find((v) => Object.values(v.shape).some((l) => l?.value === seg)) as any
     case 'lazy':
     case 'padded':
@@ -292,7 +292,7 @@ const _step = (c: Codec<any>, seg: string | number): Codec<any> | undefined => {
  * Continues the trace into a sized composite that failed its own pre-check, using `.s`
  * to identify the specific field/element whose end would have crossed `avail`.
  *
- * Skipped for kinds that need wire data to resolve (overlay/tagged variants), or when
+ * Skipped for kinds that need wire data to resolve (union/tagged variants), or when
  * a dynamic field intervenes before the overrun point.
  */
 const _drill = (c: Codec<any>, avail: number, depth: number): string[] => {

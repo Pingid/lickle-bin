@@ -26,11 +26,11 @@ const test = b.struct({
   struct: b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) }),
   partial: b.partial(b.struct({ a: b.utf8(), b: b.utf8(), optional: b.optional(b.utf8()) })),
 
-  tagged: b.overlay('tag', [
+  tagged: b.union('tag', [
     b.struct({ tag: b.literal('a' as const), a: b.utf8() }),
     b.struct({ tag: b.literal('b' as const), b: b.utf8() }),
   ]),
-  overlay: b.overlay.padded({
+  union: b.union.padded({
     a: b.f32(),
     b: b.f64(),
     s: b.sized(b.rawUtf8(), 2),
@@ -60,7 +60,7 @@ const value: b.Decoded<typeof test> = {
   struct: { b: 'bar', a: 'foo' },
   partial: { a: 'foo', optional: 'test' },
   tagged: { tag: 'a', a: 'foo' },
-  overlay: { a: 10 },
+  union: { a: 10 },
   intersect: { a: 'foo', b: 'bar' },
 }
 

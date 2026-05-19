@@ -122,8 +122,8 @@ const COMPOSITES = new Set<L.ShapeKinds['label']>([
   'map',
   'framed',
   'padded',
-  'overlay-keyed',
-  'overlay-tagged',
+  'union-keyed',
+  'union-tagged',
 ])
 
 // ---------------- Byte walker ----------------
@@ -248,14 +248,14 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
       }
       break
     }
-    case 'overlay-keyed': {
+    case 'union-keyed': {
       const { variants, tag } = cc.shape as { variants: Record<string, L.Codec<any>>; tag: L.Codec<number> }
       const keys = Object.keys(variants)
       const sized = L.isSized(cc as any)
       const slot = sized ? (cc as any).s : 0
       const tagIdx = walkBytes(tag, r, [...path, 'tag'], kids) as number
       if (tagIdx >= keys.length) {
-        throw new RangeError(`overlay: tag index ${tagIdx} out of bounds [0, ${keys.length})`)
+        throw new RangeError(`union: tag index ${tagIdx} out of bounds [0, ${keys.length})`)
       }
       const k = keys[tagIdx]!
       const v = walkBytes(variants[k]!, r, [...path, k], kids)
@@ -272,7 +272,7 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
       node.value = { [k]: v }
       break
     }
-    case 'overlay-tagged': {
+    case 'union-tagged': {
       const { variants, tag } = cc.shape as unknown as { variants: L.Codec<any>[]; tag: L.Codec<any> }
       const sized = L.isSized(cc as any)
       const slot = sized ? (cc as any).s : 0
@@ -290,7 +290,7 @@ const walkBytes = (c: L.Codec<any>, r: Reader, path: (string | number)[], out: L
         idx = variants.findIndex((va: any) => Object.values(va.shape).some((l: any) => l?.value === v))
       }
       const variant = variants[idx]
-      if (!variant) throw new RangeError(`overlay: tag ${idx} out of bounds [0, ${variants.length})`)
+      if (!variant) throw new RangeError(`union: tag ${idx} out of bounds [0, ${variants.length})`)
       const seg = variantTag(variant) ?? idx
       const v = walkBytes(variant, r, [...path, seg], kids)
       if (sized && r.pos < start + slot) {
@@ -367,13 +367,13 @@ const describeNode = (c: L.Codec<any>, name: string, out: string[], stack: boole
     case 'padded':
       children.push(['inner', cc.shape.inner])
       break
-    case 'overlay-keyed': {
+    case 'union-keyed': {
       const { variants, tag } = cc.shape as { variants: Record<string, L.Codec<any>>; tag: L.Codec<number> }
       children.push(['tag', tag])
       for (const [k, v] of Object.entries(variants)) children.push([`'${k}'`, v])
       break
     }
-    case 'overlay-tagged': {
+    case 'union-tagged': {
       const { variants, tag } = cc.shape as unknown as { variants: L.Codec<any>[]; tag: L.Codec<any> }
       children.push(['tag', tag])
       variants.forEach((v, i) => {

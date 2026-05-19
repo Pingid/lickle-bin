@@ -395,19 +395,19 @@ export const _decListSized = (len: Codec<number>, item: Sized<any>, p: () => Cod
 // ---------------- Union ----------------
 export const _keyedUnion = (variants: RecordCodec, opts: any, padded: boolean): any => {
   const keys = Object.keys(variants)
-  if (keys.length === 0) throw new RangeError('overlay: at least one variant required')
+  if (keys.length === 0) throw new RangeError('union: at least one variant required')
 
   const tag: Codec<number> = opts?.tag ?? _u8c
   const tagS = _sz(tag)
   if (keys.length - 1 > _lenMax(tag)) {
-    throw new RangeError(`overlay: ${keys.length} variants exceeds tag codec range`)
+    throw new RangeError(`union: ${keys.length} variants exceeds tag codec range`)
   }
 
   let maxSize = 0
   if (padded) {
     for (const k of keys) {
       const v: any = variants[k]
-      if (!isSized(v)) throw new TypeError(`overlay.padded: variant '${k}' must be sized`)
+      if (!isSized(v)) throw new TypeError(`union.padded: variant '${k}' must be sized`)
       if (v.s > maxSize) maxSize = v.s
     }
   }
@@ -422,7 +422,7 @@ export const _keyedUnion = (variants: RecordCodec, opts: any, padded: boolean): 
         break
       }
     }
-    if (chosen === undefined) throw new Error('overlay: no variant set')
+    if (chosen === undefined) throw new Error('union: no variant set')
 
     if (padded) _grow(w, total)
     else if (tagS) _grow(w, tagS)
@@ -444,7 +444,7 @@ export const _keyedUnion = (variants: RecordCodec, opts: any, padded: boolean): 
     if (tagS) r.ensure(tagS)
     const i = tag.d(r)
     if (i < 0 || i >= keys.length) {
-      throw new RangeError(`overlay: tag index ${i} out of bounds [0, ${keys.length})`)
+      throw new RangeError(`union: tag index ${i} out of bounds [0, ${keys.length})`)
     }
     const k = keys[i]!
     const C = (variants as any)[k]
@@ -466,24 +466,24 @@ export const _keyedUnion = (variants: RecordCodec, opts: any, padded: boolean): 
     return { [k]: t ? DecodeError.traceChild(r, c, C, k) : C.d(r) }
   }
 
-  const c: any = { label: 'overlay-keyed', shape: { variants, tag }, e: encode, d: decode }
+  const c: any = { label: 'union-keyed', shape: { variants, tag }, e: encode, d: decode }
   if (padded) c.s = total
   return c
 }
 
 export const _taggedUnion = (key: string, variants: any[], opts: any, padded: boolean): any => {
-  if (variants.length === 0) throw new RangeError('overlay: at least one variant required')
+  if (variants.length === 0) throw new RangeError('union: at least one variant required')
 
   // Inspect each variant's tag field.
   const tagFields: any[] = new Array(variants.length)
   for (let i = 0; i < variants.length; i++) {
     const variant = variants[i]
     if (!isShape(variant) || variant.label !== 'struct') {
-      throw new TypeError(`overlay: variant ${i} must be a struct`)
+      throw new TypeError(`union: variant ${i} must be a struct`)
     }
     const tf = variant.shape[key]
     if (!tf || !('value' in tf)) {
-      throw new TypeError(`overlay: variant ${i} must have a literal/constant at '${key}'`)
+      throw new TypeError(`union: variant ${i} must have a literal/constant at '${key}'`)
     }
     tagFields[i] = tf
   }
@@ -492,7 +492,7 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
   const tagS = tagFields[0].s
   for (let i = 1; i < tagFields.length; i++) {
     if (tagFields[i].s !== tagS) {
-      throw new TypeError(`overlay: tag field size inconsistent (variant 0: ${tagS}, variant ${i}: ${tagFields[i].s})`)
+      throw new TypeError(`union: tag field size inconsistent (variant 0: ${tagS}, variant ${i}: ${tagFields[i].s})`)
     }
   }
 
@@ -500,7 +500,7 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
   const valueToIdx = new Map<any, number>()
   for (let i = 0; i < tagValues.length; i++) {
     if (valueToIdx.has(tagValues[i])) {
-      throw new RangeError(`overlay: duplicate tag value at variants ${valueToIdx.get(tagValues[i])} and ${i}`)
+      throw new RangeError(`union: duplicate tag value at variants ${valueToIdx.get(tagValues[i])} and ${i}`)
     }
     valueToIdx.set(tagValues[i], i)
   }
@@ -513,12 +513,12 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
   if (writesIndex) {
     discriminator = opts?.tag ?? _u8c
     if (variants.length - 1 > _lenMax(discriminator)) {
-      throw new RangeError(`overlay: ${variants.length} variants exceeds tag codec range`)
+      throw new RangeError(`union: ${variants.length} variants exceeds tag codec range`)
     }
   } else {
     const inner = tagFields[0].shape?.inner
     if (!inner) {
-      throw new TypeError(`overlay: variant 0 tag field must be a 'constant' exposing shape.inner`)
+      throw new TypeError(`union: variant 0 tag field must be a 'constant' exposing shape.inner`)
     }
     discriminator = inner
   }
@@ -528,7 +528,7 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
   if (padded) {
     for (let i = 0; i < variants.length; i++) {
       const v = variants[i]
-      if (!isSized(v)) throw new TypeError(`overlay.padded: variant ${i} must be sized`)
+      if (!isSized(v)) throw new TypeError(`union.padded: variant ${i} must be sized`)
       if (v.s > maxSize) maxSize = v.s
     }
   }
@@ -540,7 +540,7 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
     const tagValue = v[key]
     const idx = valueToIdx.get(tagValue)
     if (idx === undefined) {
-      throw new RangeError(`overlay: unknown tag value ${JSON.stringify(tagValue)}`)
+      throw new RangeError(`union: unknown tag value ${JSON.stringify(tagValue)}`)
     }
 
     if (padded) _grow(w, total)
@@ -569,7 +569,7 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
       if (discS) r.ensure(discS)
       idx = discriminator.d(r)
       if (idx < 0 || idx >= variants.length) {
-        throw new RangeError(`overlay: tag index ${idx} out of bounds [0, ${variants.length})`)
+        throw new RangeError(`union: tag index ${idx} out of bounds [0, ${variants.length})`)
       }
     } else {
       // Read tag via the constant's inner codec, look up the variant, rewind so
@@ -581,7 +581,7 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
       const tagValue = discriminator.d(r)
       const found = valueToIdx.get(tagValue)
       if (found === undefined) {
-        throw new RangeError(`overlay: unknown tag value ${JSON.stringify(tagValue)}`)
+        throw new RangeError(`union: unknown tag value ${JSON.stringify(tagValue)}`)
       }
       idx = found
       r.pos = peekStart
@@ -607,7 +607,7 @@ export const _taggedUnion = (key: string, variants: any[], opts: any, padded: bo
     return t ? DecodeError.traceChild(r, c, variant, seg) : variant.d(r)
   }
 
-  const c: any = { label: 'overlay-tagged', shape: { variants, tag: discriminator }, e: encode, d: decode }
+  const c: any = { label: 'union-tagged', shape: { variants, tag: discriminator }, e: encode, d: decode }
   if (padded) c.s = total
   return c
 }

@@ -167,7 +167,7 @@ export const lens: {
     }
   }
 
-  const buildOverlay = (node: any, o: OffsetOf, variants: L.RecordSized, slot: number) => {
+  const buildUnion = (node: any, o: OffsetOf, variants: L.RecordSized, slot: number) => {
     const keys = Object.keys(variants)
     const payload = advanceBy(o, 1)
     for (let i = 0; i < keys.length; i++) {
@@ -202,7 +202,7 @@ export const lens: {
     node.$match = (cb: any, buf: Uint8Array, base = 0) => {
       const tag = buf[startOf(o, buf, base)]!
       const k = keys[tag]
-      if (k === undefined) throw new RangeError(`lens: overlay tag ${tag} out of bounds [0, ${keys.length})`)
+      if (k === undefined) throw new RangeError(`lens: union tag ${tag} out of bounds [0, ${keys.length})`)
       cb[k](build(variants[k]!, payload))
     }
   }
@@ -259,9 +259,9 @@ export const lens: {
         case 'set':
           buildSet(node, o, c.shape.item)
           break
-        case 'overlay-keyed':
-          if (!L.isSized(c)) throw new Error('lens: overlay-keyed codec must be sized')
-          buildOverlay(node, o, c.shape.variants as L.RecordSized, (c as any).s as number)
+        case 'union-keyed':
+          if (!L.isSized(c)) throw new Error('lens: union-keyed codec must be sized')
+          buildUnion(node, o, c.shape.variants as L.RecordSized, (c as any).s as number)
           break
       }
     }
@@ -342,8 +342,8 @@ export type LenseShapes =
   | L.MapShape
   | L.SetShape
   | L.LazyShape
-  | L.OverlayKeyedShape<L.RecordSized>
-  // | L.OverlayTaggedShape<string, (L.ConstantTagged<any> & L.Size)[]>
+  | L.UnionKeyedShape<L.RecordSized>
+  // | L.UnionTaggedShape<string, (L.ConstantTagged<any> & L.Size)[]>
   | L.PaddedShape
   | L.FramedShape
 
@@ -369,8 +369,8 @@ type Extra<X> =
       ? TupleLens<T>
       : X extends L.ArrayShape<infer L, infer I>
         ? ArrayLens<L, I>
-        : X extends L.OverlayKeyedShape<infer V>
-          ? OverlayLens<V>
+        : X extends L.UnionKeyedShape<infer V>
+          ? UnionLens<V>
           : X extends L.ListShape<any> | L.SetShape<any>
             ? {}
             : X extends L.LazyShape<infer C>
@@ -384,7 +384,7 @@ type Extra<X> =
 type StructLens<S> = { readonly [K in keyof S]: Lens<S[K]> }
 type TupleLens<T> = { [K in keyof T]: Lens<T[K]> } & { readonly length: number }
 type ArrayLens<L, I> = { readonly length: L; at(i: number): Lens<I> }
-type OverlayLens<V> = { readonly [K in keyof V]: LensBase<Maybe<V[K]>> } & {
+type UnionLens<V> = { readonly [K in keyof V]: LensBase<Maybe<V[K]>> } & {
   $match(cb: { [K in keyof V]: (v: Lens<V[K]>) => void }, buf: Uint8Array, base?: number): void
 }
 
@@ -412,8 +412,8 @@ type BoundExtra<X> =
       ? { [K in keyof T]: BoundLens<T[K]> } & { readonly length: number }
       : X extends L.ArrayShape<infer L, infer I>
         ? { readonly length: L; at(i: number): BoundLens<I> }
-        : X extends L.OverlayKeyedShape<infer V>
-          ? BoundOverlayLens<V>
+        : X extends L.UnionKeyedShape<infer V>
+          ? BoundUnionLens<V>
           : X extends L.ListShape<infer I>
             ? BoundList<I>
             : X extends L.SetShape<infer I>
@@ -428,7 +428,7 @@ type BoundExtra<X> =
                       : {}
                   : {}
 
-export type BoundOverlayLens<V> = { readonly [K in keyof V]: BoundLens<Maybe<V[K]>> } & {
+export type BoundUnionLens<V> = { readonly [K in keyof V]: BoundLens<Maybe<V[K]>> } & {
   $match(cb: { [K in keyof V]: (v: BoundLens<V[K]>) => void }): void
 }
 
@@ -463,7 +463,7 @@ const LenseShapes = new Set<LenseShapes['label']>([
   'list',
   'set',
   'lazy',
-  'overlay-keyed',
+  'union-keyed',
   'padded',
   'framed',
 ])

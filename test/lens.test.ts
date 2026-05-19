@@ -610,11 +610,11 @@ describe('lens: lazy / recursive types', () => {
   })
 })
 
-describe('lens: overlay', () => {
-  const c = b.overlay.padded({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+describe('lens: union', () => {
+  const c = b.union.padded({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
   const L = b.lens(c)
 
-  it('exposes overlay $size = 1 + max(variant) and variants pinned at offset 1', () => {
+  it('exposes union $size = 1 + max(variant) and variants pinned at offset 1', () => {
     expect(L.$offset).toBe(0)
     expect(L.$size).toBe(1 + 4)
     expect(L.a.$offset).toBe(1)
@@ -664,7 +664,7 @@ describe('lens: overlay', () => {
 
   it('$match dispatches to the active variant with a drillable Lens', () => {
     const pt = b.struct({ x: b.u8(), y: b.u8() })
-    const o = b.overlay.padded({ n: b.u8(), p: pt })
+    const o = b.union.padded({ n: b.u8(), p: pt })
     const Lo = b.lens(o)
     const buf = b.encode(o, { p: { x: 11, y: 22 } })
 
@@ -692,7 +692,7 @@ describe('lens: overlay', () => {
 
   it('bind: variant accessors take no buffer; $match yields BoundLens', () => {
     const pt = b.struct({ x: b.u8(), y: b.u8() })
-    const o = b.overlay.padded({ n: b.u8(), p: pt })
+    const o = b.union.padded({ n: b.u8(), p: pt })
     const Lo = b.lens(o)
     const buf = b.encode(o, { p: { x: 1, y: 2 } })
     const bound = Lo.bind(buf)

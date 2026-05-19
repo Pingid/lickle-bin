@@ -153,7 +153,6 @@ describe('literal', () => {
   })
 })
 
-
 describe('optional', () => {
   it('present and absent', () => {
     const c = b.optional(b.utf8())
@@ -315,9 +314,8 @@ describe('intersection', () => {
   })
 })
 
-
-describe('overlay (keyed, dynamic)', () => {
-  const c = b.overlay({ a: b.u8(), b: b.utf8() })
+describe('union (keyed, dynamic)', () => {
+  const c = b.union({ a: b.u8(), b: b.utf8() })
 
   it('is unsized when variants vary in size', () => {
     expect((c as any).s).toBeUndefined()
@@ -346,8 +344,8 @@ describe('overlay (keyed, dynamic)', () => {
   })
 })
 
-describe('overlay.padded (keyed, sized)', () => {
-  const c = b.overlay.padded({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+describe('union.padded (keyed, sized)', () => {
+  const c = b.union.padded({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
 
   it('is sized to tag + max(variant.s)', () => {
     expect(c.s).toBe(1 + 4)
@@ -376,21 +374,21 @@ describe('overlay.padded (keyed, sized)', () => {
   })
 
   it('throws at construction on empty variants', () => {
-    expect(() => b.overlay.padded({} as any)).toThrow(/at least one variant/)
+    expect(() => b.union.padded({} as any)).toThrow(/at least one variant/)
   })
 
   it('throws at construction on a non-sized variant', () => {
-    expect(() => b.overlay.padded({ a: b.utf8() } as any)).toThrow(/must be sized/)
+    expect(() => b.union.padded({ a: b.utf8() } as any)).toThrow(/must be sized/)
   })
 
   it('throws at construction on too many variants for the tag codec', () => {
     const tooMany: Record<string, b.Codec<number>> = {}
     for (let i = 0; i < 257; i++) tooMany[`v${i}`] = b.u8()
-    expect(() => b.overlay.padded(tooMany as any)).toThrow(/exceeds tag codec range/)
+    expect(() => b.union.padded(tooMany as any)).toThrow(/exceeds tag codec range/)
   })
 
   it('supports a custom tag codec', () => {
-    const c = b.overlay.padded({ a: b.u8(), b: b.u8() }, { tag: b.u16() })
+    const c = b.union.padded({ a: b.u8(), b: b.u8() }, { tag: b.u16() })
     expect(c.s).toBe(2 + 1)
     expect(b.encode(c, { b: 7 })).toEqual(new Uint8Array([0, 1, 7]))
   })
@@ -403,7 +401,7 @@ describe('overlay.padded (keyed, sized)', () => {
         throw new RangeError('boom')
       },
     }
-    const inner = b.overlay.padded({ a: b.u8(), b: fail })
+    const inner = b.union.padded({ a: b.u8(), b: fail })
     const outer = b.struct({ x: inner })
     try {
       b.decode(outer, new Uint8Array([1, 0]), { trace: true })
@@ -415,8 +413,8 @@ describe('overlay.padded (keyed, sized)', () => {
   })
 })
 
-describe('overlay (tagged, dynamic)', () => {
-  const c = b.overlay('tag', [
+describe('union (tagged, dynamic)', () => {
+  const c = b.union('tag', [
     b.struct({ tag: b.literal('a' as const), v: b.u8() }),
     b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
   ])
@@ -432,7 +430,7 @@ describe('overlay (tagged, dynamic)', () => {
   })
 
   it('supports a custom discriminator codec for literal-tagged variants', () => {
-    const c = b.overlay(
+    const c = b.union(
       'tag',
       [b.struct({ tag: b.literal('a' as const), v: b.u8() }), b.struct({ tag: b.literal('b' as const), v: b.u8() })],
       { tag: b.u16() },
@@ -446,20 +444,20 @@ describe('overlay (tagged, dynamic)', () => {
   })
 
   it('throws at construction on empty variants', () => {
-    expect(() => b.overlay('tag', [] as any)).toThrow(/at least one variant/)
+    expect(() => b.union('tag', [] as any)).toThrow(/at least one variant/)
   })
 
   it('throws on non-struct variant', () => {
-    expect(() => b.overlay('tag', [b.u8() as any])).toThrow(/must be a struct/)
+    expect(() => b.union('tag', [b.u8() as any])).toThrow(/must be a struct/)
   })
 
   it('throws when variant is missing the tag field', () => {
-    expect(() => b.overlay('tag', [b.struct({ x: b.u8() }) as any])).toThrow(/literal\/constant/)
+    expect(() => b.union('tag', [b.struct({ x: b.u8() }) as any])).toThrow(/literal\/constant/)
   })
 
   it('throws on duplicate tag values', () => {
     expect(() =>
-      b.overlay('tag', [
+      b.union('tag', [
         b.struct({ tag: b.literal('a' as const), v: b.u8() }),
         b.struct({ tag: b.literal('a' as const), v: b.u8() }),
       ] as any),
@@ -467,10 +465,10 @@ describe('overlay (tagged, dynamic)', () => {
   })
 })
 
-describe('overlay (tagged, constant on the wire)', () => {
+describe('union (tagged, constant on the wire)', () => {
   // Tag is a `constant` with non-zero size, so the variant struct itself emits
-  // the tag bytes — the overlay just peeks + dispatches without writing an index.
-  const c = b.overlay('kind', [
+  // the tag bytes — the union just peeks + dispatches without writing an index.
+  const c = b.union('kind', [
     b.struct({ kind: b.constant(b.u8(), 0x10), v: b.u8() }),
     b.struct({ kind: b.constant(b.u8(), 0x20), v: b.utf8() }),
   ])
@@ -490,8 +488,8 @@ describe('overlay (tagged, constant on the wire)', () => {
   })
 })
 
-describe('overlay.padded (tagged, sized)', () => {
-  const c = b.overlay.padded('tag', [
+describe('union.padded (tagged, sized)', () => {
+  const c = b.union.padded('tag', [
     b.struct({ tag: b.literal('a' as const), v: b.u8() }),
     b.struct({ tag: b.literal('b' as const), v: b.u32() }),
   ])
@@ -785,8 +783,8 @@ describe('decode error context', () => {
     expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1]', 4)
   })
 
-  it('overlay (tagged) with sized variant: stops at the variant tag', () => {
-    const c = b.overlay('kind', [
+  it('union (tagged) with sized variant: stops at the variant tag', () => {
+    const c = b.union('kind', [
       b.struct({ kind: b.literal('a' as const), n: b.u8() }),
       b.struct({ kind: b.literal('b' as const), n: b.u32() }),
     ])
@@ -794,8 +792,8 @@ describe('decode error context', () => {
     expectDecodeError(() => b.decode(c, buf, { trace: true }), 'b', 1)
   })
 
-  it('overlay (tagged) with dynamic variant: drills into the failing field', () => {
-    const c = b.overlay('kind', [
+  it('union (tagged) with dynamic variant: drills into the failing field', () => {
+    const c = b.union('kind', [
       b.struct({ kind: b.literal('a' as const), n: b.u8() }),
       b.struct({ kind: b.literal('b' as const), n: b.varint() }),
     ])
@@ -893,23 +891,23 @@ describe('decode error context', () => {
       expect(lo).toContain('list\n└─ [1]: struct\n  └─ .id: <dyn>  ← failed')
     })
 
-    it('drills into a sized overlay (tagged) variant via `.s`', () => {
-      const c = b.overlay('kind', [
+    it('drills into a sized union (tagged) variant via `.s`', () => {
+      const c = b.union('kind', [
         b.struct({ kind: b.literal('a' as const), n: b.u8() }),
         b.struct({ kind: b.literal('b' as const), n: b.u32() }),
       ])
       expect(dbg(() => b.decode(c, new Uint8Array([1, 0, 0]), { trace: true }))).toContain(
-        'overlay-tagged\n└─ .b: struct\n  └─ .n: <4B>  ← failed',
+        'union-tagged\n└─ .b: struct\n  └─ .n: <4B>  ← failed',
       )
     })
 
-    it('descends into a dynamic overlay (tagged) variant', () => {
-      const c = b.overlay('kind', [
+    it('descends into a dynamic union (tagged) variant', () => {
+      const c = b.union('kind', [
         b.struct({ kind: b.literal('a' as const), n: b.u8() }),
         b.struct({ kind: b.literal('b' as const), n: b.varint() }),
       ])
       expect(dbg(() => b.decode(c, new Uint8Array([1, 0x80]), { trace: true }))).toContain(
-        'overlay-tagged\n└─ .b: struct\n  └─ .n: <dyn>  ← failed',
+        'union-tagged\n└─ .b: struct\n  └─ .n: <dyn>  ← failed',
       )
     })
 
