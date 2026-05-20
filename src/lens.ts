@@ -1,4 +1,4 @@
-import { decode, encode, reader } from './rw.js'
+import { decode, encode, reader } from './io.js'
 import * as L from './lib/index.js'
 
 /** Build a lens tree mirroring `codec`'s shape for random-access read/write at fixed offsets. */

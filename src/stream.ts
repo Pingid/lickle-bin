@@ -11,7 +11,7 @@
  */
 
 import { varint } from './codecs/index.js'
-import { decode, encode } from './rw.js'
+import { decode, encode } from './io.js'
 import * as L from './lib/index.js'
 import { Codec } from './types.js'
 

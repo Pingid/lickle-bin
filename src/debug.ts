@@ -7,7 +7,7 @@
  * - `layout(codec, bytes)`    structured `LayoutNode` tree for programmatic use.
  * - `slots(codec, bytes)`     flat leaf list (the table backing `annotate`).
  */
-import { encode, reader } from './rw.js'
+import { encode, reader } from './io.js'
 import * as L from './lib/index.js'
 import { Codec } from './types.js'
 
