@@ -97,7 +97,7 @@ const Tree: b.Codec<Tree> = b.lazy(() =>
 ```
 
 `intersect(a, b)` merges two struct shapes; on key collision, `b`'s field wins both at the type level and on the wire.
-`partial(struct)` wraps every field in `optional`.
+`fields(struct, m)` toggles per-field optionality — either via an exhaustive boolean map (`{ a: true, b: false }`) or selectively (`{ optional: ['a'] }` / `{ required: ['b'] }`).
 
 ## Length-prefix overflow
 

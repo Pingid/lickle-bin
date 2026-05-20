@@ -24,12 +24,10 @@ export function measure<T>(codec: codec.Type<T>, value: T): number {
 
 /** Encodes `value` and returns the bytes. With no target, allocates. */
 export function encode<T>(codec: codec.Type<T>, value: T): Uint8Array
-/** Encodes `value` into an existing `FlushWriter`, returning `flush()`. */
-export function encode<T>(codec: codec.Type<T>, value: T, into: io.Writer): Uint8Array
 /** Encodes `value` into `into` at `offset` and returns a subarray view of the written bytes. */
 export function encode<T>(codec: codec.Type<T>, value: T, into: Uint8Array, offset?: number): Uint8Array
-export function encode<T>(codec: codec.Type<T>, value: T, into?: io.Writer | Uint8Array, offset = 0): Uint8Array {
-  if (into instanceof Uint8Array) {
+export function encode<T>(codec: codec.Type<T>, value: T, into?: Uint8Array, offset = 0): Uint8Array {
+  if (into) {
     const w: codec.Writer = {
       buf: into,
       dv: new DataView(into.buffer, into.byteOffset, into.byteLength),
@@ -38,10 +36,6 @@ export function encode<T>(codec: codec.Type<T>, value: T, into?: io.Writer | Uin
     }
     codec.e(w, value)
     return into.subarray(offset, w.pos)
-  }
-  if (into) {
-    codec.e(into, value)
-    return into.flush()
   }
   if (is.sized(codec)) {
     const buf = new Uint8Array(codec.s)
@@ -54,18 +48,14 @@ export function encode<T>(codec: codec.Type<T>, value: T, into?: io.Writer | Uin
   return w.flush()
 }
 
-/** Decodes one value and returns `[value, pos]` (the new read position). */
-export function decode<T>(codec: codec.Type<T>, buf: Uint8Array, opts?: io.Options | number): [T, number]
+/** Decodes one value from `buf`. */
+export function decode<T>(codec: codec.Type<T>, buf: Uint8Array, opts?: io.Options): T
 /** Decodes one value from an existing `Reader`; the reader's `pos` is advanced. */
-export function decode<T>(codec: codec.Type<T>, r: codec.Reader): [T, number]
-export function decode<T>(
-  codec: codec.Type<T>,
-  src: Uint8Array | codec.Reader,
-  opts: io.Options | number = 0,
-): [T, number] {
+export function decode<T>(codec: codec.Type<T>, r: codec.Reader): T
+export function decode<T>(codec: codec.Type<T>, src: Uint8Array | codec.Reader, opts?: io.Options): T {
   const r = src instanceof Uint8Array ? reader(src, opts) : src
   if (is.sized(codec)) r.ensure(codec.s)
-  return [codec.d(r), r.pos]
+  return codec.d(r)
 }
 
 /** Writes `value` to an existing writer using `codec`; useful for stitching multiple codecs into one buffer. */
@@ -112,15 +102,14 @@ export function writer(arg?: number | Uint8Array, opts?: io.Options): io.Writer 
   return { buf, dv: new DataView(buf.buffer), pos: 0, ensure: _growDouble, flush: _flushSlice }
 }
 
-/** Creates a `Reader` over `buf`. Pass a number as a shorthand for `{ offset }`. */
-export function reader(buf: Uint8Array, opts: io.Options | number = 0): codec.Reader {
-  const o = typeof opts === 'number' ? { offset: opts } : opts
+/** Creates a `Reader` over `buf`. */
+export function reader(buf: Uint8Array, opts?: io.Options): codec.Reader {
   return {
     buf,
     dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
-    pos: o.offset ?? 0,
+    pos: opts?.offset ?? 0,
     end: buf.byteLength,
-    ensure: o.trust ? _noop : _checkExpected,
+    ensure: opts?.trust ? _noop : _checkExpected,
   }
 }
 

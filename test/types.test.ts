@@ -121,7 +121,7 @@ export type LazyTests = Assert<match.Sym<typeof tree, Tree>>
 // 3b. fields — selective required/optional toggling
 // =============================================================================
 const fAll = b.struct({ x: b.u8(), y: b.utf8(), z: b.u32() })
-const fOpt = b.partial(b.struct({ x: b.u8(), y: b.utf8(), z: b.u32() }))
+const fOpt = b.fields(fAll, { optional: ['x', 'y', 'z'] })
 
 const fi = {
   // Form 1 — exhaustive boolean map: `false` wraps, `true` strips optional.
@@ -146,7 +146,7 @@ export type FieldsTests = Assert<
   | match.Sym<typeof fi.empty, { x: number; y: string; z: number }>
 >
 // =============================================================================
-// 4. Composite codecs — struct, tuple, list, array, partial, intersect
+// 4. Composite codecs — struct, tuple, list, array, intersect
 // =============================================================================
 const c = {
   struct: b.struct({ a: b.u8(), b: b.utf8(), c: b.optional(b.u32()) }),
@@ -156,11 +156,12 @@ const c = {
   list: b.list(b.utf8()),
   listSized: b.list(b.u32()),
   array: b.array(b.u32(), 4),
-  partial: b.partial(b.struct({ x: b.u8(), y: b.utf8() })),
-  partialKeepsOptional: b.partial(b.struct({ x: b.u8(), y: b.optional(b.utf8()) })),
 
   intersectOverride: b.intersect(b.struct({ a: b.u8() }), b.struct({ a: b.u32() })),
-  intersectOptional: b.intersect(b.struct({ a: b.u8() }), b.partial(b.struct({ b: b.u32() }))),
+  intersectOptional: b.intersect(
+    b.struct({ a: b.u8() }),
+    b.fields(b.struct({ b: b.u32() }), { optional: ['b'] }),
+  ),
   intersectVariadic: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() }), b.struct({ c: b.utf8() })),
   intersectVariadicSized: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() }), b.struct({ c: b.f32() })),
 }
@@ -173,10 +174,6 @@ export type CompositeTests = Assert<
   | match.Sym<typeof c.list, string[]>
   | match.Sym<typeof c.listSized, number[]>
   | match.Sym<typeof c.array, number[] & { length: 4 }>
-  // `partial` adds the `Optional &` flag without changing `Decoded` — fields stay non-undefined
-  | match.Sym<typeof c.partial, { x?: number; y?: string }>
-  // Already-optional fields preserve their `| undefined` value type
-  | match.Sym<typeof c.partialKeepsOptional, { x?: number; y?: string | undefined }>
   // `b` overrides `a` on overlap
   | match.Sym<typeof c.intersectOverride, { a: number }>
   | match.Sym<typeof c.intersectOptional, { a: number; b?: number }>
@@ -375,15 +372,12 @@ export type LensTests = Assert<
 // =============================================================================
 // 10. Negative type tests — greedy codec guards
 // =============================================================================
-// Each call must be a type error; wrapped in an unreachable function so runtime
-// never executes them (some, like `b.partial({})`, would throw at call time).
+// Each call must be a type error; wrapped in an unreachable function so runtime never executes them.
 export const _greedyGuards = () => {
   // @ts-expect-error
   b.union('tag', [b.struct({ tag: b.literal('a'), a: b.rawUtf8() })])
   // @ts-expect-error
   b.struct({ a: b.rawUtf8() })
-  // @ts-expect-error
-  b.partial({ a: b.rawUtf8() })
   // @ts-expect-error
   b.tuple(b.rawUtf8())
   // @ts-expect-error
@@ -419,7 +413,7 @@ describe('inference: end-to-end roundtrip', () => {
     list: b.list(b.utf8()),
     tup: b.tuple(b.u8(), b.u16(), b.u32()),
     inner: b.struct({ a: b.utf8(), b: b.utf8(), opt: b.optional(b.utf8()) }),
-    partial: b.partial(b.struct({ a: b.utf8(), b: b.utf8() })),
+    selOpt: b.fields(b.struct({ a: b.utf8(), b: b.utf8() }), { optional: ['a', 'b'] }),
     // unions
     tagged: b.union('tag', [
       b.struct({ tag: b.literal('a'), a: b.utf8() }),
@@ -427,7 +421,10 @@ describe('inference: end-to-end roundtrip', () => {
     ]),
     keyed: b.union({ a: b.u8(), b: b.utf8() }),
     // intersect
-    inter: b.intersect(b.struct({ a: b.utf8() }), b.partial(b.struct({ b: b.utf8() }))),
+    inter: b.intersect(
+      b.struct({ a: b.utf8() }),
+      b.fields(b.struct({ b: b.utf8() }), { optional: ['b'] }),
+    ),
   })
 
   it('encodes and decodes a fully populated value', () => {
@@ -450,12 +447,12 @@ describe('inference: end-to-end roundtrip', () => {
       list: ['a', 'b'],
       tup: [1, 2, 3],
       inner: { a: 'foo', b: 'bar' },
-      partial: { a: 'x' },
+      selOpt: { a: 'x' },
       tagged: { tag: 'a', a: 'aa' },
       keyed: { b: 'kb' },
       inter: { a: 'foo', b: 'bar' },
     }
-    const [decoded] = b.decode(sink, b.encode(sink, value))
+    const decoded = b.decode(sink, b.encode(sink, value))
     expect(decoded).toEqual(value)
   })
 
@@ -478,12 +475,12 @@ describe('inference: end-to-end roundtrip', () => {
       list: [],
       tup: [0, 0, 0],
       inner: { a: '', b: '' },
-      partial: {},
+      selOpt: {},
       tagged: { tag: 'b', b: '' },
       keyed: { a: 0 },
       inter: { a: '' },
     }
-    const [decoded] = b.decode(sink, b.encode(sink, value))
+    const decoded = b.decode(sink, b.encode(sink, value))
     expect(decoded).toEqual(value)
   })
 })

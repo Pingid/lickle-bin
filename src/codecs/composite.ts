@@ -145,12 +145,6 @@ declare namespace intersect {
   }
 }
 
-/** Wraps every field of a struct in `optional`; all keys become optional on the decoded type. */
-export const partial = <S extends L.RecordCodec>(
-  str: struct.Shape<S>,
-): struct.Codec<{ [K in keyof S]: L.codec.Optional & S[K] }> =>
-  struct(Object.fromEntries(Object.entries(str.shape).map(([k, v]) => [k, optional(v as L.codec.Type<any>)]))) as any
-
 /**
  * Re-key a struct's optionality.
  *

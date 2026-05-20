@@ -1,4 +1,4 @@
-import { decode, encode } from './rw.js'
+import { decode, encode, reader } from './rw.js'
 import * as L from './lib/index.js'
 
 /** Build a lens tree mirroring `codec`'s shape for random-access read/write at fixed offsets. */
@@ -20,10 +20,16 @@ export const lens: {
 
   /** Decode at `start` → `[value, end]`; unsized decodes are cached per `[buffer, codec, start]`. */
   const read = (c: L.codec.Type<any, any>, buf: Uint8Array, start: number): [unknown, number] => {
-    if (L.is.sized(c)) return decode(c, buf, start) as [unknown, number]
+    if (L.is.sized(c)) {
+      const r = reader(buf, { offset: start })
+      return [decode(c, r), r.pos]
+    }
     const cm = cacheFor(buf, c)
     let entry = cm.get(start)
-    if (!entry) cm.set(start, (entry = decode(c, buf, start) as [unknown, number]))
+    if (!entry) {
+      const r = reader(buf, { offset: start })
+      cm.set(start, (entry = [decode(c, r), r.pos]))
+    }
     return entry
   }
 
@@ -223,7 +229,7 @@ export const lens: {
       (cb: any) =>
       (buf: Uint8Array, base = 0) => {
         const start = startOf(o, buf, base)
-        const [val] = decode(tag, buf, start) as [unknown, number]
+        const [val] = read(tag, buf, start)
         const idx = writesIndex ? (val as number) : tagValues.indexOf(val)
         if (idx < 0 || idx >= variants.length) {
           throw new RangeError(`lens: union tag ${JSON.stringify(val)} not found`)

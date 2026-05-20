@@ -20,7 +20,7 @@ describe('lens: reserved-name disambiguation', () => {
     expect(L.offset.$read(buf)).toBe(5)
     expect(L.codec.$read(buf)).toBe(6)
     L.read.$write(buf, 99)
-    expect(b.decode(c, buf)[0].read).toBe(99)
+    expect(b.decode(c, buf).read).toBe(99)
   })
 })
 
@@ -77,14 +77,14 @@ describe('lens: struct', () => {
     L.a.$write(buf, 9)
     L.b.$write(buf, 0xbeef)
     L.c.$write(buf, 7)
-    expect(b.decode(c, buf)[0]).toEqual({ a: 9, b: 0xbeef, c: 7 })
+    expect(b.decode(c, buf)).toEqual({ a: 9, b: 0xbeef, c: 7 })
   })
 
   it('whole-struct read and write', () => {
     const buf = b.encode(c, { a: 1, b: 2, c: 3 })
     expect(L.$read(buf)).toEqual({ a: 1, b: 2, c: 3 })
     L.$write(buf, { a: 9, b: 8, c: -7 })
-    expect(b.decode(c, buf)[0]).toEqual({ a: 9, b: 8, c: -7 })
+    expect(b.decode(c, buf)).toEqual({ a: 9, b: 8, c: -7 })
   })
 
   it('honours base offset', () => {
@@ -113,14 +113,14 @@ describe('lens: nested structs', () => {
     const buf = b.encode(c, { head: { a: 1, b: 2 }, tail: { x: 100, y: 200 } })
     L.head.a.$write(buf, 9)
     L.tail.x.$write(buf, 0xabcd)
-    expect(b.decode(c, buf)[0]).toEqual({ head: { a: 9, b: 2 }, tail: { x: 0xabcd, y: 200 } })
+    expect(b.decode(c, buf)).toEqual({ head: { a: 9, b: 2 }, tail: { x: 0xabcd, y: 200 } })
   })
 
   it('reads/writes nested struct as a whole', () => {
     const buf = b.encode(c, { head: { a: 1, b: 2 }, tail: { x: 100, y: 200 } })
     expect(L.head.$read(buf)).toEqual({ a: 1, b: 2 })
     L.tail.$write(buf, { x: 1, y: 2 })
-    expect(b.decode(c, buf)[0]).toEqual({ head: { a: 1, b: 2 }, tail: { x: 1, y: 2 } })
+    expect(b.decode(c, buf)).toEqual({ head: { a: 1, b: 2 }, tail: { x: 1, y: 2 } })
   })
 })
 
@@ -141,7 +141,7 @@ describe('lens: tuple', () => {
     expect(L[1]!.$read(buf)).toBe(2)
     expect(L[2]!.$read(buf)).toBe(3)
     L[1]!.$write(buf, 0x4242)
-    expect(b.decode(c, buf)[0]).toEqual([1, 0x4242, 3])
+    expect(b.decode(c, buf)).toEqual([1, 0x4242, 3])
   })
 })
 
@@ -160,7 +160,7 @@ describe('lens: array (fixed)', () => {
     expect(L.at(0).$read(buf)).toBe(10)
     expect(L.at(3).$read(buf)).toBe(40)
     L.at(2).$write(buf, 999)
-    expect(b.decode(c, buf)[0]).toEqual([10, 20, 999, 40])
+    expect(b.decode(c, buf)).toEqual([10, 20, 999, 40])
   })
 
   it('throws on out-of-bounds index', () => {
@@ -183,7 +183,7 @@ describe('lens: array of structs', () => {
     expect(L.at(1).x.$read(buf)).toBe(3)
     expect(L.at(2).y.$read(buf)).toBe(6)
     L.at(1).x.$write(buf, 99)
-    expect(b.decode(c, buf)[0]).toEqual([
+    expect(b.decode(c, buf)).toEqual([
       { x: 1, y: 2 },
       { x: 99, y: 4 },
       { x: 5, y: 6 },
@@ -199,7 +199,7 @@ describe('lens: list of sized', () => {
     const buf = b.encode(c, [10, 20, 30])
     expect(L.$read(buf)).toEqual([10, 20, 30])
     L.$write(buf, [1, 2, 3])
-    expect(b.decode(c, buf)[0]).toEqual([1, 2, 3])
+    expect(b.decode(c, buf)).toEqual([1, 2, 3])
   })
 
   it('rejects whole-list write of different length', () => {
@@ -215,7 +215,7 @@ describe('lens: list of sized', () => {
     expect(bound.at(0)).toBe(10)
     expect(bound.at(4)).toBe(50)
     bound.set(2, 999)
-    expect(b.decode(c, buf)[0]).toEqual([10, 20, 999, 40, 50])
+    expect(b.decode(c, buf)).toEqual([10, 20, 999, 40, 50])
   })
 
   it('forEach + toArray', () => {
@@ -256,7 +256,7 @@ describe('lens: list of structs', () => {
       { k: 2, v: 20 },
     ])
     L.bind(buf).set(1, { k: 9, v: 99 })
-    expect(b.decode(c, buf)[0]).toEqual([
+    expect(b.decode(c, buf)).toEqual([
       { k: 1, v: 10 },
       { k: 9, v: 99 },
     ])
@@ -286,13 +286,13 @@ describe('lens: dynamic-position fields', () => {
     const buf = b.encode(c, { name: 'alice', age: 30, score: 1000 })
     L.age.$write(buf, 99)
     L.score.$write(buf, 0xdeadbeef)
-    expect(b.decode(c, buf)[0]).toEqual({ name: 'alice', age: 99, score: 0xdeadbeef })
+    expect(b.decode(c, buf)).toEqual({ name: 'alice', age: 99, score: 0xdeadbeef })
   })
 
   it('accepts unsized write of identical encoded length', () => {
     const buf = b.encode(c, { name: 'alice', age: 30, score: 1000 })
     L.name.$write(buf, 'becca') // also 5 bytes UTF-8
-    expect(b.decode(c, buf)[0]).toEqual({ name: 'becca', age: 30, score: 1000 })
+    expect(b.decode(c, buf)).toEqual({ name: 'becca', age: 30, score: 1000 })
   })
 
   it('rejects unsized write with different encoded length', () => {
@@ -413,7 +413,7 @@ describe('lens: bind() — bound lens tree', () => {
     expect(bound.length).toBe(3)
     expect(bound.at(1).x.$read()).toBe(3)
     bound.at(1).x.$write(42)
-    expect(b.decode(c, buf)[0]).toEqual([
+    expect(b.decode(c, buf)).toEqual([
       { x: 1, y: 2 },
       { x: 42, y: 4 },
       { x: 5, y: 6 },
@@ -429,7 +429,7 @@ describe('lens: bind() — bound lens tree', () => {
     expect(bound[0]!.$read()).toBe(1)
     expect(bound[1]!.$read()).toBe(2)
     bound[1]!.$write(0x4242)
-    expect(b.decode(c, buf)[0]).toEqual([1, 0x4242, 3])
+    expect(b.decode(c, buf)).toEqual([1, 0x4242, 3])
   })
 
   it('list: bind is a superset (BoundList + bound base accessors)', () => {
@@ -500,7 +500,7 @@ describe('lens: non-recursive lazy preserves inner codec typing', () => {
     expect(L.a.$read(buf)).toBe(7)
     expect(L.b.$read(buf)).toBe(0x1234)
     L.b.$write(buf, 0xbeef)
-    expect(b.decode(c, buf)[0]).toEqual({ a: 7, b: 0xbeef })
+    expect(b.decode(c, buf)).toEqual({ a: 7, b: 0xbeef })
   })
 })
 
@@ -517,7 +517,7 @@ describe('lens: lazy / recursive types', () => {
   }
 
   it('codec round-trips a recursive tree', () => {
-    expect(b.decode(l, b.encode(l, sample))[0]).toEqual(sample)
+    expect(b.decode(l, b.encode(l, sample))).toEqual(sample)
   })
 
   it('lens resolves through lazy and exposes struct fields', () => {
@@ -543,9 +543,9 @@ describe('lens: lazy / recursive types', () => {
     const buf = b.encode(l, sample)
     const L = b.lens(l)
     L.value.$write(buf, 99)
-    expect(b.decode(l, buf)[0].value).toBe(99)
+    expect(b.decode(l, buf).value).toBe(99)
     // children unaffected
-    expect(b.decode(l, buf)[0].children).toEqual(sample.children)
+    expect(b.decode(l, buf).children).toEqual(sample.children)
   })
 
   it('handles deeper recursion (3+ levels) without infinite build', () => {
@@ -587,15 +587,15 @@ describe('lens: union', () => {
     const buf = b.encode(c, { a: 7 })
     L.b.$write(buf, 0x01020304)
     expect(buf).toEqual(new Uint8Array([1, 1, 2, 3, 4]))
-    expect(b.decode(c, buf)[0]).toEqual({ b: 0x01020304 })
+    expect(b.decode(c, buf)).toEqual({ b: 0x01020304 })
 
     L.a.$write(buf, 0xab)
     expect(buf).toEqual(new Uint8Array([0, 0xab, 0, 0, 0]))
-    expect(b.decode(c, buf)[0]).toEqual({ a: 0xab })
+    expect(b.decode(c, buf)).toEqual({ a: 0xab })
 
     L.c.$write(buf, [9, 10])
     expect(buf).toEqual(new Uint8Array([2, 9, 10, 0, 0]))
-    expect(b.decode(c, buf)[0]).toEqual({ c: [9, 10] })
+    expect(b.decode(c, buf)).toEqual({ c: [9, 10] })
   })
 
   it('$write(undefined) is a no-op', () => {
@@ -662,7 +662,7 @@ describe('lens: union', () => {
     expect(got).toEqual({ x: 1, y: 2 })
 
     bound.n.$write(0xab)
-    expect(b.decode(o, buf)[0]).toEqual({ n: 0xab })
+    expect(b.decode(o, buf)).toEqual({ n: 0xab })
     expect(bound.p.$read()).toBeUndefined()
   })
 

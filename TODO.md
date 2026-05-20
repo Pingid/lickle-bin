@@ -78,7 +78,7 @@ A short section near the top — "Bounded vs greedy codecs" with one example sho
 
 Worth bumping in priority. Three-way merges are the most common case (e.g. base + audit + payload). Variadic costs nothing and the type machinery is the same fold.
 
-8. partial semantics name
+- [x] 8. partial semantics name
 
 partial(struct) wraps every field in optional, paying a 1-byte prefix per field. Two issues:
 

@@ -159,7 +159,7 @@ const assertSymmetric = (data: any) => {
   const encoded = b.encode(schemaKitchenSink, data)
   expect(encoded.length).toBe(size)
 
-  const [decoded] = b.decode(schemaKitchenSink, encoded)
+  const decoded = b.decode(schemaKitchenSink, encoded)
 
   expect(toPlain(decoded)).toEqual(toPlain(data))
 }

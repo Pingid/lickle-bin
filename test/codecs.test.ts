@@ -1,7 +1,7 @@
 import { it, describe, expect } from 'vitest'
 import * as b from '../src/index.js'
 
-const rt = <T>(c: b.codec.Type<T>, v: T) => b.decode(c, b.encode(c, v))[0]
+const rt = <T>(c: b.codec.Type<T>, v: T) => b.decode(c, b.encode(c, v))
 
 describe('numeric boundaries', () => {
   it('uint min/max', () => {
@@ -58,7 +58,7 @@ describe('decode: length-prefix DoS guard', () => {
   it('valid lengths still decode normally', () => {
     const c = b.list(b.u8())
     const buf = b.encode(c, [1, 2, 3, 4])
-    expect(b.decode(c, buf)[0]).toEqual([1, 2, 3, 4])
+    expect(b.decode(c, buf)).toEqual([1, 2, 3, 4])
   })
 
   it('huge attacker-controlled length is rejected before allocating', () => {
@@ -135,7 +135,7 @@ describe('literal', () => {
   it('zero-sized, returns fixed value', () => {
     const c = b.literal('hello' as const)
     expect(b.encode(c, 'hello')).toEqual(new Uint8Array(0))
-    expect(b.decode(c, new Uint8Array())[0]).toBe('hello')
+    expect(b.decode(c, new Uint8Array())).toBe('hello')
   })
 })
 
@@ -213,15 +213,6 @@ describe('struct', () => {
   })
 })
 
-describe('partial', () => {
-  it('round-trips with missing fields', () => {
-    const c = b.partial(b.struct({ a: b.utf8(), b: b.utf8() }))
-    expect(rt(c, {})).toEqual({})
-    expect(rt(c, { a: 'x' })).toEqual({ a: 'x' })
-    expect(rt(c, { a: 'x', b: 'y' })).toEqual({ a: 'x', b: 'y' })
-  })
-})
-
 describe('fields', () => {
   const s = b.struct({ x: b.u8(), y: b.utf8(), z: b.u32() })
 
@@ -238,7 +229,7 @@ describe('fields', () => {
   })
 
   it('options object: `required` unwraps optional keys', () => {
-    const all = b.partial(s)
+    const all = b.fields(s, { optional: ['x', 'y', 'z'] })
     const c = b.fields(all, { required: ['x', 'z'] })
     expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
     expect(rt(c, { x: 1, z: 2 })).toEqual({ x: 1, z: 2 })
@@ -460,11 +451,11 @@ describe('writer/reader', () => {
     // a clear "writer: out of space" instead of a DataView error.
     const c = b.struct({ a: b.u32(), b: b.u32() })
     const w = b.writer(6) // 6 < 8 needed
-    expect(() => b.encode(c, { a: 1, b: 2 }, w)).toThrow(/writer: out of space/)
+    expect(() => c.e(w, { a: 1, b: 2 })).toThrow(/writer: out of space/)
   })
   it('reader honours starting offset', () => {
     const buf = new Uint8Array([0xff, 0xff, 1, 2])
-    const r = b.reader(buf, 2)
+    const r = b.reader(buf, { offset: 2 })
     expect(b.u8().d(r)).toBe(1)
     expect(b.u8().d(r)).toBe(2)
   })
@@ -484,7 +475,7 @@ describe('writer(buf): wraps an existing buffer', () => {
   it('throws a clear RangeError on overflow (via composite encoder)', () => {
     const c = b.struct({ a: b.u32(), b: b.u32() })
     const w = b.writer(new Uint8Array(6))
-    expect(() => b.encode(c, { a: 1, b: 2 }, w)).toThrow(/writer: out of space/)
+    expect(() => c.e(w, { a: 1, b: 2 })).toThrow(/writer: out of space/)
   })
   it('{ trust: true } skips the bounds check (caller proves capacity)', () => {
     const buf = new Uint8Array(4)
@@ -564,13 +555,13 @@ describe('flexibility extras', () => {
     const enc = b.encode(c, { a: 7, b: 0x1234 })
     const padded = new Uint8Array(enc.length + 5)
     padded.set(enc, 5)
-    expect(b.decode(c, padded, 5)[0]).toEqual({ a: 7, b: 0x1234 })
+    expect(b.decode(c, padded, { offset: 5 })).toEqual({ a: 7, b: 0x1234 })
   })
-  it('encode accepts an optional writer', () => {
+  it('codec.e writes into an existing writer', () => {
     const c = b.struct({ a: b.u8(), b: b.u16() })
     const w = b.writer(c.s)
-    const out = b.encode(c, { a: 0xff, b: 0xabcd }, w)
-    expect(out).toEqual(new Uint8Array([0xff, 0xab, 0xcd]))
+    c.e(w, { a: 0xff, b: 0xabcd })
+    expect(w.flush()).toEqual(new Uint8Array([0xff, 0xab, 0xcd]))
   })
   it('encode auto-preallocates buffer for fixed-size codecs', () => {
     const c = b.struct({ a: b.u8(), b: b.u16() })
@@ -582,20 +573,20 @@ describe('flexibility extras', () => {
     const c = b.list(b.u8(), { length: b.u8() })
     const out = b.encode(c, [1, 2, 3])
     expect(out).toEqual(new Uint8Array([3, 1, 2, 3]))
-    expect(b.decode(c, out)[0]).toEqual([1, 2, 3])
+    expect(b.decode(c, out)).toEqual([1, 2, 3])
   })
   it('bytes supports custom length codec', () => {
     const c = b.framed(b.typed(Uint8Array), { length: b.u16() })
     const v = new Uint8Array([0xaa, 0xbb])
     const out = b.encode(c, v)
     expect(out).toEqual(new Uint8Array([0, 2, 0xaa, 0xbb]))
-    expect(b.decode(c, out)[0]).toEqual(v)
+    expect(b.decode(c, out)).toEqual(v)
   })
   it('utf8 supports custom length codec', () => {
     const c = b.utf8({ length: b.u8() })
     const out = b.encode(c, 'hi')
     expect(out).toEqual(new Uint8Array([2, 0x68, 0x69]))
-    expect(b.decode(c, out)[0]).toBe('hi')
+    expect(b.decode(c, out)).toBe('hi')
   })
 })
 
@@ -628,7 +619,8 @@ describe('frame-boundary respect (rule: non-sized codecs check r.expects)', () =
     // pre-grow for the sized inner, not only for the length-prefix slot.
     const c = b.framed(b.u32())
     const w = b.writer(new Uint8Array(5))
-    expect(b.encode(c, 0xdeadbeef, w)).toEqual(new Uint8Array([4, 0xde, 0xad, 0xbe, 0xef]))
+    c.e(w, 0xdeadbeef)
+    expect(w.flush()).toEqual(new Uint8Array([4, 0xde, 0xad, 0xbe, 0xef]))
   })
 })
 
