@@ -1,45 +1,48 @@
-import { Codec, Unframed, Reader, Sized, Writer, Labeled, Label } from '../types.js'
+import { codec } from '../types.js'
 import * as is from './guard.js'
+
+/** Option carrying a custom length-prefix codec (defaults to `varint`). */
+export type LenOpt = { length?: codec.Type<number> }
 
 export const noop = () => {}
 
-export const _sz = (c: Codec<any>): number => (is.sized(c) ? (c as Sized<any>).s : 0)
+export const _sz = (c: codec.Type<any>): number => (is.sized(c) ? (c as codec.Sized<any>).s : 0)
 // export const _grow = (w: Writer, n: number) => w.pos + n > w.buf.length && w.ensure(n)
 
 /** Largest non-negative integer a length codec can represent (varint caps at `2^32 − 1`). */
-export const _lenMax = (lc: Codec<number>): number => {
+export const _lenMax = (lc: codec.Type<number>): number => {
   if (!is.sized(lc)) return 0xffffffff
-  const s = (lc as Sized<any>).s
+  const s = (lc as codec.Sized<any>).s
   return s >= 7 ? Number.MAX_SAFE_INTEGER : 2 ** (s * 8) - 1
 }
-export const _assertLenMax = (lc: Codec<number>, length: number) => {
+export const _assertLenMax = (lc: codec.Type<number>, length: number) => {
   if (length - 1 > _lenMax(lc)) {
     throw new RangeError(`${length} exceeds codec value range`)
   }
 }
 
 /** Write a 1-byte "present" marker (`1`) */
-export const _wPresent = (w: Writer, ins: number) => {
+export const _wPresent = (w: codec.Writer, ins: number) => {
   if (w.pos + 1 + ins > w.buf.length) w.ensure(1 + ins)
   w.dv.setUint8(w.pos, 1)
   w.pos += 1
 }
 
 /** Write a 1-byte unsigned integer */
-export const _wu8 = (w: Writer, v: number) => {
+export const _wu8 = (w: codec.Writer, v: number) => {
   if (w.pos + 1 > w.buf.length) w.ensure(1)
   w.dv.setUint8(w.pos, v)
   w.pos += 1
 }
 
 /** Read a 1-byte unsigned integer */
-export const ru8 = (r: Reader): number => {
+export const ru8 = (r: codec.Reader): number => {
   const v = r.dv.getUint8(r.pos)
   r.pos += 1
   return v
 }
 
-type Scalar<N extends string, S extends number = number, D = number, E = D> = Labeled<N> & Sized<D, E, S>
+type Scalar<N extends string, S extends number = number, D = number, E = D> = codec.Labeled<N> & codec.Sized<D, E, S>
 
 // ---------------- Scalars ----------------
 
@@ -168,7 +171,7 @@ export const _bu64Le: Scalar<'bu64Le', 8, bigint> = {
   d: (r) => r.dv.getBigUint64((r.pos += 8) - 8, true),
 }
 
-export const _varint: Labeled<'varint'> & Codec<number> = {
+export const _varint: codec.Labeled<'varint'> & codec.Type<number> = {
   label: 'varint',
   e: (w, v) => {
     if (v < 0 || v > 0xffffffff) throw new RangeError(`varint: ${v} out of range [0, 0xffffffff]`)
@@ -199,10 +202,10 @@ export const _varint: Labeled<'varint'> & Codec<number> = {
 // ---------------- Higher level codecs ----------------
 
 /** Length prefix encode */
-export const _lpe = <E>(inner: Codec<any, E>, lp?: Codec<number>) => {
+export const _lpe = <E>(inner: codec.Type<any, E>, lp?: codec.Type<number>) => {
   const lc = lp ?? _varint
   const lcSized = is.sized(lc)
-  const lcS = lcSized ? (lc as Sized<number, number, number>).s : 0
+  const lcS = lcSized ? (lc as codec.Sized<number, number, number>).s : 0
   const maxLen = lcSized ? lcS : 5
   const lenCap = _lenMax(lc)
   const innerS = _sz(inner)
@@ -213,7 +216,7 @@ export const _lpe = <E>(inner: Codec<any, E>, lp?: Codec<number>) => {
     if (innerS > lenCap) {
       throw new RangeError(`framed: inner size ${innerS} exceeds length codec max ${lenCap}`)
     }
-    return (w: Writer, v: E) => {
+    return (w: codec.Writer, v: E) => {
       if (lcSized) w.ensure(lcS)
       lc.e(w, innerS)
       w.ensure(innerS)
@@ -222,7 +225,7 @@ export const _lpe = <E>(inner: Codec<any, E>, lp?: Codec<number>) => {
   }
 
   // Dynamic inner: encode payload past a max-prefix gap, then memmove it tight.
-  return (w: Writer, v: E) => {
+  return (w: codec.Writer, v: E) => {
     const start = w.pos
     w.ensure(maxLen)
     const tmpStart = start + maxLen
@@ -244,25 +247,25 @@ export const _lpe = <E>(inner: Codec<any, E>, lp?: Codec<number>) => {
 export const _presence = <N extends string, M, D, E = D>(
   label: N,
   missing: M,
-  inner: Codec<D, E>,
-): Label<N, Codec<D | M, E | M>> => {
+  inner: codec.Type<D, E>,
+): codec.Label<N, codec.Type<D | M, E | M>> => {
   const c: any = { label }
   const ins = _sz(inner)
   if (ins > 0) {
-    c.e = (w: Writer, v: D | E | null) => {
+    c.e = (w: codec.Writer, v: D | E | null) => {
       if (v === missing) return _wu8(w, 0)
       _wPresent(w, ins)
       inner.e(w, v as E)
     }
-    c.d = (r: Reader) => {
+    c.d = (r: codec.Reader) => {
       r.ensure(1)
       if (ru8(r) === 0) return missing
       r.ensure(ins)
       return inner.d(r)
     }
   } else {
-    c.e = (w: Writer, v: D | E | M) => (v === missing ? _wu8(w, 0) : (_wu8(w, 1), inner.e(w, v as E)))
-    c.d = (r: Reader) => {
+    c.e = (w: codec.Writer, v: D | E | M) => (v === missing ? _wu8(w, 0) : (_wu8(w, 1), inner.e(w, v as E)))
+    c.d = (r: codec.Reader) => {
       r.ensure(1)
       return ru8(r) === 0 ? missing : inner.d(r)
     }
@@ -271,8 +274,8 @@ export const _presence = <N extends string, M, D, E = D>(
 }
 
 export const _decodeSlice =
-  <D, E = D>(inner: Codec<D, E>, size: number) =>
-  (r: Reader): D => {
+  <D, E = D>(inner: codec.Type<D, E>, size: number) =>
+  (r: codec.Reader): D => {
     const start = r.pos
     const savedEnd = r.end
     r.end = start + size
@@ -291,7 +294,7 @@ let _td: TextDecoder | undefined
 const te = () => (_te ??= new TextEncoder())
 const td = () => (_td ??= new TextDecoder())
 
-export const _utf8: Labeled<'utf8'> & Unframed<string, string> = {
+export const _utf8: codec.Labeled<'utf8'> & codec.Unframed<string, string> = {
   label: 'utf8',
   unbounded: true,
   e: (w, v) => {
@@ -310,7 +313,7 @@ export const _utf8: Labeled<'utf8'> & Unframed<string, string> = {
   d: (r) => td().decode(r.buf.subarray(r.pos, r.end)),
 }
 
-export const _lpUtf8 = (lc: Codec<number>): Label<'lpUtf8', Codec<string>> => {
+export const _lpUtf8 = (lc: codec.Type<number>): codec.Label<'lpUtf8', codec.Type<string>> => {
   const maxLen = is.sized(lc) ? lc.s : 5
   const lenCap = _lenMax(lc)
   return {
@@ -345,10 +348,10 @@ export const _lpUtf8 = (lc: Codec<number>): Label<'lpUtf8', Codec<string>> => {
 }
 
 // ---------------- Sequences ----------------
-export const _encList = (len: Codec<number>, item: Codec<any>) => {
+export const _encList = (len: codec.Type<number>, item: codec.Type<any>) => {
   const lenMax = _lenMax(len)
-  const lenS = is.sized(len) ? (len as Sized<number, number, number>).s : 0
-  return (w: Writer, v: any[]) => {
+  const lenS = is.sized(len) ? (len as codec.Sized<number, number, number>).s : 0
+  return (w: codec.Writer, v: any[]) => {
     const n = v.length
     if (n > lenMax) throw new RangeError(`length ${n} out of range [0, ${lenMax}] for length codec`)
     if (lenS) w.ensure(lenS)
@@ -356,7 +359,7 @@ export const _encList = (len: Codec<number>, item: Codec<any>) => {
     for (let i = 0; i < n; i++) item.e(w, v[i]!)
   }
 }
-export const _decList = (len: Codec<number>, item: Codec<any>) => (r: Reader) => {
+export const _decList = (len: codec.Type<number>, item: codec.Type<any>) => (r: codec.Reader) => {
   const ln = len.d(r)
   r.ensure(ln) // DoS guard: bound ln by remaining bytes (≥1 byte per item; trust mode opts out)
   const out = new Array(ln)
@@ -364,11 +367,11 @@ export const _decList = (len: Codec<number>, item: Codec<any>) => (r: Reader) =>
   return out
 }
 
-export const _encListSized = (len: Codec<number>, item: Sized<any>) => {
+export const _encListSized = (len: codec.Type<number>, item: codec.Sized<any>) => {
   const lenMax = _lenMax(len)
-  const lenS = is.sized(len) ? (len as Sized<number, number, number>).s : 0
+  const lenS = is.sized(len) ? (len as codec.Sized<number, number, number>).s : 0
   const itemS = item.s
-  return (w: Writer, v: any[]) => {
+  return (w: codec.Writer, v: any[]) => {
     const n = v.length
     if (n > lenMax) throw new RangeError(`length ${n} out of range [0, ${lenMax}] for length codec`)
     if (lenS) w.ensure(lenS)
@@ -378,7 +381,7 @@ export const _encListSized = (len: Codec<number>, item: Sized<any>) => {
   }
 }
 
-export const _decListSized = (len: Codec<number>, item: Sized<any>) => (r: Reader) => {
+export const _decListSized = (len: codec.Type<number>, item: codec.Sized<any>) => (r: codec.Reader) => {
   const ln = len.d(r)
   r.ensure(ln * (item.s || 1)) // tight bound + DoS guard (1 byte floor for zero-byte items)
   const out = new Array(ln)

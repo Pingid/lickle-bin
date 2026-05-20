@@ -1,58 +1,79 @@
-import type { Codec, Optional, Decoded, Encodable, Sized, Literal, Bounded } from '../types.js'
-import type * as C from '../codecs/index.js'
+import * as C from '../codecs/index.js'
+import type { codec } from '../types.js'
 
-export type Compute<T> = { [K in keyof T]: T[K] } & {}
+export type ScalarCodecKindMap = {
+  bool: C.bool.Codec
+  u8: C.u8.Codec
+  u16: C.u16.Codec
+  u32: C.u32.Codec
+  u64: C.u64.Codec
+  i8: C.i8.Codec
+  i16: C.i16.Codec
+  i32: C.i32.Codec
+  i64: C.i64.Codec
+  f32: C.f32.Codec
+  f64: C.f64.Codec
+  varint: C.varint.Codec
+}
 
-export type RecordCodec = Record<string, Codec<any>>
-export type RecordSized = Record<string, Sized<any>>
-export type RecordTagged<K extends string> = Record<K, Literal<any>>
+export type ScalarCodecKinds = ScalarCodecKindMap[keyof ScalarCodecKindMap]
 
-export type BoundedRecord<S> = { [K in keyof S]: Bounded<S[K]> }
+export type ShapeCodecKindMap = {
+  struct: C.struct.Codec
+  list: C.list.Codec
+  array: C.array.Codec
+  tuple: C.tuple.Codec
+  map: C.map.Codec
+  set: C.set.Codec
+  lazy: C.lazy.Codec
+  padded: C.padded.Codec
+  framed: C.framed.Codec
+  'union-keyed': C.union.keyed.Codec
+  'union-tagged': C.union.tagged.Codec
+  constant: C.constant.Codec
+  literal: C.literal.Codec
+}
 
-export type DecodedRecord<S> = [Extract<S[keyof S], Optional>] extends [never]
-  ? { -readonly [K in keyof S]: Decoded<S[K]> }
-  : Compute<
-      { -readonly [K in keyof S as S[K] extends Optional ? K : never]?: Decoded<S[K]> } & {
-        -readonly [K in keyof S as S[K] extends Optional ? never : K]: Decoded<S[K]>
-      }
-    >
-
-export type EncodableRecord<S> = [Extract<S[keyof S], Optional>] extends [never]
-  ? { -readonly [K in keyof S]: Encodable<S[K]> }
-  : Compute<
-      { -readonly [K in keyof S as S[K] extends Optional ? K : never]?: Encodable<S[K]> } & {
-        -readonly [K in keyof S as S[K] extends Optional ? never : K]: Encodable<S[K]>
-      }
-    >
+export type ShapeCodecKinds = ShapeCodecKindMap[keyof ShapeCodecKindMap]
 
 export type ShapeKindMap = {
-  struct: C.StructShape
-  list: C.ListShape
-  array: C.ArrayShape
-  tuple: C.TupleShape
-  map: C.MapShape
-  set: C.SetShape
-  lazy: C.LazyShape
-  padded: C.PaddedShape
-  framed: C.FramedShape
-  'union-keyed': C.UnionKeyedShape<RecordSized>
-  'union-tagged': C.UnionTaggedShape<any, any[]>
-  constant: C.ConstantShape
+  struct: C.struct.Shape
+  list: C.list.Shape
+  array: C.array.Shape
+  tuple: C.tuple.Shape
+  map: C.map.Shape
+  set: C.set.Shape
+  lazy: C.lazy.Shape
+  padded: C.padded.Shape
+  framed: C.framed.Shape
+  'union-keyed': C.union.keyed.Shape<RecordSized>
+  'union-tagged': C.union.tagged.Shape<any, any[]>
+  constant: C.constant.Shape
+  literal: C.literal.Shape
 }
 export type ShapeKinds = ShapeKindMap[keyof ShapeKindMap]
 
-export type ShapeCodecKindMap = {
-  struct: C.StructCodec
-  list: C.ListCodec
-  array: C.ArrayCodec
-  tuple: C.TupleCodec
-  map: C.MapCodec
-  set: C.SetCodec
-  lazy: C.LazyCodec
-  padded: C.PaddedCodec
-  framed: C.FramedCodec
-  'union-keyed': C.UnionKeyedCodec
-  'union-tagged': C.UnionTaggedCodec
-  constant: C.ConstantCodec
-}
-export type ShapeCodecKinds = ShapeCodecKindMap[keyof ShapeCodecKindMap]
+// ---------------- Helper types ----------------
+export type Compute<T> = { [K in keyof T]: T[K] } & {}
+
+export type RecordCodec = Record<string, codec.Type<any>>
+export type RecordSized = Record<string, codec.Sized<any>>
+export type RecordTagged<K extends string> = Record<K, codec.Literal<any>>
+
+export type BoundedRecord<S> = { [K in keyof S]: codec.Bounded<S[K]> }
+
+export type DecodedRecord<S> = [Extract<S[keyof S], codec.Optional>] extends [never]
+  ? { -readonly [K in keyof S]: codec.Decoded<S[K]> }
+  : Compute<
+      { -readonly [K in keyof S as S[K] extends codec.Optional ? K : never]?: codec.Decoded<S[K]> } & {
+        -readonly [K in keyof S as S[K] extends codec.Optional ? never : K]: codec.Decoded<S[K]>
+      }
+    >
+
+export type EncodableRecord<S> = [Extract<S[keyof S], codec.Optional>] extends [never]
+  ? { -readonly [K in keyof S]: codec.Encodable<S[K]> }
+  : Compute<
+      { -readonly [K in keyof S as S[K] extends codec.Optional ? K : never]?: codec.Encodable<S[K]> } & {
+        -readonly [K in keyof S as S[K] extends codec.Optional ? never : K]: codec.Encodable<S[K]>
+      }
+    >

@@ -9,7 +9,7 @@ const dyn = b.struct({ id: b.u32(), name: b.utf8(), tags: b.list(b.utf8()) })
 const dynPos = b.struct({ name: b.utf8(), age: b.u8(), score: b.u32() })
 
 type Tree = { v: number; ch: Tree[] }
-const tree: b.Codec<Tree> = b.lazy(() => b.struct({ v: b.u32(), ch: b.list(tree) }))
+const tree: b.codec.Type<Tree> = b.lazy(() => b.struct({ v: b.u32(), ch: b.list(tree) }))
 
 const u8 = b.utf8()
 const intList = b.list(b.u32())

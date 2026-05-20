@@ -16,7 +16,7 @@ const c_N_ = b.struct({
   }),
 })
 declare const buf_N_: Uint8Array
-const B_N_: b.BoundLens<typeof c_N_> = b.lens(c_N_).bind(buf_N_)
+const B_N_: b.lens.Bound<typeof c_N_> = b.lens(c_N_).bind(buf_N_)
 void B_N_.a
 void B_N_.b
 void B_N_.c

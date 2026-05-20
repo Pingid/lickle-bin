@@ -1,14 +1,28 @@
 import * as L from '../lib/index.js'
 
-export type TypedArrayShape<A extends TypedArrayCtor> = L.Shape<'typed', { constructor: A; le: boolean }>
-export type TypedArrayCodec<A extends TypedArrayCtor> = TypedArrayShape<A> & L.Unframed<InstanceType<A>>
+export declare namespace typed {
+  export type Constructor =
+    | Uint8ArrayConstructor
+    | Int8ArrayConstructor
+    | Uint16ArrayConstructor
+    | Int16ArrayConstructor
+    | Uint32ArrayConstructor
+    | Int32ArrayConstructor
+    | Float32ArrayConstructor
+    | Float64ArrayConstructor
+    | BigInt64ArrayConstructor
+    | BigUint64ArrayConstructor
+
+  export type Shape<A extends Constructor> = L.codec.Shape<'typed', { constructor: A; le: boolean }>
+  export type Codec<A extends Constructor> = Shape<A> & L.codec.Unframed<InstanceType<A>>
+}
 
 /**
  * Codec for a numeric `TypedArray` (e.g. `Uint16Array`); endianness defaults to little-endian.
  *
  * Unsized on the wire — decode consumes all remaining bytes in the frame. Wrap in `framed`/`sized` to delimit.
  */
-export const typed = <A extends TypedArrayCtor>(Ctor: A, littleEndian?: boolean): TypedArrayCodec<A> => {
+export const typed = <A extends typed.Constructor>(Ctor: A, littleEndian?: boolean): typed.Codec<A> => {
   const bpe = BPE.get(Ctor)!
   const le = littleEndian ?? true
   const needsSwap = HOST_LE !== le && bpe > 1
@@ -34,19 +48,7 @@ export const typed = <A extends TypedArrayCtor>(Ctor: A, littleEndian?: boolean)
 
 const HOST_LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
 
-type TypedArrayCtor =
-  | Uint8ArrayConstructor
-  | Int8ArrayConstructor
-  | Uint16ArrayConstructor
-  | Int16ArrayConstructor
-  | Uint32ArrayConstructor
-  | Int32ArrayConstructor
-  | Float32ArrayConstructor
-  | Float64ArrayConstructor
-  | BigInt64ArrayConstructor
-  | BigUint64ArrayConstructor
-
-const BPE = new Map<TypedArrayCtor, number>([
+const BPE = new Map<typed.Constructor, number>([
   [Uint8Array, 1],
   [Int8Array, 1],
   [Uint16Array, 2],

@@ -31,8 +31,8 @@ const [user, pos] = b.decode(User, bytes)
 Infer types:
 
 ```ts
-type User = b.Decoded<typeof User>     // decode output
-type UserIn = b.Encodable<typeof User> // encode input (may be wider, e.g. optional fields)
+type User = b.codec.Decoded<typeof User> // decode output
+type UserIn = b.codec.Encodable<typeof User> // encode input (may be wider, e.g. optional fields)
 ```
 
 `measure(codec, value)` returns the encoded byte length without retaining the bytes.
@@ -67,12 +67,12 @@ b.struct({ x: b.uint8(), y: b.uint8() })
 
 b.tuple(b.uint8(), b.utf8())
 
-b.array(b.uint16(), 4)  // fixed-length, no length prefix
-b.list(b.utf8())        // varint length
+b.array(b.uint16(), 4) // fixed-length, no length prefix
+b.list(b.utf8()) // varint length
 b.list(b.utf8(), { length: b.uint8() })
 
 b.map(b.utf8(), b.uint32()) // Map<K, V>
-b.set(b.uint16())           // Set<T>
+b.set(b.uint16()) // Set<T>
 
 b.optional(b.utf8()) // value | undefined
 b.nullable(b.utf8()) // value | null
@@ -122,7 +122,7 @@ b.imap(
   (d) => d.getTime() / 1000,
 )
 b.fallback(b.uint8(), 0) // returns default if decode throws
-b.json<{ a: number }>()  // utf8 + JSON.parse/stringify
+b.json<{ a: number }>() // utf8 + JSON.parse/stringify
 ```
 
 `imap` strips composite shape metadata, so a lens built over an imap'd codec does not drill into the underlying struct/tuple/array — only `read`/`write`/`slice` are exposed.
@@ -160,17 +160,17 @@ Every lens node exposes `.bind(buf, base?)` which returns a parallel tree whose 
 
 ```ts
 const L = b.lens(User).bind(buf)
-L.$read()                  // whole struct
-L.id.$read()               // field
+L.$read() // whole struct
+L.id.$read() // field
 L.active.$write(false)
 
 const Pts = b.lens(b.array(Point, 8)).bind(buf)
-Pts.at(3).x.$write(42)     // .at(i) returns a bound child
+Pts.at(3).x.$write(42) // .at(i) returns a bound child
 
 const Names = b.lens(b.list(b.utf8())).bind(buf)
-Names.length               // BoundList helpers
+Names.length // BoundList helpers
 Names.at(0)
-Names.$slice()             // bound base accessors are present too
+Names.$slice() // bound base accessors are present too
 ```
 
 Bound nodes also expose absolute `$offset` (already includes `base`) and the same `$size`/`$codec` as the unbound lens. Binding once and reading many times is the recommended pattern.
@@ -192,9 +192,9 @@ const [n, s] = b.read(r, b.uint8(), b.utf8())
 `b.writer()` allocates a 256-byte buffer that doubles on demand. The other two forms wrap a fixed-capacity buffer:
 
 ```ts
-b.writer(size)                       // preallocate exactly `size` bytes
-b.writer(buf)                        // wrap an existing Uint8Array
-b.writer(buf, { trust: true })       // ...and skip the bounds check
+b.writer(size) // preallocate exactly `size` bytes
+b.writer(buf) // wrap an existing Uint8Array
+b.writer(buf, { trust: true }) // ...and skip the bounds check
 ```
 
 When a composite encoder asks for more room than is available, `writer(size)` and `writer(buf)` throw `RangeError('writer: out of space …')` (instead of producing an opaque `DataView` error later). `{ trust: true }` makes `grow()` a true no-op — use it when you've already proven capacity.
@@ -218,29 +218,29 @@ Decode failures throw plain `RangeError`s. For path-aware diagnosis use `b.annot
 
 ## Wire format
 
-| Codec                       | Bytes                                                                    |
-| --------------------------- | ------------------------------------------------------------------------ |
-| `bool`                      | 1 byte (`0` = false, non-zero = true on decode)                          |
-| `uint8` / `int8`            | 1 byte                                                                   |
-| `uint16` / `int16`          | 2 bytes, big-endian (little-endian if `le = true`)                       |
-| `uint32` / `int32`          | 4 bytes, big-endian                                                      |
-| `float32` / `float64`       | 4 / 8 bytes, IEEE 754, big-endian                                        |
-| `bigUint64` / `bigInt64`    | 8 bytes, big-endian                                                      |
-| `varint`                    | LEB128 unsigned, 1–5 bytes (range `[0, 2^32 − 1]`)                       |
-| `literal(v)`                | 0 bytes                                                                  |
-| `union(literal, …)`         | 1 byte variant index (max 256 variants)                                  |
-| `utf8()`                    | varint length, then UTF-8 bytes                                          |
-| `utf8({ size: N })`         | exactly N bytes; decode strips trailing null bytes                       |
-| `bytes()`                   | varint length, then raw bytes                                            |
-| `bytes({ size: N })`        | exactly N bytes                                                          |
-| `optional(c)`               | 1-byte flag (`0` = absent), then `c` if present                          |
-| `nullable(c)`               | 1-byte flag (`0` = null), then `c` if present                            |
-| `array(c, N)`               | N × `c` concatenated, no length prefix                                   |
-| `list(c)` / `set(c)`        | varint length, then N × `c` (insertion order for `set`)                  |
-| `tuple(c1, …)`              | each element in order                                                    |
-| `struct({ k: c, … })`       | each field in declaration order                                          |
-| `tagged(t, variants)`       | 1-byte variant index (configurable via `{ tag }`), then variant struct   |
-| `map(k, v)`                 | varint length, then N × (`k`, `v`) pairs in insertion order              |
+| Codec                    | Bytes                                                                  |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `bool`                   | 1 byte (`0` = false, non-zero = true on decode)                        |
+| `uint8` / `int8`         | 1 byte                                                                 |
+| `uint16` / `int16`       | 2 bytes, big-endian (little-endian if `le = true`)                     |
+| `uint32` / `int32`       | 4 bytes, big-endian                                                    |
+| `float32` / `float64`    | 4 / 8 bytes, IEEE 754, big-endian                                      |
+| `bigUint64` / `bigInt64` | 8 bytes, big-endian                                                    |
+| `varint`                 | LEB128 unsigned, 1–5 bytes (range `[0, 2^32 − 1]`)                     |
+| `literal(v)`             | 0 bytes                                                                |
+| `union(literal, …)`      | 1 byte variant index (max 256 variants)                                |
+| `utf8()`                 | varint length, then UTF-8 bytes                                        |
+| `utf8({ size: N })`      | exactly N bytes; decode strips trailing null bytes                     |
+| `bytes()`                | varint length, then raw bytes                                          |
+| `bytes({ size: N })`     | exactly N bytes                                                        |
+| `optional(c)`            | 1-byte flag (`0` = absent), then `c` if present                        |
+| `nullable(c)`            | 1-byte flag (`0` = null), then `c` if present                          |
+| `array(c, N)`            | N × `c` concatenated, no length prefix                                 |
+| `list(c)` / `set(c)`     | varint length, then N × `c` (insertion order for `set`)                |
+| `tuple(c1, …)`           | each element in order                                                  |
+| `struct({ k: c, … })`    | each field in declaration order                                        |
+| `tagged(t, variants)`    | 1-byte variant index (configurable via `{ tag }`), then variant struct |
+| `map(k, v)`              | varint length, then N × (`k`, `v`) pairs in insertion order            |
 
 `bytes()` decoded values are zero-copy views into the source buffer — mutating either aliases the other. Treat decoded `Uint8Array` as read-only or copy before mutating.
 

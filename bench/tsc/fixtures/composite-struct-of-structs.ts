@@ -19,6 +19,6 @@ const c_N_ = b.struct({
   o: inner_N_,
   p: inner_N_,
 })
-type D_N_ = b.Decoded<typeof c_N_>
+type D_N_ = b.codec.Decoded<typeof c_N_>
 const v_N_: D_N_ = null as any
 void v_N_

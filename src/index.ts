@@ -1,5 +1,5 @@
-export type * from './types.js'
 export * from './codecs/index.js'
+export type * from './types.js'
+export * from './debug.js'
 export * from './lens.js'
 export * from './rw.js'
-export * from './debug.js'

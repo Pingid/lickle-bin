@@ -2,21 +2,18 @@ import * as L from '../lib/index.js'
 import { optional } from './wrap.js'
 
 // ---------------- Struct codecs ----------------
-/** Struct codec with at least one dynamic-size field. */
-export type StructShape<S extends L.RecordCodec = L.RecordCodec> = L.Shape<'struct', S>
-
-/** Struct codec with at least one dynamic-size field. */
-export type StructCodec<S extends L.RecordCodec = L.RecordCodec> = StructShape<S> &
-  L.Codec<L.DecodedRecord<S>, L.EncodableRecord<S>>
-
-/** Struct codec where every field is sized; itself has a static `s`. */
-export type StructCodecSized<S extends L.RecordSized = L.RecordSized> = StructShape<S> &
-  L.Sized<L.DecodedRecord<S>, L.EncodableRecord<S>>
+export declare namespace struct {
+  export type Shape<S extends L.RecordCodec = L.RecordCodec> = L.codec.Shape<'struct', S>
+  export type Codec<S extends L.RecordCodec = L.RecordCodec> = struct.Shape<S> &
+    L.codec.Type<L.DecodedRecord<S>, L.EncodableRecord<S>>
+  export type Sized<S extends L.RecordSized = L.RecordSized> = struct.Shape<S> &
+    L.codec.Sized<L.DecodedRecord<S>, L.EncodableRecord<S>>
+}
 
 /** Encodes fields in declaration order; result is sized when every field is sized. */
 export const struct: {
-  <const S extends L.RecordSized>(shape: S): StructCodecSized<S>
-  <const S extends L.RecordCodec>(shape: S & L.BoundedRecord<S>): StructCodec<S>
+  <const S extends L.RecordSized>(shape: S): struct.Sized<S>
+  <const S extends L.RecordCodec>(shape: S & L.BoundedRecord<S>): struct.Codec<S>
 } = (shape: L.RecordCodec): any => {
   const keys = Object.keys(shape)
   const codecs = keys.map((k) => shape[k]!)
@@ -37,11 +34,11 @@ export const struct: {
 
   if (allSized) {
     // Fully sized: pre-grow / pre-check once, then call children's bare e/d.
-    const e: StructCodecSized<any>['e'] = (w, v) => {
+    const e: struct.Sized<any>['e'] = (w, v) => {
       w.ensure(s)
       for (let i = 0; i < n; i++) codecs[i]!.e(w, v[keys[i]!])
     }
-    const d: StructCodecSized<any>['d'] = (r) => {
+    const d: struct.Sized<any>['d'] = (r) => {
       r.ensure(s)
       const o: any = {}
       for (let i = 0; i < n; i++) o[keys[i]!] = codecs[i]!.d(r)
@@ -51,7 +48,7 @@ export const struct: {
   }
 
   // Mixed: `cs &&` short-circuit avoids a function call for dynamic fields.
-  const e: StructCodec<any>['e'] = (w, v) => {
+  const e: struct.Codec<any>['e'] = (w, v) => {
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
       if (cs) w.ensure(cs)
@@ -59,7 +56,7 @@ export const struct: {
     }
   }
 
-  const d: StructCodec<any>['d'] = (r) => {
+  const d: struct.Codec<any>['d'] = (r) => {
     const o: any = {}
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
@@ -72,16 +69,21 @@ export const struct: {
   return { label: 'struct', shape, e, d }
 }
 
-/** Shape descriptor for a list codec; carries the item codec and length-prefix codec. */
-export type ListShape<S extends L.Codec<any> = L.Codec<any>> = L.Shape<'list', { item: S; len: L.Codec<number> }>
-/** Length-prefixed array codec. */
-export type ListCodec<S extends L.Codec<any> = L.Codec<any>> = ListShape<S> & L.Codec<L.Decoded<S>[], L.Encodable<S>[]>
-
+export declare namespace list {
+  /** Shape descriptor for a list codec; carries the item codec and length-prefix codec. */
+  export type Shape<S extends L.codec.Type<any> = L.codec.Type<any>> = L.codec.Shape<
+    'list',
+    { item: S; len: L.codec.Type<number> }
+  >
+  /** Length-prefixed array codec. */
+  export type Codec<S extends L.codec.Type<any> = L.codec.Type<any>> = list.Shape<S> &
+    L.codec.Type<L.codec.Decoded<S>[], L.codec.Encodable<S>[]>
+}
 /** Length-prefixed array of `item`; defaults to a `varint` length, override via `{ length }`. */
-export const list = <S extends L.Codec<any>>(
-  item: S & L.Bounded<S>,
-  p?: { length?: L.Codec<number> },
-): ListCodec<S> => {
+export const list = <S extends L.codec.Type<any>>(
+  item: S & L.codec.Bounded<S>,
+  p?: { length?: L.codec.Type<number> },
+): list.Codec<S> => {
   const len = p?.length ?? L._varint
   const sized = L.is.sized(item as any)
   const e = sized ? L._encListSized(len, item as any) : L._encList(len, item)
@@ -89,18 +91,18 @@ export const list = <S extends L.Codec<any>>(
   return { label: 'list', shape: { item, len }, e, d } as any
 }
 
-/** Shape descriptor for a fixed-length array codec. */
-export type ArrayShape<N extends number = number, S extends L.Sized<any> = L.Sized<any>> = L.Shape<
-  'array',
-  { item: S; size: N }
->
-
-/** Fixed-length array codec; sized because both `size` and `item` are static. */
-export type ArrayCodec<N extends number = number, S extends L.Sized<any> = L.Sized<any>> = ArrayShape<N, S> &
-  L.Sized<L.Decoded<S>[] & { length: N }, L.Encodable<S>[] & { length: N }>
-
+export declare namespace array {
+  /** Shape descriptor for a fixed-length array codec. */
+  export type Shape<N extends number = number, S extends L.codec.Sized<any> = L.codec.Sized<any>> = L.codec.Shape<
+    'array',
+    { item: S; size: N }
+  >
+  /** Fixed-length array codec; sized because both `size` and `item` are static. */
+  export type Codec<N extends number = number, S extends L.codec.Sized<any> = L.codec.Sized<any>> = array.Shape<N, S> &
+    L.codec.Sized<L.codec.Decoded<S>[] & { length: N }, L.codec.Encodable<S>[] & { length: N }>
+}
 /** Fixed-length array of `size` items; no length prefix on the wire. */
-export const array = <S extends L.Sized<any, any>, N extends number>(item: S, size: N): ArrayCodec<N, S> => {
+export const array = <S extends L.codec.Sized<any, any>, N extends number>(item: S, size: N): array.Codec<N, S> => {
   const total = size * item.s
   return {
     label: 'array',
@@ -121,39 +123,36 @@ export const array = <S extends L.Sized<any, any>, N extends number>(item: S, si
 
 /** Merge two struct shapes; `b`'s fields win on overlap (both at the type level and on the wire). */
 export const intersect: {
-  <const A extends StructShape<L.RecordSized>, const B extends StructShape<L.RecordSized>>(
+  <const A extends struct.Shape<L.RecordSized>, const B extends struct.Shape<L.RecordSized>>(
     a: A,
     b: B,
-  ): StructCodecSized<MergeShape<A['shape'], B['shape']>>
-  <const A extends StructShape, const B extends StructShape>(
+  ): struct.Sized<MergeShape<A['shape'], B['shape']>>
+  <const A extends struct.Shape, const B extends struct.Shape>(
     a: A,
     b: B,
-  ): StructCodec<MergeShape<A['shape'], B['shape']>>
-} = (a: StructShape<any>, b: StructShape<any>): any => struct({ ...a.shape, ...b.shape })
+  ): struct.Codec<MergeShape<A['shape'], B['shape']>>
+} = (a: struct.Shape<any>, b: struct.Shape<any>): any => struct({ ...a.shape, ...b.shape })
 
 type MergeShape<A, B> = { [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never }
 
 /** Wraps every field of a struct in `optional`; all keys become optional on the decoded type. */
 export const partial = <S extends L.RecordCodec>(
-  str: StructShape<S>,
-): StructCodec<{ [K in keyof S]: L.Optional & S[K] }> =>
-  struct(Object.fromEntries(Object.entries(str.shape).map(([k, v]) => [k, optional(v as L.Codec<any>)]))) as any
+  str: struct.Shape<S>,
+): struct.Codec<{ [K in keyof S]: L.codec.Optional & S[K] }> =>
+  struct(Object.fromEntries(Object.entries(str.shape).map(([k, v]) => [k, optional(v as L.codec.Type<any>)]))) as any
 
-export type TupleShape<T extends L.Codec<any>[] = L.Codec<any>[]> = L.Shape<'tuple', T>
-
-/** Positional tuple codec; produces a fixed-length array. */
-export type TupleCodec<T extends L.Codec<any>[] = L.Codec<any>[]> = TupleShape<T> &
-  L.Codec<{ [K in keyof T]: L.Decoded<T[K]> }, { [K in keyof T]: L.Encodable<T[K]> }>
-
-/** Tuple codec where every element is sized. */
-export type TupleSized<T extends L.Sized<any>[] = L.Sized<any>[]> = TupleShape<T> &
-  L.Sized<{ [K in keyof T]: L.Decoded<T[K]> }, { [K in keyof T]: L.Encodable<T[K]> }>
-
+export declare namespace tuple {
+  export type Shape<T extends L.codec.Type<any>[] = L.codec.Type<any>[]> = L.codec.Shape<'tuple', T>
+  export type Codec<T extends L.codec.Type<any>[] = L.codec.Type<any>[]> = tuple.Shape<T> &
+    L.codec.Type<{ [K in keyof T]: L.codec.Decoded<T[K]> }, { [K in keyof T]: L.codec.Encodable<T[K]> }>
+  export type Sized<T extends L.codec.Sized<any>[] = L.codec.Sized<any>[]> = tuple.Shape<T> &
+    L.codec.Sized<{ [K in keyof T]: L.codec.Decoded<T[K]> }, { [K in keyof T]: L.codec.Encodable<T[K]> }>
+}
 /** Positional tuple of codecs; the result is sized when every element is sized. */
 export const tuple: {
-  <const T extends L.Sized<any, any>[]>(...shape: T): TupleSized<T>
-  <const T extends L.Codec<any>[]>(...shape: T & { [K in keyof T]: L.Bounded<T[K]> }): TupleCodec<T>
-} = (...shape: L.Codec<any>[]): any => {
+  <const T extends L.codec.Sized<any, any>[]>(...shape: T): tuple.Sized<T>
+  <const T extends L.codec.Type<any>[]>(...shape: T & { [K in keyof T]: L.codec.Bounded<T[K]> }): tuple.Codec<T>
+} = (...shape: L.codec.Type<any>[]): any => {
   const n = shape.length
   let s = 0
   let allSized = true
@@ -166,11 +165,11 @@ export const tuple: {
   }
   const sizes = shape.map(L._sz)
   if (allSized) {
-    const e: L.Encoder<any>['e'] = (w, v) => {
+    const e: L.codec.Encoder<any>['e'] = (w, v) => {
       w.ensure(s)
       for (let i = 0; i < n; i++) shape[i]!.e(w, v[i])
     }
-    const d: L.Decoder<any>['d'] = (r) => {
+    const d: L.codec.Decoder<any>['d'] = (r) => {
       r.ensure(s)
       const out: any = new Array(n)
       for (let i = 0; i < n; i++) out[i] = shape[i]!.d(r)
@@ -178,7 +177,7 @@ export const tuple: {
     }
     return { label: 'tuple', shape, s, e, d }
   }
-  const e: L.Encoder<any>['e'] = (w, v) => {
+  const e: L.codec.Encoder<any>['e'] = (w, v) => {
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
       if (cs) w.ensure(cs)
@@ -186,7 +185,7 @@ export const tuple: {
     }
   }
 
-  const d: L.Decoder<any>['d'] = (r) => {
+  const d: L.codec.Decoder<any>['d'] = (r) => {
     const out: any = new Array(n)
     for (let i = 0; i < n; i++) {
       const cs = sizes[i]!
@@ -198,17 +197,21 @@ export const tuple: {
   return { label: 'tuple', shape, e, d }
 }
 
-/** Shape descriptor for a `Map` codec; carries the key and value codecs. */
-export type MapShape<K extends L.Codec<any> = L.Codec<any>, V extends L.Codec<any> = L.Codec<any>> = L.Shape<
-  'map',
-  { key: K; value: V }
->
+export declare namespace map {
+  export type Shape<
+    K extends L.codec.Type<any> = L.codec.Type<any>,
+    V extends L.codec.Type<any> = L.codec.Type<any>,
+  > = L.codec.Shape<'map', { key: K; value: V }>
+  /** Greedy `Map` codec; decodes pairs until the surrounding frame ends. */
+  export type Codec<
+    K extends L.codec.Type<any> = L.codec.Type<any>,
+    V extends L.codec.Type<any> = L.codec.Type<any>,
+  > = map.Shape<K, V> &
+    L.codec.Unframed<Map<L.codec.Decoded<K>, L.codec.Decoded<V>>, Map<L.codec.Encodable<K>, L.codec.Encodable<V>>>
+}
 
-/** Greedy `Map` codec; decodes pairs until the surrounding frame ends. */
-export type MapCodec<K extends L.Codec<any> = L.Codec<any>, V extends L.Codec<any> = L.Codec<any>> = MapShape<K, V> &
-  L.Unframed<Map<L.Decoded<K>, L.Decoded<V>>, Map<L.Encodable<K>, L.Encodable<V>>>
 /** Greedy `Map<K, V>`; encodes pairs back-to-back, decodes until `r.end`. Wrap in `framed` to add a length prefix. */
-export const map = <K extends L.Codec<any>, V extends L.Codec<any>>(key: K, value: V): MapCodec<K, V> => {
+export const map = <K extends L.codec.Type<any>, V extends L.codec.Type<any>>(key: K, value: V): map.Codec<K, V> => {
   const kSize = L._sz(key)
   const vSize = L._sz(value)
   // Bulk pre-grow is `pairSize` per pair only when *both* sides are sized.
@@ -239,14 +242,14 @@ export const map = <K extends L.Codec<any>, V extends L.Codec<any>>(key: K, valu
   }
 }
 
-/** Greedy `Set` codec; decodes items until the surrounding frame ends. */
-export type SetShape<S extends L.Codec<any> = L.Codec<any>> = L.Shape<'set', { item: S }>
-/** Greedy `Set` codec; decodes items until the surrounding frame ends. */
-export type SetCodec<S extends L.Codec<any> = L.Codec<any>> = SetShape<S> &
-  L.Unframed<Set<L.Decoded<S>>, Set<L.Encodable<S>>>
+export declare namespace set {
+  export type Shape<S extends L.codec.Type<any> = L.codec.Type<any>> = L.codec.Shape<'set', { item: S }>
+  export type Codec<S extends L.codec.Type<any> = L.codec.Type<any>> = set.Shape<S> &
+    L.codec.Unframed<Set<L.codec.Decoded<S>>, Set<L.codec.Encodable<S>>>
+}
 
 /** Greedy `Set<T>`; encodes items back-to-back, decodes until `r.end`. Wrap in `framed` to add a length prefix. */
-export const set = <S extends L.Codec<any>>(item: S): SetCodec<S> => {
+export const set = <S extends L.codec.Type<any>>(item: S): set.Codec<S> => {
   const is = L._sz(item) // 0 if item is dynamic → bulk grow / check are no-ops
   return {
     label: 'set',

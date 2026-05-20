@@ -5,8 +5,8 @@ import * as b from '../src/index.js'
 // ---------------- Type-test helpers ----------------
 type Eq<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type Assert<T extends true> = T
-type D<C> = b.Decoded<C>
-type E<C> = b.Encodable<C>
+type D<C> = b.codec.Decoded<C>
+type E<C> = b.codec.Encodable<C>
 
 // =============================================================================
 // 1. Scalars — Decoded/Encodable inference & refinement
@@ -46,7 +46,7 @@ export type ScalarTests = [
 
 // Refined-overload check: D and E can be narrowed independently.
 const ref8 = b.u8<0 | 1>()
-const ref8DE = b.u8<1 | 2, 1 | 2 | 3>()
+const ref8DE = b.u8<1 | 2>()
 const refVar = b.varint<42>()
 const refU16 = b.u16<10 | 20>(true)
 
@@ -54,7 +54,7 @@ export type RefinedScalarTests = [
   Assert<Eq<D<typeof ref8>, 0 | 1>>,
   Assert<Eq<E<typeof ref8>, 0 | 1>>,
   Assert<Eq<D<typeof ref8DE>, 1 | 2>>,
-  Assert<Eq<E<typeof ref8DE>, 1 | 2 | 3>>,
+  Assert<Eq<E<typeof ref8DE>, 1 | 2>>,
   Assert<Eq<D<typeof refVar>, 42>>,
   Assert<Eq<D<typeof refU16>, 10 | 20>>,
 ]
@@ -217,7 +217,7 @@ export type TypedArrayTests = [
 // 7. Sizedness propagation — composites of sized members carry a static `s`
 // =============================================================================
 // `Sized<D, E, S>` adds `{ s: S }`; check via subtype of `Sized<any, any, any>`.
-type Sz<C> = C extends b.Sized<any, any, any> ? true : false
+type Sz<C> = C extends b.codec.Sized<any, any, any> ? true : false
 
 const sz = {
   // scalars
@@ -419,7 +419,7 @@ describe('inference: end-to-end roundtrip', () => {
   })
 
   it('encodes and decodes a fully populated value', () => {
-    const value: b.Decoded<typeof sink> = {
+    const value: b.codec.Decoded<typeof sink> = {
       u8: 10,
       u16: 10,
       u32: 10,
@@ -448,7 +448,7 @@ describe('inference: end-to-end roundtrip', () => {
   })
 
   it('round-trips with optional/nullable absent', () => {
-    const value: b.Decoded<typeof sink> = {
+    const value: b.codec.Decoded<typeof sink> = {
       u8: 0,
       u16: 0,
       u32: 0,

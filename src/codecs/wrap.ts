@@ -1,27 +1,11 @@
 import * as L from '../lib/index.js'
-import type { LenOpt } from './string.js'
 
-export type PaddedShape<C extends L.Codec<any, any> = L.Codec<any, any>> = L.Shape<'padded', { inner: C }>
-export type PaddedCodec<D = any, E = D, N extends number = number> = L.Sized<D, E, N> & PaddedShape<L.Codec<D, E>>
-
-export type FramedShape<C extends L.Codec<any, any> = L.Codec<any, any>> = L.Shape<
-  'framed',
-  { inner: C; lc: L.Codec<number> }
->
-export type FramedCodec<D = any, E = D> = L.Codec<D, E> & FramedShape<L.Codec<D, E>>
-
-/** Lazy codec. */
-export type Lazy<D, E = D> = L.Codec<D, E> & L.Shape<'lazy', { inner: L.Codec<D, E> }>
-/** Shape descriptor for a lazy codec. */
-export type LazyShape<C extends L.Codec<any, any> = L.Codec<any, any>> = L.Shape<'lazy', { inner: C }>
-/** Lazy codec. */
-export type LazyCodec<C extends L.Codec<any, any> = L.Codec<any, any>> = LazyShape<C> & Omit<C, 'label' | 'shape'>
+export declare namespace sized {
+  export type Codec<D, E, N extends number> = L.codec.Label<'sized', L.codec.Sized<D, E, N>>
+}
 
 /** Wraps `inner` in a fixed `size`-byte slot; throws on any length mismatch — use `padded` to zero-fill short writes. */
-export const sized = <D, E, const N extends number>(
-  inner: L.Codec<D, E>,
-  size: N,
-): L.Label<'sized', L.Sized<D, E, N>> => {
+export const sized = <D, E, const N extends number>(inner: L.codec.Type<D, E>, size: N): sized.Codec<D, E, N> => {
   if (size < 0 || !Number.isInteger(size))
     throw new RangeError(`sized: size must be a non-negative integer (got ${size})`)
 
@@ -45,8 +29,15 @@ export const sized = <D, E, const N extends number>(
   }
 }
 
+export declare namespace padded {
+  export type Shape<C extends L.codec.Type<any, any> = L.codec.Type<any, any>> = L.codec.Shape<'padded', { inner: C }>
+  export type Codec<D = any, E = D, N extends number = number> = L.codec.Sized<D, E, N> & Shape<L.codec.Type<D, E>>
+}
 /** Zero-pads a codec to a fixed size. */
-export const padded = <D, E = D, N extends number = number>(inner: L.Codec<D, E>, size: N): PaddedCodec<D, E, N> => {
+export const padded = <D, E = D, N extends number = number>(
+  inner: L.codec.Type<D, E>,
+  size: N,
+): padded.Codec<D, E, N> => {
   const innerS = L._sz(inner)
   if (innerS > size) throw new RangeError(`padded: inner size ${innerS} > ${size}`)
   return {
@@ -78,12 +69,19 @@ export const padded = <D, E = D, N extends number = number>(inner: L.Codec<D, E>
   }
 }
 
+export declare namespace framed {
+  export type Shape<C extends L.codec.Type<any, any> = L.codec.Type<any, any>> = L.codec.Shape<
+    'framed',
+    { inner: C; lc: L.codec.Type<number> }
+  >
+  export type Codec<D = any, E = D> = L.codec.Type<D, E> & Shape<L.codec.Type<D, E>>
+}
 /** Length-prefixed codec; pass `{ length }` for a custom length codec. */
-export const framed = <D, E = D>(inner: L.Codec<D, E>, p?: LenOpt): FramedCodec<D, E> => {
+export const framed = <D, E = D>(inner: L.codec.Type<D, E>, p?: L.LenOpt): framed.Codec<D, E> => {
   const lc = p?.length ?? L._varint
   const innerS = L._sz(inner) // 0 if inner is dynamic; pre-check is a no-op
 
-  const decode = (r: L.Reader) => {
+  const decode = (r: L.codec.Reader) => {
     const n = lc.d(r)
     r.ensure(n)
     const savedEnd = r.end
@@ -101,7 +99,7 @@ export const framed = <D, E = D>(inner: L.Codec<D, E>, p?: LenOpt): FramedCodec<
     }
   }
 
-  const c: FramedCodec<D, E> = {
+  const c: framed.Codec<D, E> = {
     label: 'framed',
     shape: { inner, lc },
     e: L._lpe(inner, lc),
@@ -111,26 +109,32 @@ export const framed = <D, E = D>(inner: L.Codec<D, E>, p?: LenOpt): FramedCodec<
   return c
 }
 
-export type LiteralCodec<V> = L.Label<'literal', L.Literal<V>>
+export declare namespace literal {
+  export type Shape<V = any> = L.codec.Shape<'literal', { value: V }>
+  export type Codec<V = any> = L.codec.Literal<V> & Shape<V>
+}
 
 /** Zero-byte codec that always decodes to `value`; useful as a tag in `tagged`. */
-export const literal = <const O>(value: O): LiteralCodec<O> => ({
+export const literal = <const O>(value: O): literal.Codec<O> => ({
   label: 'literal',
+  shape: { value },
   s: 0,
   e: L.noop,
   d: () => value,
   value,
 })
 
-export type ConstantShape<V = any, S extends number = number> = L.Shape<'constant', { inner: L.Sized<V, V, S> }>
-export type ConstantCodec<V = any, S extends number = number> = ConstantShape<V, S> & L.Constant<V, S>
+export declare namespace constant {
+  export type Shape<V = any, S extends number = number> = L.codec.Shape<'constant', { inner: L.codec.Sized<V, V, S> }>
+  export type Codec<V = any, S extends number = number> = Shape<V, S> & L.codec.Constant<V, S>
+}
 
 /** codec that always decodes to a fixed value. */
 export const constant = <const V, const S extends number = number>(
-  inner: L.Sized<V, V, S>,
+  inner: L.codec.Sized<V, V, S>,
   value: V,
   opts?: { eq?: (a: V, b: V) => boolean },
-): ConstantCodec<V, S> => {
+): constant.Codec<V, S> => {
   const eq = opts?.eq ?? ((a, b) => a === b)
   return {
     label: 'constant',
@@ -149,35 +153,52 @@ export const constant = <const V, const S extends number = number>(
   }
 }
 
+export declare namespace optional {
+  export type Codec<D = any, E = D> = L.codec.Label<
+    'optional',
+    L.codec.Optional & L.codec.Type<D | undefined, E | undefined>
+  >
+}
 /** Wraps `inner` with a 1-byte presence prefix; missing fields are encoded as 0 and decoded as `undefined`. */
-export const optional: {
-  <D, E = D>(inner: L.Codec<D, E>): L.Label<'optional', L.Optional & L.Codec<D | undefined, E | undefined>>
-} = <D, E = D>(inner: L.Codec<D, E>) => ({
+export const optional = <D, E = D>(inner: L.codec.Type<D, E>): optional.Codec<D, E> => ({
   optional: true,
   ...L._presence('optional', undefined, inner),
 })
 
+export declare namespace nullable {
+  export type Codec<D = any, E = D> = L.codec.Label<'nullable', L.codec.Type<D | null, E | null>>
+}
 /** Wraps `inner` with a 1-byte presence prefix; `null` is encoded as 0. */
-export const nullable = <D, E = D>(inner: L.Codec<D, E>): L.Label<'nullable', L.Codec<D | null, E | null>> =>
+export const nullable = <D, E = D>(inner: L.codec.Type<D, E>): nullable.Codec<D, E> =>
   L._presence('nullable', null, inner)
 
+export declare namespace lazy {
+  /** Shape descriptor for a lazy codec. */
+  export type Shape<C extends L.codec.Type<any, any> = L.codec.Type<any, any>> = L.codec.Shape<'lazy', { inner: C }>
+  /** Lazy codec. */
+  export type Codec<C extends L.codec.Type<any, any> = L.codec.Type<any, any>> = Shape<C> & Omit<C, 'label' | 'shape'>
+}
+
 /** Lazy codec. */
-export const lazy = <C extends L.Codec<any, any>>(fn: () => C): LazyCodec<C> => {
+export type Lazy<D, E = D> = L.codec.Type<D, E> & L.codec.Shape<'lazy', { inner: L.codec.Type<D, E> }>
+
+/** Lazy codec. */
+export const lazy = <C extends L.codec.Type<any, any>>(fn: () => C): lazy.Codec<C> => {
   let inner: any | undefined
   const get = () => (inner ??= fn())
-  const c: LazyCodec<C> = {
+  const c: lazy.Codec<C> = {
     label: 'lazy',
     shape: {
       get inner() {
         return get()
       },
     },
-    e: (w: L.Writer, v: any) => {
+    e: (w: L.codec.Writer, v: any) => {
       const c = get()
       w.ensure(L._sz(c))
       c.e(w, v)
     },
-    d: (r: L.Reader) => {
+    d: (r: L.codec.Reader) => {
       const inner = get()
       r.ensure(L._sz(inner))
       return inner.d(r)
@@ -186,22 +207,8 @@ export const lazy = <C extends L.Codec<any, any>>(fn: () => C): LazyCodec<C> => 
   return c
 }
 
-// /** Length-prefixed UTF-8 codec carrying `JSON.parse`/`JSON.stringify`-able values. */
-// export const json = <T>(): L.Codec<T, T> => imap(utf8(), JSON.parse, JSON.stringify) as any
-
-// /** Bijective map over `inner`; preserves `s` but strips `label`/`shape`/`value` so lenses don't drill. */
-// export const imap = <B extends L.Codec<any>, D>(
-//   inner: B,
-//   d: (v: L.Decoded<B>) => D,
-//   e: (v: D) => NoInfer<L.Encodable<B>>,
-// ): L.Compute<Omit<B, 'd' | 'e' | 'label' | 'shape' | 'value'> & L.Codec<D>> => {
-//   const c: any = { e: (w: L.Writer, v: D) => inner.e(w, e(v)), d: (r: L.Reader) => d(inner.d(r)) }
-//   if (L.isSized(inner)) c.s = (inner as L.Sized<any>).s
-//   return c
-// }
-
 /** Returns `value` (and rewinds the reader) when `inner.d` throws. */
-export const fallback = <B extends L.Codec<any>>(inner: B, value: L.Decoded<B>): B => ({
+export const fallback = <B extends L.codec.Type<any>>(inner: B, value: L.codec.Decoded<B>): B => ({
   ...inner,
   d: (r) => {
     const pos = r.pos

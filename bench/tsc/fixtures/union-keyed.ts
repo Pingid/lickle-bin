@@ -18,8 +18,8 @@ const u_N_ = b.union({
   o: b.set(b.utf8()),
   p: b.framed(b.utf8()),
 })
-type D_N_ = b.Decoded<typeof u_N_>
-type E_N_ = b.Encodable<typeof u_N_>
+type D_N_ = b.codec.Decoded<typeof u_N_>
+type E_N_ = b.codec.Encodable<typeof u_N_>
 const d_N_: D_N_ = null as any
 const e_N_: E_N_ = null as any
 void d_N_

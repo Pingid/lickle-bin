@@ -7,17 +7,19 @@
  * - `layout(codec, bytes)`    structured `LayoutNode` tree for programmatic use.
  * - `slots(codec, bytes)`     flat leaf list (the table backing `annotate`).
  */
-import { Codec, Reader } from './types.js'
 import { encode, reader } from './rw.js'
 import * as L from './lib/index.js'
+import { codec } from './types.js'
 
 // ---------------- Public API ----------------
 
 /** Static byte-layout summary from `codec` alone (no value, no bytes). */
-export const describe = (codec: Codec<any>): string => describeNode(codec, '', []).join('\n')
+export function describe(codec: codec.Type<any>): string {
+  return describeNode(codec, '', []).join('\n')
+}
 
 /** Decode `bytes` through `codec` and pretty-print the per-region table. */
-export const annotate = <T>(codec: Codec<T>, bytes: Uint8Array): string => {
+export function annotate<T>(codec: codec.Type<T>, bytes: Uint8Array): string {
   const { root, bailedAt } = walk(codec, bytes)
   const all = flatten(root)
   const last = all[all.length - 1]
@@ -43,59 +45,67 @@ export const annotate = <T>(codec: Codec<T>, bytes: Uint8Array): string => {
 }
 
 /** Encode `value` with `codec`, then annotate the resulting bytes. */
-export const inspect = <T>(codec: Codec<T>, value: T): string => annotate(codec, encode(codec, value))
-
-/** Decode `bytes` through `codec`, returning the hierarchical layout tree. */
-export const layout = <T>(codec: Codec<T>, bytes: Uint8Array): LayoutNode => walk(codec, bytes).root
-
-/** Flat leaf-region list: same data as `layout` but with composites elided. */
-export const slots = <T>(codec: Codec<T>, bytes: Uint8Array): Slot[] => flatten(walk(codec, bytes).root)
-
-// ---------------- Types ----------------
-
-/** A single byte region: a slice of the buffer that maps to one decoded value. */
-export type Slot = {
-  /** Path from the root codec, e.g. `['user', 'scores', 0]`. */
-  path: (string | number)[]
-  /** Byte offset within the input buffer. */
-  offset: number
-  /** Number of bytes consumed. */
-  size: number
-  /** Decoded value (`undefined` for padding / unused bytes). */
-  value: unknown
-  /** Codec `label` (e.g. `'u8'`, `'lpUtf8'`, `'struct'`). */
-  type: string
+export function inspect<T>(codec: codec.Type<T>, value: T): string {
+  return annotate(codec, encode(codec, value))
 }
 
-/** Slot augmented with `children` for composite codecs; leaves omit `children`. */
-export type LayoutNode = Slot & { children?: LayoutNode[] }
+/** Decode `bytes` through `codec`, returning the hierarchical layout tree. */
+export function layout<T>(codec: codec.Type<T>, bytes: Uint8Array): layout.Node {
+  return walk(codec, bytes).root
+}
+
+/** Flat leaf-region list: same data as `layout` but with composites elided. */
+export function slots<T>(codec: codec.Type<T>, bytes: Uint8Array): slots.Slot[] {
+  return flatten(walk(codec, bytes).root)
+}
+
+// ---------------- Types ----------------
+export namespace slots {
+  /** A single byte region: a slice of the buffer that maps to one decoded value. */
+  export type Slot = {
+    /** Path from the root codec, e.g. `['user', 'scores', 0]`. */
+    path: (string | number)[]
+    /** Byte offset within the input buffer. */
+    offset: number
+    /** Number of bytes consumed. */
+    size: number
+    /** Decoded value (`undefined` for padding / unused bytes). */
+    value: unknown
+    /** Codec `label` (e.g. `'u8'`, `'lpUtf8'`, `'struct'`). */
+    type: string
+  }
+}
+
+export namespace layout {
+  /** Slot augmented with `children` for composite codecs; leaves omit `children`. */
+  export type Node = slots.Slot & { children?: layout.Node[] }
+}
 
 type Path = (string | number)[]
-
 // ---------------- Codec introspection ----------------
 
-const label = (c?: L.Codec<any>): string | undefined => (c as unknown as L.Labeled<string>)?.label
+const label = (c?: L.codec.Type<any>): string | undefined => (c as unknown as L.codec.Labeled<string>)?.label
 
-const codecLabel = (c: L.Codec<any>): string => {
+const codecLabel = (c: L.codec.Type<any>): string => {
   const lab = label(c)
   if (lab === 'literal' && 'value' in (c as any)) return `literal(${formatValue((c as any).value)})`
   return lab ?? '<unlabeled>'
 }
 
-const sizeLabel = (c: L.Codec<any>): string =>
+const sizeLabel = (c: L.codec.Type<any>): string =>
   c === L._varint ? '1–5 bytes' : L.is.sized(c) ? `${c.s} byte${s(c.s)}` : 'dynamic'
 
 const isTagField = (v: any): boolean => (label(v) === 'literal' || label(v) === 'constant') && 'value' in v
 
 /** First literal-tagged field of a struct variant — names the path segment for `tagged`. */
-const variantTag = (variant: L.Codec<any>): string | number | undefined => {
+const variantTag = (variant: L.codec.Type<any>): string | number | undefined => {
   if (label(variant) !== 'struct') return undefined
   for (const v of Object.values((variant as any).shape as Record<string, any>)) if (isTagField(v)) return v.value
   return undefined
 }
 
 /** Static byte size of the first tag-shaped (literal/constant) field on a struct variant. */
-const firstTagFieldSize = (variant: L.Codec<any>): number => {
+const firstTagFieldSize = (variant: L.codec.Type<any>): number => {
   if (label(variant) !== 'struct') return 0
   for (const v of Object.values((variant as any).shape as Record<string, any>)) if (isTagField(v)) return v.s ?? 0
   return 0
@@ -107,9 +117,9 @@ const firstTagFieldSize = (variant: L.Codec<any>): number => {
 // from this table render as leaves (sized, cstr, optional, nullable, typed, union,
 // scalars, varint, utf8, lpUtf8, literal). `lazy` is transparent at walk time but
 // shown explicitly here so describe-time output mirrors the codec's structure.
-const kidsOf: Record<string, (cc: any) => Array<[string, L.Codec<any>]>> = {
+const kidsOf: Record<string, (cc: any) => Array<[string, L.codec.Type<any>]>> = {
   struct: (cc) => Object.entries(cc.shape),
-  tuple: (cc) => (cc.shape as L.Codec<any>[]).map((v, i) => [`[${i}]`, v]),
+  tuple: (cc) => (cc.shape as L.codec.Type<any>[]).map((v, i) => [`[${i}]`, v]),
   array: (cc) => [[`× ${cc.shape.size}`, cc.shape.item]],
   list: (cc) => [
     ['length', cc.shape.len],
@@ -128,13 +138,13 @@ const kidsOf: Record<string, (cc: any) => Array<[string, L.Codec<any>]>> = {
   padded: (cc) => [['inner', cc.shape.inner]],
   'union-keyed': (cc) => [
     ['tag', cc.shape.tag],
-    ...Object.entries(cc.shape.variants as Record<string, L.Codec<any>>).map(
-      ([k, v]) => [`'${k}'`, v] as [string, L.Codec<any>],
+    ...Object.entries(cc.shape.variants as Record<string, L.codec.Type<any>>).map(
+      ([k, v]) => [`'${k}'`, v] as [string, L.codec.Type<any>],
     ),
   ],
   'union-tagged': (cc) => [
     ['tag', cc.shape.tag],
-    ...(cc.shape.variants as L.Codec<any>[]).map((v, i): [string, L.Codec<any>] => {
+    ...(cc.shape.variants as L.codec.Type<any>[]).map((v, i): [string, L.codec.Type<any>] => {
       const tv = variantTag(v)
       return [`variant ${tv !== undefined ? JSON.stringify(tv) : `#${i}`}`, v]
     }),
@@ -142,7 +152,7 @@ const kidsOf: Record<string, (cc: any) => Array<[string, L.Codec<any>]>> = {
 }
 
 // `stack[i]` is true when level i is the last sibling at that depth — used to pick │/├/└ glyphs.
-const describeNode = (c: L.Codec<any>, name: string, stack: boolean[]): string[] => {
+const describeNode = (c: L.codec.Type<any>, name: string, stack: boolean[]): string[] => {
   const indent = stack
     .slice(0, -1)
     .map((last) => (last ? '   ' : '│  '))
@@ -170,9 +180,9 @@ const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(
  * Sized failures recover (advance to slot end, continue siblings); dynamic failures
  * bail out and surface the deepest error site in `bailedAt`.
  */
-const walk = <T>(codec: Codec<T>, bytes: Uint8Array): { root: LayoutNode; bailedAt?: Slot } => {
+const walk = <T>(codec: codec.Type<T>, bytes: Uint8Array): { root: layout.Node; bailedAt?: slots.Slot } => {
   const r = reader(bytes)
-  const out: LayoutNode[] = []
+  const out: layout.Node[] = []
   const result = visit(codec, r, [], out)
   const root = out[0]!
   if (!isBail(result)) return { root }
@@ -183,7 +193,7 @@ const walk = <T>(codec: Codec<T>, bytes: Uint8Array): { root: LayoutNode; bailed
 }
 
 /** Execute `fn` with `r.end` temporarily restricted to `end`. */
-const inFrame = <T>(r: Reader, end: number, fn: () => T): T => {
+const inFrame = <T>(r: L.codec.Reader, end: number, fn: () => T): T => {
   const saved = r.end
   r.end = end
   try {
@@ -194,14 +204,14 @@ const inFrame = <T>(r: Reader, end: number, fn: () => T): T => {
 }
 
 /** Append a filler slot (padding / unused) covering `[r.pos, end)` if any, and advance `r.pos`. */
-const fillTo = (r: Reader, end: number, kids: LayoutNode[], path: Path, seg: string, type: string) => {
+const fillTo = (r: L.codec.Reader, end: number, kids: layout.Node[], path: Path, seg: string, type: string) => {
   if (r.pos >= end) return
   kids.push({ path: [...path, seg], offset: r.pos, size: end - r.pos, value: undefined, type })
   r.pos = end
 }
 
 /** Decode a leaf codec, emitting a `type: 'error'` slot on failure. */
-const leaf = (c: L.Codec<any>, r: Reader, path: Path, out: LayoutNode[], start: number): unknown => {
+const leaf = (c: L.codec.Type<any>, r: L.codec.Reader, path: Path, out: layout.Node[], start: number): unknown => {
   try {
     const value = c.d(r)
     out.push({ path, offset: start, size: r.pos - start, value, type: codecLabel(c) })
@@ -215,18 +225,18 @@ const leaf = (c: L.Codec<any>, r: Reader, path: Path, out: LayoutNode[], start: 
   }
 }
 
-type Walker<C = any> = (cc: C, r: Reader, path: Path, kids: LayoutNode[], start: number) => unknown
+type Walker<C = any> = (cc: C, r: L.codec.Reader, path: Path, kids: layout.Node[], start: number) => unknown
 
 // Walks `c` against `r`, appending one `LayoutNode` per visited codec to `out`.
 // Leaves push a flat slot; composites recurse via the `composites` dispatch table.
 // `lazy` is transparent — the inner codec's node replaces lazy in the tree.
-const visit = (c: L.Codec<any>, r: Reader, path: Path, out: LayoutNode[]): unknown => {
+const visit = (c: L.codec.Type<any>, r: L.codec.Reader, path: Path, out: layout.Node[]): unknown => {
   const start = r.pos
   const lab = label(c)
   if (!L.is.shape(c)) return leaf(c, r, path, out, start)
   if (L.is.lazy(c)) return visit((c as any).shape.inner, r, path, out)
   const handler = composites[lab as keyof L.ShapeCodecKindMap]!
-  const node: LayoutNode = { path, offset: start, size: 0, value: undefined, type: lab!, children: [] }
+  const node: layout.Node = { path, offset: start, size: 0, value: undefined, type: lab!, children: [] }
   const result = handler(c as any, r, path, node.children!, start)
   node.size = r.pos - start
   if (!isBail(result)) node.value = result
@@ -239,6 +249,9 @@ const visit = (c: L.Codec<any>, r: Reader, path: Path, out: LayoutNode[]): unkno
 // pushes the partial node with whatever children were accumulated so far.
 
 const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap[K]> } = {
+  literal: (cc, r, path, kids) => {
+    return visit(cc.shape.value, r, path, kids)
+  },
   constant: (cc, r, path, kids) => {
     return visit(cc.shape.inner, r, path, kids)
   },
@@ -255,7 +268,7 @@ const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap
     return o
   },
   tuple: (cc, r, path, kids) => {
-    const sh = cc.shape as L.Codec<any>[]
+    const sh = cc.shape as L.codec.Type<any>[]
     const o: any[] = new Array(sh.length)
     for (let i = 0; i < sh.length; i++) {
       const v = visit(sh[i]!, r, [...path, i], kids)
@@ -404,7 +417,7 @@ const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap
 }
 
 // ---------------- Internals ----------------
-const flatten = (n: LayoutNode, out: Slot[] = []): Slot[] => {
+const flatten = (n: layout.Node, out: slots.Slot[] = []): slots.Slot[] => {
   if (!n.children || n.children.length === 0) out.push(n)
   else for (const c of n.children) flatten(c, out)
   return out
