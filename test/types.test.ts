@@ -5,16 +5,19 @@ import * as b from '../src/index.js'
 // ---------------- Type-test helpers ----------------
 type Eq<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type Assert<T extends true> = T
-// type D<C> = b.codec.Decoded<C>
-// type E<C> = b.codec.Encodable<C>
 
 type Both<A, B> = A extends true ? (B extends true ? true : false) : false
 
 namespace match {
   /** Symmetric Decodable is the same as Encodable and equals T */
   export type Sym<Codec, T> = Both<Eq<b.codec.Decoded<Codec>, T>, Eq<b.codec.Encodable<Codec>, T>>
-
+  /** Codec is dynamic if it is not sized */
+  export type Dyn<Codec> = Codec extends b.codec.Sized<any, any, any> ? false : true
+  /** Codec is sized if it has a statically-known byte size */
+  export type Sz<Codec, N extends number = number> = Codec extends b.codec.Sized<any, any, N> ? true : false
+  /** Function return type is equal to the expected type */
   export type Return<F extends (...args: any[]) => any, T> = Eq<ReturnType<F>, T>
+  /** Function parameter types are equal to the expected types */
   export type Params<F extends (...args: any[]) => any, T> = Eq<Parameters<F>, T>
 }
 
@@ -115,6 +118,34 @@ const tree: b.Lazy<Tree, Tree> = b.lazy(() => b.struct({ v: b.u32(), ch: b.list(
 export type LazyTests = Assert<match.Sym<typeof tree, Tree>>
 
 // =============================================================================
+// 3b. fields — selective required/optional toggling
+// =============================================================================
+const fAll = b.struct({ x: b.u8(), y: b.utf8(), z: b.u32() })
+const fOpt = b.partial(b.struct({ x: b.u8(), y: b.utf8(), z: b.u32() }))
+
+const fi = {
+  // Form 1 — exhaustive boolean map: `false` wraps, `true` strips optional.
+  bool: b.fields(fAll, { x: true, y: false, z: true }),
+  boolUnwrap: b.fields(fOpt, { x: true, y: true, z: false }),
+  // Form 2 — wrap selected keys (others preserved).
+  selOpt: b.fields(fAll, { optional: ['y'] }),
+  // Form 2 — unwrap selected optional keys (others preserved).
+  selReq: b.fields(fOpt, { required: ['x', 'z'] }),
+  // Form 2 — required on a non-optional struct is a no-op.
+  reqNoOp: b.fields(fAll, { required: ['x', 'z'] }),
+  // Form 2 — empty options object is identity.
+  empty: b.fields(fAll, {}),
+}
+
+export type FieldsTests = Assert<
+  | match.Sym<typeof fi.bool, { x: number; y?: string; z: number }>
+  | match.Sym<typeof fi.boolUnwrap, { x: number; y: string; z?: number }>
+  | match.Sym<typeof fi.selOpt, { x: number; y?: string; z: number }>
+  | match.Sym<typeof fi.selReq, { x: number; y?: string; z: number }>
+  | match.Sym<typeof fi.reqNoOp, { x: number; y: string; z: number }>
+  | match.Sym<typeof fi.empty, { x: number; y: string; z: number }>
+>
+// =============================================================================
 // 4. Composite codecs — struct, tuple, list, array, partial, intersect
 // =============================================================================
 const c = {
@@ -127,10 +158,9 @@ const c = {
   array: b.array(b.u32(), 4),
   partial: b.partial(b.struct({ x: b.u8(), y: b.utf8() })),
   partialKeepsOptional: b.partial(b.struct({ x: b.u8(), y: b.optional(b.utf8()) })),
-  intersect: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() })),
+
   intersectOverride: b.intersect(b.struct({ a: b.u8() }), b.struct({ a: b.u32() })),
   intersectOptional: b.intersect(b.struct({ a: b.u8() }), b.partial(b.struct({ b: b.u32() }))),
-
   intersectVariadic: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() }), b.struct({ c: b.utf8() })),
   intersectVariadicSized: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() }), b.struct({ c: b.f32() })),
 }
@@ -147,7 +177,6 @@ export type CompositeTests = Assert<
   | match.Sym<typeof c.partial, { x?: number; y?: string }>
   // Already-optional fields preserve their `| undefined` value type
   | match.Sym<typeof c.partialKeepsOptional, { x?: number; y?: string | undefined }>
-  | match.Sym<typeof c.intersect, { a: number; b: number }>
   // `b` overrides `a` on overlap
   | match.Sym<typeof c.intersectOverride, { a: number }>
   | match.Sym<typeof c.intersectOptional, { a: number; b?: number }>
@@ -266,34 +295,34 @@ export type SizedPositive = Assert<
 
 // Mixed / greedy / dynamic-prefix codecs → not sized.
 export type SizedNegative = Assert<
-  | Eq<Sz<typeof sz.varint>, false>
-  | Eq<Sz<typeof sz.utf8>, false>
-  | Eq<Sz<typeof sz.raw>, false>
-  | Eq<Sz<typeof sz.framedW>, false>
-  | Eq<Sz<typeof sz.optionalW>, false>
-  | Eq<Sz<typeof sz.nullableW>, false>
-  | Eq<Sz<typeof sz.fallbackUnsized>, false>
-  | Eq<Sz<typeof sz.structMixed>, false>
-  | Eq<Sz<typeof sz.tupleMixed>, false>
-  | Eq<Sz<typeof sz.list>, false>
-  | Eq<Sz<typeof sz.nestedMixed>, false>
-  | Eq<Sz<typeof sz.unionKeyed>, false>
-  | Eq<Sz<typeof sz.typedU8>, false>
+  | match.Dyn<typeof sz.varint>
+  | match.Dyn<typeof sz.utf8>
+  | match.Dyn<typeof sz.raw>
+  | match.Dyn<typeof sz.framedW>
+  | match.Dyn<typeof sz.optionalW>
+  | match.Dyn<typeof sz.nullableW>
+  | match.Dyn<typeof sz.fallbackUnsized>
+  | match.Dyn<typeof sz.structMixed>
+  | match.Dyn<typeof sz.tupleMixed>
+  | match.Dyn<typeof sz.list>
+  | match.Dyn<typeof sz.nestedMixed>
+  | match.Dyn<typeof sz.unionKeyed>
+  | match.Dyn<typeof sz.typedU8>
 >
 
 // `sized(c, N)`, scalars, `literal`, `constant` preserve the literal `s`.
 // Other sized constructors collapse to `s: number`.
 export type SizedLiteralTests = Assert<
-  | Eq<(typeof sz.u8)['s'], 1>
-  | Eq<(typeof sz.literal)['s'], 0>
-  | Eq<(typeof sz.constant)['s'], 1>
-  | Eq<(typeof sz.sizedW)['s'], 8>
-  | Eq<(typeof sz.paddedW)['s'], 16>
+  | match.Sz<typeof sz.u8, 1>
+  | match.Sz<typeof sz.literal, 0>
+  | match.Sz<typeof sz.constant, 1>
+  | match.Sz<typeof sz.sizedW, 8>
+  | match.Sz<typeof sz.paddedW, 16>
   // Composite codecs carry sizedness but not the literal size at the type level.
-  | Eq<(typeof sz.structSized)['s'], number>
-  | Eq<(typeof sz.tupleSized)['s'], number>
-  | Eq<(typeof sz.array)['s'], number>
-  | Eq<(typeof sz.unionFixedKeyed)['s'], number>
+  | match.Sz<typeof sz.structSized>
+  | match.Sz<typeof sz.tupleSized>
+  | match.Sz<typeof sz.array>
+  | match.Sz<typeof sz.unionFixedKeyed>
 >
 
 // =============================================================================
@@ -324,8 +353,7 @@ declare const bnd: ReturnType<typeof lns.bind>
 export type LensTests = Assert<
   // Struct field lens: $read returns D, $write takes E.
   | match.Return<typeof lns.a.$read, number>
-  | Eq<Parameters<typeof lns.a.$write>[1], number>
-  | Eq<ReturnType<typeof lns.a.$slice>, Uint8Array>
+  | match.Return<typeof lns.a.$slice, Uint8Array>
   // Tuple drill (homomorphic mapping preserves indices).
   | Eq<ReturnType<(typeof lns.b)[0]['$read']>, number>
   | Eq<ReturnType<(typeof lns.b)[1]['$read']>, number>

@@ -222,6 +222,34 @@ describe('partial', () => {
   })
 })
 
+describe('fields', () => {
+  const s = b.struct({ x: b.u8(), y: b.utf8(), z: b.u32() })
+
+  it('boolean map: `false` wraps in optional, `true` keeps required', () => {
+    const c = b.fields(s, { x: true, y: false, z: true })
+    expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
+    expect(rt(c, { x: 1, z: 2 })).toEqual({ x: 1, z: 2 })
+  })
+
+  it('options object: `optional` wraps listed keys, others preserved', () => {
+    const c = b.fields(s, { optional: ['y'] })
+    expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
+    expect(rt(c, { x: 1, z: 2 })).toEqual({ x: 1, z: 2 })
+  })
+
+  it('options object: `required` unwraps optional keys', () => {
+    const all = b.partial(s)
+    const c = b.fields(all, { required: ['x', 'z'] })
+    expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
+    expect(rt(c, { x: 1, z: 2 })).toEqual({ x: 1, z: 2 })
+  })
+
+  it('empty options object is identity', () => {
+    const c = b.fields(s, {})
+    expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
+  })
+})
+
 describe('intersection', () => {
   it('combines fields from multiple structs', () => {
     const c = b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.utf8() }))

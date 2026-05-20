@@ -1,4 +1,8 @@
 import * as L from '../lib/index.js'
+import { framed } from './wrap.js'
+
+/** Length-prefixed byte slice */
+export const bytes = (p?: L.LenOpt) => framed(typed(Uint8Array), p)
 
 export declare namespace typed {
   export type Constructor =

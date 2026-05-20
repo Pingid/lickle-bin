@@ -74,7 +74,7 @@ The Bounded type spits out an error string at compile time, which is a nice touc
 
 A short section near the top — "Bounded vs greedy codecs" with one example showing the failure and the framed(...) fix — would prevent a lot of confusion.
 
-7. intersect should be variadic (TODO #6)
+- [x] 7. intersect should be variadic (TODO #6)
 
 Worth bumping in priority. Three-way merges are the most common case (e.g. base + audit + payload). Variadic costs nothing and the type machinery is the same fold.
 

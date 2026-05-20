@@ -156,12 +156,13 @@ export const constant = <const V, const S extends number = number>(
 export declare namespace optional {
   export type Codec<D = any, E = D> = L.codec.Label<
     'optional',
-    L.codec.Optional & L.codec.Type<D | undefined, E | undefined>
+    L.codec.Optional & L.codec.Type<D | undefined, E | undefined> & { inner: L.codec.Type<D, E> }
   >
 }
 /** Wraps `inner` with a 1-byte presence prefix; missing fields are encoded as 0 and decoded as `undefined`. */
 export const optional = <D, E = D>(inner: L.codec.Type<D, E>): optional.Codec<D, E> => ({
   optional: true,
+  inner,
   ...L._presence('optional', undefined, inner),
 })
 
