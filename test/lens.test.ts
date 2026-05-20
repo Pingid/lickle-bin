@@ -561,8 +561,8 @@ describe('lens: lazy / recursive types', () => {
   })
 })
 
-describe('lens: union', () => {
-  const c = b.union.fixed({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+describe('lens: keyed.fixed', () => {
+  const c = b.keyed.fixed({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
   const L = b.lens(c)
 
   it('exposes union $size = 1 + max(variant) and variants pinned at offset 1', () => {
@@ -615,7 +615,7 @@ describe('lens: union', () => {
 
   it('$match dispatches to the active variant with a drillable Lens', () => {
     const pt = b.struct({ x: b.u8(), y: b.u8() })
-    const o = b.union.fixed({ n: b.u8(), p: pt })
+    const o = b.keyed.fixed({ n: b.u8(), p: pt })
     const Lo = b.lens(o)
     const buf = b.encode(o, { p: { x: 11, y: 22 } })
 
@@ -640,7 +640,7 @@ describe('lens: union', () => {
 
   it('bind: variant accessors take no buffer; $match yields BoundLens', () => {
     const pt = b.struct({ x: b.u8(), y: b.u8() })
-    const o = b.union.fixed({ n: b.u8(), p: pt })
+    const o = b.keyed.fixed({ n: b.u8(), p: pt })
     const Lo = b.lens(o)
     const buf = b.encode(o, { p: { x: 1, y: 2 } })
     const bound = Lo.bind(buf)
@@ -673,9 +673,9 @@ describe('lens: union', () => {
   })
 })
 
-describe('lens: union.fixed (tagged)', () => {
+describe('lens: tagged.fixed', () => {
   // Literal-tagged: discriminator (tag-index) is a separate byte written before the variant struct.
-  const lit = b.union.fixed('kind', [
+  const lit = b.tagged.fixed('kind', [
     b.struct({ kind: b.literal('a' as const), x: b.u32() }),
     b.struct({ kind: b.literal('b' as const), y: b.u16(), z: b.u16() }),
   ])
@@ -720,7 +720,7 @@ describe('lens: union.fixed (tagged)', () => {
 
   // Constant-tagged: discriminator lives inside the variant struct at `key`.
   it('constant-tagged variants dispatch by decoded tag value', () => {
-    const c = b.union.fixed('kind', [
+    const c = b.tagged.fixed('kind', [
       b.struct({ kind: b.constant(b.u8(), 0x10), v: b.u8() }),
       b.struct({ kind: b.constant(b.u8(), 0x20), v: b.u32() }),
     ])

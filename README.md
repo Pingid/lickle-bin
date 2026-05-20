@@ -55,10 +55,24 @@ b.bytes()                        // varint length-prefixed Uint8Array
 b.bytes({ size: 16 })            // fixed-width, throws when input length ≠ size
 b.bytes({ size: 16, pad: true }) // fixed-width, zero-pads short inputs
 b.literal('v1')                  // zero-byte constant
-b.union(b.literal('a'), b.literal('b'), b.literal('c')) // 1-byte index into a fixed literal set (max 256)
 ```
 
-`b.union` matches each variant by its literal's `value` field (under `===`); use primitive literals (string, number, bigint, boolean, `null`, `undefined`). Duplicate or empty variant lists throw at construction.
+## Discriminated unions
+
+```ts
+// Keyed — variant chosen by which key on the input is set (others undefined).
+b.keyed({ a: b.u8(), b: b.utf8() })
+
+// Tagged — every variant is a struct with a `literal`/`constant` field at `key`.
+b.tagged('kind', [
+  b.struct({ kind: b.literal('circle'), r: b.u32() }),
+  b.struct({ kind: b.literal('square'), w: b.u32(), h: b.u32() }),
+])
+```
+
+`keyed.fixed(...)` / `tagged.fixed(...)` produce constant-size codecs (`tag + max(variant.s)`), zero-padding shorter variants — required for lens random-access. The dynamic forms encode tightly (no padding).
+
+`keyed` throws on encode if more than one variant key is set (`undefined` values are ignored).
 
 ## Composites
 
@@ -225,7 +239,6 @@ Decode failures throw plain `RangeError`s. For path-aware diagnosis use `b.annot
 | `bigUint64` / `bigInt64` | 8 bytes, big-endian                                                    |
 | `varint`                 | LEB128 unsigned, 1–5 bytes (range `[0, 2^32 − 1]`)                     |
 | `literal(v)`             | 0 bytes                                                                |
-| `union(literal, …)`      | 1 byte variant index (max 256 variants)                                |
 | `utf8()`                 | varint length, then UTF-8 bytes                                        |
 | `utf8({ size: N })`      | exactly N bytes; decode strips trailing null bytes                     |
 | `bytes()`                | varint length, then raw bytes                                          |
@@ -236,6 +249,7 @@ Decode failures throw plain `RangeError`s. For path-aware diagnosis use `b.annot
 | `list(c)`                | varint length, then N × `c`                                            |
 | `tuple(c1, …)`           | each element in order                                                  |
 | `struct({ k: c, … })`    | each field in declaration order                                        |
+| `keyed({ k: c, … })`     | 1-byte variant index (configurable via `{ tag }`), then variant payload |
 | `tagged(t, variants)`    | 1-byte variant index (configurable via `{ tag }`), then variant struct |
 
 `bytes()` decoded values are zero-copy views into the source buffer — mutating either aliases the other. Treat decoded `Uint8Array` as read-only or copy before mutating.

@@ -1,6 +1,6 @@
 import * as b from '../../../src/index.js'
 
-const u_N_ = b.union({
+const u_N_ = b.keyed({
   a: b.u8(),
   b: b.u16(),
   c: b.u32(),

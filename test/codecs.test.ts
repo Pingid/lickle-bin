@@ -248,8 +248,8 @@ describe('intersection', () => {
   })
 })
 
-describe('union (keyed, dynamic)', () => {
-  const c = b.union({ a: b.u8(), b: b.utf8() })
+describe('keyed (dynamic)', () => {
+  const c = b.keyed({ a: b.u8(), b: b.utf8() })
 
   it('is unsized when variants vary in size', () => {
     expect((c as any).s).toBeUndefined()
@@ -269,6 +269,10 @@ describe('union (keyed, dynamic)', () => {
     expect(() => b.encode(c, {} as any)).toThrow(/no variant set/)
   })
 
+  it('encode rejects when multiple variant keys are set', () => {
+    expect(() => b.encode(c, { a: 1, b: 'x' } as any)).toThrow(/multiple variant keys/)
+  })
+
   it('ignores keys whose value is undefined', () => {
     expect(b.encode(c, { a: 1, b: undefined } as any)).toEqual(new Uint8Array([0, 1]))
   })
@@ -278,8 +282,8 @@ describe('union (keyed, dynamic)', () => {
   })
 })
 
-describe('union.padded (keyed, sized)', () => {
-  const c = b.union.fixed({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+describe('keyed.fixed (sized)', () => {
+  const c = b.keyed.fixed({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
 
   it('is sized to tag + max(variant.s)', () => {
     expect(c.s).toBe(1 + 4)
@@ -308,28 +312,28 @@ describe('union.padded (keyed, sized)', () => {
   })
 
   it('throws at construction on empty variants', () => {
-    expect(() => b.union.fixed({} as any)).toThrow(/at least one variant/)
+    expect(() => b.keyed.fixed({} as any)).toThrow(/at least one variant/)
   })
 
   it('throws at construction on a non-sized variant', () => {
-    expect(() => b.union.fixed({ a: b.utf8() } as any)).toThrow(/must be sized/)
+    expect(() => b.keyed.fixed({ a: b.utf8() } as any)).toThrow(/must be sized/)
   })
 
   it('throws at construction on too many variants for the tag codec', () => {
     const tooMany: Record<string, b.Codec.Type<number>> = {}
     for (let i = 0; i < 257; i++) tooMany[`v${i}`] = b.u8()
-    expect(() => b.union.fixed(tooMany as any)).toThrow(/exceeds tag codec range/)
+    expect(() => b.keyed.fixed(tooMany as any)).toThrow(/exceeds tag codec range/)
   })
 
   it('supports a custom tag codec', () => {
-    const c = b.union.fixed({ a: b.u8(), b: b.u8() }, { tag: b.u16() })
+    const c = b.keyed.fixed({ a: b.u8(), b: b.u8() }, { tag: b.u16() })
     expect(c.s).toBe(2 + 1)
     expect(b.encode(c, { b: 7 })).toEqual(new Uint8Array([0, 1, 7]))
   })
 })
 
-describe('union (tagged, dynamic)', () => {
-  const c = b.union('tag', [
+describe('tagged (dynamic)', () => {
+  const c = b.tagged('tag', [
     b.struct({ tag: b.literal('a' as const), v: b.u8() }),
     b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
   ])
@@ -345,7 +349,7 @@ describe('union (tagged, dynamic)', () => {
   })
 
   it('supports a custom discriminator codec for literal-tagged variants', () => {
-    const c = b.union(
+    const c = b.tagged(
       'tag',
       [b.struct({ tag: b.literal('a' as const), v: b.u8() }), b.struct({ tag: b.literal('b' as const), v: b.u8() })],
       { tag: b.u16() },
@@ -359,16 +363,16 @@ describe('union (tagged, dynamic)', () => {
   })
 
   it('throws at construction on empty variants', () => {
-    expect(() => b.union('tag', [] as any)).toThrow(/at least one variant/)
+    expect(() => b.tagged('tag', [] as any)).toThrow(/at least one variant/)
   })
 
   it('throws when variant is missing the tag field', () => {
-    expect(() => b.union('tag', [b.struct({ x: b.u8() }) as any])).toThrow(/literal\/constant/)
+    expect(() => b.tagged('tag', [b.struct({ x: b.u8() }) as any])).toThrow(/literal\/constant/)
   })
 
   it('throws on duplicate tag values', () => {
     expect(() =>
-      b.union('tag', [
+      b.tagged('tag', [
         b.struct({ tag: b.literal('a' as const), v: b.u8() }),
         b.struct({ tag: b.literal('a' as const), v: b.u8() }),
       ] as any),
@@ -376,10 +380,10 @@ describe('union (tagged, dynamic)', () => {
   })
 })
 
-describe('union (tagged, constant on the wire)', () => {
+describe('tagged (constant on the wire)', () => {
   // Tag is a `constant` with non-zero size, so the variant struct itself emits
   // the tag bytes — the union just peeks + dispatches without writing an index.
-  const c = b.union('kind', [
+  const c = b.tagged('kind', [
     b.struct({ kind: b.constant(b.u8(), 0x10), v: b.u8() }),
     b.struct({ kind: b.constant(b.u8(), 0x20), v: b.utf8() }),
   ])
@@ -399,8 +403,8 @@ describe('union (tagged, constant on the wire)', () => {
   })
 })
 
-describe('union.padded (tagged, sized)', () => {
-  const c = b.union.fixed('tag', [
+describe('tagged.fixed (sized)', () => {
+  const c = b.tagged.fixed('tag', [
     b.struct({ tag: b.literal('a' as const), v: b.u8() }),
     b.struct({ tag: b.literal('b' as const), v: b.u32() }),
   ])

@@ -17,14 +17,14 @@ const intArr = b.array(b.u32(), 1000)
 const recList = b.list(dyn)
 const strList = b.list(b.utf8())
 
-const uK = b.union({ n: b.u32(), s: b.utf8(), o: b.struct({ id: b.u32(), name: b.utf8() }) })
-const uT = b.union('kind', [
+const uK = b.keyed({ n: b.u32(), s: b.utf8(), o: b.struct({ id: b.u32(), name: b.utf8() }) })
+const uT = b.tagged('kind', [
   b.struct({ kind: b.literal('n' as const), v: b.u32() }),
   b.struct({ kind: b.literal('s' as const), v: b.utf8() }),
   b.struct({ kind: b.literal('o' as const), v: b.struct({ id: b.u32(), name: b.utf8() }) }),
 ])
-const uKF = b.union.fixed({ a: b.u8(), b: b.u32(), c: b.f64() })
-const uTF = b.union.fixed('kind', [
+const uKF = b.keyed.fixed({ a: b.u8(), b: b.u32(), c: b.f64() })
+const uTF = b.tagged.fixed('kind', [
   b.struct({ kind: b.literal('a' as const), v: b.u32() }),
   b.struct({ kind: b.literal('b' as const), v: b.f64() }),
 ])

@@ -26,8 +26,8 @@ export type ShapeCodecKindMap = {
   lazy: C.lazy.Codec
   padded: C.padded.Codec
   framed: C.framed.Codec
-  'union-keyed': C.union.keyed.Codec
-  'union-tagged': C.union.tagged.Codec
+  keyed: C.keyed.Codec
+  tagged: C.tagged.Codec
   constant: C.constant.Codec
   literal: C.literal.Codec
 }
@@ -42,8 +42,8 @@ export type ShapeKindMap = {
   lazy: C.lazy.Shape
   padded: C.padded.Shape
   framed: C.framed.Shape
-  'union-keyed': C.union.keyed.Shape<RecordSized>
-  'union-tagged': C.union.tagged.Shape<any, any[]>
+  keyed: C.keyed.Shape<RecordSized>
+  tagged: C.tagged.Shape<any, any[]>
   constant: C.constant.Shape
   literal: C.literal.Shape
 }

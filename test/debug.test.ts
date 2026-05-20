@@ -55,34 +55,34 @@ describe('layout', () => {
     expect(root.children![1]).toMatchObject({ path: ['<padding>'], offset: 1, size: 3, type: 'padding' })
   })
 
-  it('union-keyed (sized): tag slot + active variant slot', () => {
-    const c = b.union.fixed({ a: b.u8(), bb: b.u32() })
+  it('keyed (sized): tag slot + active variant slot', () => {
+    const c = b.keyed.fixed({ a: b.u8(), bb: b.u32() })
     const root = b.layout(c, b.encode(c, { bb: 0xdeadbeef }))
-    expect(root.type).toBe('union-keyed')
+    expect(root.type).toBe('keyed')
     expect(root.children!.map((k) => [k.path, k.value, k.type])).toEqual([
       [['tag'], 1, 'u8'],
       [['bb'], 0xdeadbeef, 'u32Be'],
     ])
   })
 
-  it('union-tagged (literal): emits a separate tag-index slot then the variant struct', () => {
-    const c = b.union('k', [
+  it('tagged (literal): emits a separate tag-index slot then the variant struct', () => {
+    const c = b.tagged('k', [
       b.struct({ k: b.literal('a' as const), v: b.u8() }),
       b.struct({ k: b.literal('b' as const), v: b.u32() }),
     ])
     const root = b.layout(c, b.encode(c, { k: 'b', v: 0xdeadbeef }))
-    expect(root.type).toBe('union-tagged')
+    expect(root.type).toBe('tagged')
     expect(root.children![0]).toMatchObject({ path: ['tag'], value: 1, type: 'u8' })
     expect(root.children![1]).toMatchObject({ path: ['b'], type: 'struct' })
   })
 
-  it('union-tagged (constant): peeks the tag, no separate index slot', () => {
-    const c = b.union('k', [
+  it('tagged (constant): peeks the tag, no separate index slot', () => {
+    const c = b.tagged('k', [
       b.struct({ k: b.constant(b.u8(), 0x10), v: b.u8() }),
       b.struct({ k: b.constant(b.u8(), 0x20), v: b.u32() }),
     ])
     const root = b.layout(c, b.encode(c, { k: 0x20, v: 0xdeadbeef }))
-    expect(root.type).toBe('union-tagged')
+    expect(root.type).toBe('tagged')
     expect(root.children).toHaveLength(1)
     expect(root.children![0]).toMatchObject({ path: [0x20], type: 'struct' })
   })
@@ -140,13 +140,13 @@ describe('describe', () => {
     expect(out).toContain('└─ items × N: u16Be (2 bytes)')
   })
 
-  it('union-tagged: includes one entry per variant', () => {
-    const c = b.union('k', [
+  it('tagged: includes one entry per variant', () => {
+    const c = b.tagged('k', [
       b.struct({ k: b.literal('a' as const), v: b.u8() }),
       b.struct({ k: b.literal('b' as const), v: b.u32() }),
     ])
     const out = b.describe(c)
-    expect(out).toContain('union-tagged')
+    expect(out).toContain('tagged')
     expect(out).toContain('variant "a"')
     expect(out).toContain('variant "b"')
   })
@@ -223,8 +223,8 @@ describe('error tolerance', () => {
     ])
   })
 
-  it('union-keyed: out-of-range tag emits a single error slot (no duplicate u8 row)', () => {
-    const c = b.union.fixed({ a: b.u8(), bb: b.u8() })
+  it('keyed: out-of-range tag emits a single error slot (no duplicate u8 row)', () => {
+    const c = b.keyed.fixed({ a: b.u8(), bb: b.u8() })
     const out = b.slots(c, new Uint8Array([9, 0]))
     expect(out).toHaveLength(1)
     expect(out[0]).toMatchObject({ path: ['tag'], offset: 0, size: 1, type: 'error' })

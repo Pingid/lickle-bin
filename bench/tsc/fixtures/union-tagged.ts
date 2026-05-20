@@ -1,6 +1,6 @@
 import * as b from '../../../src/index.js'
 
-const u_N_ = b.union('k', [
+const u_N_ = b.tagged('k', [
   b.struct({ k: b.literal('a' as const), v: b.u8() }),
   b.struct({ k: b.literal('b' as const), v: b.u16() }),
   b.struct({ k: b.literal('c' as const), v: b.u32() }),

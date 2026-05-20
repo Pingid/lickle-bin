@@ -182,18 +182,18 @@ export type CompositeTests = Assert<
 // 5. Unions — keyed, tagged (literal & constant tags), fixed-size variants
 // =============================================================================
 const u = {
-  keyed: b.union({ a: b.u8(), b: b.utf8() }),
-  keyedFixed: b.union.fixed({ a: b.u8(), b: b.u32() }),
-  taggedLit: b.union('k', [
+  keyed: b.keyed({ a: b.u8(), b: b.utf8() }),
+  keyedFixed: b.keyed.fixed({ a: b.u8(), b: b.u32() }),
+  taggedLit: b.tagged('k', [
     b.struct({ k: b.literal('a' as const), v: b.u8() }),
     b.struct({ k: b.literal('b' as const), v: b.utf8() }),
   ]),
   // Refined inner codecs preserve the tag literal in Decoded (V matches Sized<V, V, S>).
-  taggedConst: b.union('k', [
+  taggedConst: b.tagged('k', [
     b.struct({ k: b.constant(b.u8<1>(), 1 as const), v: b.u16() }),
     b.struct({ k: b.constant(b.u8<2>(), 2 as const), v: b.u32() }),
   ]),
-  taggedFixedLit: b.union.fixed('k', [
+  taggedFixedLit: b.tagged.fixed('k', [
     b.struct({ k: b.literal('a' as const), v: b.u8() }),
     b.struct({ k: b.literal('b' as const), v: b.u16() }),
   ]),
@@ -260,12 +260,12 @@ const sz = {
   nestedSized: b.struct({ a: b.struct({ b: b.u8() }), c: b.array(b.u32(), 4) }),
   nestedMixed: b.struct({ a: b.struct({ b: b.u8() }), c: b.list(b.u8()) }),
   // unions
-  unionFixedKeyed: b.union.fixed({ a: b.u8(), b: b.u16() }),
-  unionFixedTagged: b.union.fixed('k', [
+  unionFixedKeyed: b.keyed.fixed({ a: b.u8(), b: b.u16() }),
+  unionFixedTagged: b.tagged.fixed('k', [
     b.struct({ k: b.literal('a' as const), v: b.u8() }),
     b.struct({ k: b.literal('b' as const), v: b.u16() }),
   ]),
-  unionKeyed: b.union({ a: b.u8(), b: b.utf8() }),
+  unionKeyed: b.keyed({ a: b.u8(), b: b.utf8() }),
   // typed arrays are greedy (no static size)
   typedU8: b.typed(Uint8Array),
 }
@@ -337,7 +337,7 @@ const lc = b.struct({
   b: b.tuple(b.u16(), b.u32()),
   c: b.array(b.u32(), 4),
   d: b.list(b.utf8()),
-  e: b.union.fixed({ x: b.u8(), y: b.u16() }),
+  e: b.keyed.fixed({ x: b.u8(), y: b.u16() }),
 })
 const lns = b.lens(lc)
 // Type-only handle — `bind(emptyBuf)` would actually decode list/union views,
@@ -372,7 +372,7 @@ export type LensTests = Assert<
 // Each call must be a type error; wrapped in an unreachable function so runtime never executes them.
 export const _greedyGuards = () => {
   // @ts-expect-error
-  b.union('tag', [b.struct({ tag: b.literal('a'), a: b.rawUtf8() })])
+  b.tagged('tag', [b.struct({ tag: b.literal('a'), a: b.rawUtf8() })])
   // @ts-expect-error
   b.struct({ a: b.rawUtf8() })
   // @ts-expect-error
@@ -412,11 +412,11 @@ describe('inference: end-to-end roundtrip', () => {
     inner: b.struct({ a: b.utf8(), b: b.utf8(), opt: b.optional(b.utf8()) }),
     selOpt: b.fields(b.struct({ a: b.utf8(), b: b.utf8() }), { optional: ['a', 'b'] }),
     // unions
-    tagged: b.union('tag', [
+    tagged: b.tagged('tag', [
       b.struct({ tag: b.literal('a'), a: b.utf8() }),
       b.struct({ tag: b.literal('b'), b: b.utf8() }),
     ]),
-    keyed: b.union({ a: b.u8(), b: b.utf8() }),
+    keyed: b.keyed({ a: b.u8(), b: b.utf8() }),
     // intersect
     inter: b.intersect(b.struct({ a: b.utf8() }), b.fields(b.struct({ b: b.utf8() }), { optional: ['b'] })),
   })

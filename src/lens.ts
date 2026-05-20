@@ -215,7 +215,7 @@ export const lens: {
       }
   }
 
-  const buildTaggedUnion = (node: any, o: OffsetOf, shape: L.union.tagged.Shape['shape'] & any) => {
+  const buildTaggedUnion = (node: any, o: OffsetOf, shape: L.tagged.Shape['shape'] & any) => {
     const { variants, tag } = shape as { variants: L.Codec.Type<any>[]; tag: L.Codec.Type<any> }
     // Find variant 0's literal/constant tag field by iterating its struct shape — same
     // discovery pattern as debug.ts, avoids carrying `key` in the codec's shape descriptor.
@@ -269,12 +269,12 @@ export const lens: {
         case 'list':
           buildList(node, o, c.shape.item, c.shape.len)
           break
-        case 'union-keyed':
-          if (!L.is.sized(c)) throw new Error('lens: union-keyed codec must be sized')
+        case 'keyed':
+          if (!L.is.sized(c)) throw new Error('lens: keyed codec must be sized')
           buildUnion(node, o, c.shape.variants as L.RecordSized, (c as any).s as number)
           break
-        case 'union-tagged':
-          if (!L.is.sized(c)) throw new Error('lens: union-tagged codec must be sized')
+        case 'tagged':
+          if (!L.is.sized(c)) throw new Error('lens: tagged codec must be sized')
           buildTaggedUnion(node, o, c.shape as any)
           break
       }
@@ -313,7 +313,7 @@ const bindNode = (node: any, buf: Uint8Array, base: number, seqBind?: (buf: Uint
     // Tagged callbacks already receive a BoundLens; keyed callbacks receive an
     // unbound Lens and must be wrapped so the bound API exposes BoundLens too.
     bound.$match =
-      node.$codec.label === 'union-tagged'
+      node.$codec.label === 'tagged'
         ? (cb: any) => node.$match(cb)(buf, base)
         : (cb: any) =>
             node.$match(Object.fromEntries(Object.keys(cb).map((k) => [k, (v: any) => cb[k](v.bind(buf, base))])))(
@@ -362,8 +362,8 @@ export declare namespace lens {
     | L.array.Shape
     | L.tuple.Shape
     | L.lazy.Shape
-    | L.union.keyed.Shape<L.RecordSized>
-    | L.union.tagged.Shape<any, any[]>
+    | L.keyed.Shape<L.RecordSized>
+    | L.tagged.Shape<any, any[]>
     | L.padded.Shape
     | L.framed.Shape
 
@@ -372,8 +372,8 @@ export declare namespace lens {
     struct: X extends L.struct.Shape<infer S> ? StructLens<S> : LeafX<X>
     tuple: X extends L.tuple.Shape<infer T> ? TupleLens<T> : LeafX<X>
     array: X extends L.array.Shape<infer L, infer I> ? ArrayLens<L, I> : LeafX<X>
-    'union-keyed': X extends L.union.keyed.Shape<infer V> ? UnionKeyed<V> : LeafX<X>
-    'union-tagged': X extends L.union.tagged.Sized<infer K, infer V> ? UnionTagged<K, V> : LeafX<X>
+    keyed: X extends L.keyed.Shape<infer V> ? UnionKeyed<V> : LeafX<X>
+    tagged: X extends L.tagged.Sized<infer K, infer V> ? UnionTagged<K, V> : LeafX<X>
     list: {}
     lazy: X extends L.lazy.Shape<infer C> ? Extra<C> : LeafX<X>
   }
@@ -421,8 +421,8 @@ export declare namespace lens {
       ? { [K in keyof T]: Bound<T[K]> } & { readonly length: number }
       : BoundLeafX<X>
     array: X extends L.array.Shape<infer L, infer I> ? { readonly length: L; at(i: number): Bound<I> } : BoundLeafX<X>
-    'union-keyed': X extends L.union.keyed.Shape<infer V> ? BoundUnionKeyed<V> : BoundLeafX<X>
-    'union-tagged': X extends L.union.tagged.Sized<infer K, infer V> ? BoundUnionTagged<K, V> : BoundLeafX<X>
+    keyed: X extends L.keyed.Shape<infer V> ? BoundUnionKeyed<V> : BoundLeafX<X>
+    tagged: X extends L.tagged.Sized<infer K, infer V> ? BoundUnionTagged<K, V> : BoundLeafX<X>
     list: X extends L.list.Shape<infer I> ? BoundList<I> : BoundLeafX<X>
     lazy: X extends L.lazy.Shape<infer C> ? BoundExtra<C> : BoundLeafX<X>
   }
@@ -475,8 +475,8 @@ const LenseShapes = new Set<lens.Lensable['label']>([
   'array',
   'list',
   'lazy',
-  'union-keyed',
-  'union-tagged',
+  'keyed',
+  'tagged',
   'padded',
   'framed',
 ])

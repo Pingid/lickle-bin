@@ -131,13 +131,13 @@ const kidsOf: Record<string, (cc: any) => Array<[string, L.Codec.Type<any>]>> = 
     ['inner', cc.shape.inner],
   ],
   padded: (cc) => [['inner', cc.shape.inner]],
-  'union-keyed': (cc) => [
+  keyed: (cc) => [
     ['tag', cc.shape.tag],
     ...Object.entries(cc.shape.variants as Record<string, L.Codec.Type<any>>).map(
       ([k, v]) => [`'${k}'`, v] as [string, L.Codec.Type<any>],
     ),
   ],
-  'union-tagged': (cc) => [
+  tagged: (cc) => [
     ['tag', cc.shape.tag],
     ...(cc.shape.variants as L.Codec.Type<any>[]).map((v, i): [string, L.Codec.Type<any>] => {
       const tv = variantTag(v)
@@ -319,7 +319,7 @@ const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap
       return v
     })
   },
-  'union-keyed': (cc, r, path, kids, start) => {
+  keyed: (cc, r, path, kids, start) => {
     const { variants, tag } = cc.shape
     const keys = Object.keys(variants)
     const tagStart = r.pos
@@ -332,7 +332,7 @@ const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap
         path: [...path, 'tag'],
         offset: tagStart,
         size: r.pos - tagStart,
-        value: `union: tag index ${idx} out of bounds [0, ${keys.length})`,
+        value: `keyed: tag index ${idx} out of bounds [0, ${keys.length})`,
         type: 'error',
       })
       return BAIL
@@ -343,7 +343,7 @@ const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap
     if (L.is.sized(cc)) fillTo(r, start + cc.s, kids, path, PADDING, 'padding')
     return { [k]: v }
   },
-  'union-tagged': (cc, r, path, kids, start) => {
+  tagged: (cc, r, path, kids, start) => {
     const { variants, tag } = cc.shape
     const firstTagS = firstTagFieldSize(variants[0]!)
     const tagStart = r.pos
@@ -375,8 +375,8 @@ const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap
         size: firstTagS === 0 ? r.pos - tagStart : firstTagS,
         value:
           firstTagS === 0
-            ? `union: tag index ${idx} out of bounds [0, ${variants.length})`
-            : `union: unknown tag value ${JSON.stringify(tagValue)}`,
+            ? `tagged: tag index ${idx} out of bounds [0, ${variants.length})`
+            : `tagged: unknown tag value ${JSON.stringify(tagValue)}`,
         type: 'error',
       })
       return BAIL
