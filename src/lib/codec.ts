@@ -1,4 +1,5 @@
 import { Codec, Unframed, Reader, Size, Sized, Writer, Labeled, Label } from '../types.js'
+// import * as is from './guard.js'
 
 export const isSized = <D, E = D, S extends number = number>(c: Codec<D, E>): c is Size<S> & Codec<D, E> => 's' in c
 export const noop = () => {}
@@ -11,6 +12,11 @@ export const _lenMax = (lc: Codec<number>): number => {
   if (!isSized(lc)) return 0xffffffff
   const s = (lc as Sized<any>).s
   return s >= 7 ? Number.MAX_SAFE_INTEGER : 2 ** (s * 8) - 1
+}
+export const _assertLenMax = (lc: Codec<number>, length: number) => {
+  if (length - 1 > _lenMax(lc)) {
+    throw new RangeError(`${length} exceeds codec value range`)
+  }
 }
 
 /** Write a 1-byte "present" marker (`1`) */
@@ -33,6 +39,41 @@ export const ru8 = (r: Reader): number => {
   r.pos += 1
   return v
 }
+
+// export const _litTags = <T>(codecs: Literal<T>[], tag?: Codec<number>): Codec<T, T> => {
+//   const valueToIdx = new Map<any, number>()
+//   let tagC = tag ?? _u8c
+
+//   for (let i = 0; i < codecs.length; i++) {
+//     valueToIdx.set(codecs[i]!.value, i)
+//   }
+//   const c: Codec<any, any> = {} as any
+
+//   if (isSized(tagC)) {
+//     ;(c as Sized<any>).s = tagC.s
+//     c.e = (w: Writer, v: any) => {
+//       w.ensure(tagC.s)
+//       const idx = valueToIdx.get(v)!
+//       tagC.e(w, idx)
+//     }
+//     c.d = (r: Reader) => {
+//       r.ensure(tagC.s)
+//       const idx = tagC.d(r)
+//       return codecs[idx]!.value
+//     }
+//   }
+
+//   c.e = (w: Writer, v: any) => {
+//     const idx = valueToIdx.get(v)!
+//     tagC.e(w, idx)
+//   }
+//   c.d = (r: Reader) => {
+//     const idx = tagC.d(r)
+//     return codecs[idx]!.value
+//   }
+
+//   return c
+// }
 
 type Scalar<N extends string, S extends number = number, D = number, E = D> = Labeled<N> & Sized<D, E, S>
 

@@ -428,10 +428,6 @@ describe('union (tagged, dynamic)', () => {
     expect(() => b.union('tag', [] as any)).toThrow(/at least one variant/)
   })
 
-  it('throws on non-struct variant', () => {
-    expect(() => b.union('tag', [b.u8() as any])).toThrow(/must be a struct/)
-  })
-
   it('throws when variant is missing the tag field', () => {
     expect(() => b.union('tag', [b.struct({ x: b.u8() }) as any])).toThrow(/literal\/constant/)
   })

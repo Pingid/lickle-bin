@@ -210,24 +210,19 @@ export const lens: {
   }
 
   const buildTaggedUnion = (node: any, o: OffsetOf, shape: L.UnionTaggedShape['shape'] & any) => {
-    const {
-      variants,
-      tag: tagC,
-      writesIndex,
-      tagValues,
-    } = shape as {
-      variants: L.Codec<any, any>[]
-      tag: L.Codec<any>
-      writesIndex: boolean
-      tagValues: unknown[]
-    }
-    const payload = writesIndex ? advanceBy(o, L._sz(tagC)) : o
+    const { variants, tag } = shape as { variants: L.Codec<any>[]; tag: L.Codec<any> }
+    // Find variant 0's literal/constant tag field by iterating its struct shape — same
+    // discovery pattern as debug.ts, avoids carrying `key` in the codec's shape descriptor.
+    const tagFieldOf = (v: any) => Object.values(v.shape).find((f: any) => L.is.literal(f) || L.is.constant(f)) as any
+    const writesIndex = tagFieldOf(variants[0]).s === 0
+    const payload = writesIndex ? advanceBy(o, L._sz(tag)) : o
+    const tagValues = variants.map((v) => tagFieldOf(v).value)
     // Pre-build per-variant lenses at the payload offset; each is a Lens<variant>.
     const variantLens = variants.map((v) => build(v, payload))
     node.$match = (cb: any) => ({
       $read: (buf: Uint8Array, base = 0) => {
         const start = startOf(o, buf, base)
-        const [val] = decode(tagC, buf, start) as [unknown, number]
+        const [val] = decode(tag, buf, start) as [unknown, number]
         const idx = writesIndex ? (val as number) : tagValues.indexOf(val)
         if (idx < 0 || idx >= variants.length) {
           throw new RangeError(`lens: union tag ${JSON.stringify(val)} not found`)

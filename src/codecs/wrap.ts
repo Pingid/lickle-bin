@@ -111,8 +111,10 @@ export const framed = <D, E = D>(inner: L.Codec<D, E>, p?: LenOpt): FramedCodec<
   return c
 }
 
+export type LiteralCodec<V> = L.Label<'literal', L.Literal<V>>
+
 /** Zero-byte codec that always decodes to `value`; useful as a tag in `tagged`. */
-export const literal = <const O>(value: O): L.Label<'literal', L.Literal<O>> => ({
+export const literal = <const O>(value: O): LiteralCodec<O> => ({
   label: 'literal',
   s: 0,
   e: L.noop,
@@ -120,12 +122,15 @@ export const literal = <const O>(value: O): L.Label<'literal', L.Literal<O>> => 
   value,
 })
 
+export type ConstantShape<V = any, S extends number = number> = L.Shape<'constant', { inner: L.Sized<V, V, S> }>
+export type ConstantCodec<V = any, S extends number = number> = ConstantShape<V, S> & L.Constant<V, S>
+
 /** codec that always decodes to a fixed value. */
 export const constant = <const V, const S extends number = number>(
   inner: L.Sized<V, V, S>,
   value: V,
   opts?: { eq?: (a: V, b: V) => boolean },
-): L.Shape<'constant', { inner: L.Sized<V, V, S> }> & L.Constant<V, S> => {
+): ConstantCodec<V, S> => {
   const eq = opts?.eq ?? ((a, b) => a === b)
   return {
     label: 'constant',

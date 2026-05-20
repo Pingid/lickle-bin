@@ -1,4 +1,5 @@
 import * as L from '../lib/index.js'
+import { struct } from './composite.js'
 
 /**
  * Discriminated union codec; tightly packed (no padding) so each encoding takes only as many
@@ -17,7 +18,7 @@ export const union: {
   /** Keyed dynamic-size union; variant chosen by which key is present, encoded as `tag || payload`. */
   <V extends L.RecordCodec>(variants: V, opts?: { tag?: L.Codec<number> }): UnionKeyedCodec<V>
   /** Tagged dynamic-size union over struct variants discriminated by a `literal`/`constant` at `key`. */
-  <const K extends string, const V extends L.ConstantTagged<K>[]>(
+  <const K extends string, const V extends ConstantTagged<K>[]>(
     key: K,
     variants: V,
     opts?: { tag?: L.Codec<number> },
@@ -30,18 +31,16 @@ export const union: {
     /** Keyed fixed-size union; produces a `Sized` codec with `s = tag.s + max(variant.s)`. */
     <V extends L.RecordSized>(variants: V, opts?: { tag?: L.Sized<number> }): UnionKeyedSizedCodec<V>
     /** Tagged fixed-size union; produces a `Sized` codec, padding short variants to the largest. */
-    <const K extends string, const V extends (L.ConstantTagged<K> & L.Size)[]>(
+    <const K extends string, const V extends (ConstantTagged<K> & L.Size)[]>(
       key: K,
       variants: V,
       opts?: { tag?: L.Sized<number> },
     ): UnionTaggedSizedCodec<K, V>
   }
 } = ((...args: any[]) =>
-  typeof args[0] === 'string'
-    ? _taggedUnion(args[0], args[1], args[2], false)
-    : _keyedUnion(args[0], args[1], false)) as any
+  typeof args[0] === 'string' ? _tagged(args[0], args[1], args[2], false) : _keyed(args[0], args[1], false)) as any
 ;(union as any).fixed = (...args: any[]) =>
-  typeof args[0] === 'string' ? _taggedUnion(args[0], args[1], args[2], true) : _keyedUnion(args[0], args[1], true)
+  typeof args[0] === 'string' ? _tagged(args[0], args[1], args[2], true) : _keyed(args[0], args[1], true)
 
 /** Shape descriptor for a keyed-union codec; carries the variants record and tag codec. */
 export type UnionKeyedShape<V extends L.RecordCodec = L.RecordCodec> = L.Shape<
@@ -56,245 +55,245 @@ export type UnionKeyedSizedCodec<V extends L.RecordSized = L.RecordSized> = Unio
 export type UnionKeyedCodec<V extends L.RecordCodec = L.RecordCodec> = UnionKeyedShape<V> &
   L.Codec<UnionKeyedTagDecoded<V>, UnionKeyedTagEncodable<V>>
 
-export const _keyedUnion = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
+const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
   const keys = Object.keys(variants)
-  if (keys.length === 0) throw new RangeError('union: at least one variant required')
+  if (!keys.length) throw new RangeError('union: at least one variant required')
 
   const tag: L.Codec<number> = opts?.tag ?? L._u8c
   const tagS = L._sz(tag)
-  if (keys.length - 1 > L._lenMax(tag)) {
-    throw new RangeError(`union: ${keys.length} variants exceeds tag codec range`)
-  }
-
-  let maxSize = 0
-  if (padded) {
-    for (const k of keys) {
-      const v: any = variants[k]
-      if (!L.isSized(v)) throw new TypeError(`union.padded: variant '${k}' must be sized`)
-      if (v.s > maxSize) maxSize = v.s
-    }
-  }
-  const total = padded ? tagS + maxSize : 0
+  _assertTagRange(tag, keys.length)
   const idxOf = new Map(keys.map((k, i) => [k, i]))
+  const vs = variants as any
 
-  const encode = (w: L.Writer, v: any) => {
+  const c: any = { label: 'union-keyed', shape: { variants, tag } }
+
+  if (!padded) {
+    c.e = (w: L.Writer, v: any) => {
+      let chosen: string | undefined
+      for (const k of keys)
+        if (v[k] !== undefined) {
+          chosen = k
+          break
+        }
+      if (chosen === undefined) throw new Error('union: no variant set')
+      if (tagS) L._grow(w, tagS)
+      tag.e(w, idxOf.get(chosen)!)
+      vs[chosen].e(w, v[chosen])
+    }
+    c.d = (r: L.Reader) => {
+      if (tagS) r.ensure(tagS)
+      const i = tag.d(r)
+      if (i < 0 || i >= keys.length) {
+        throw new RangeError(`union: tag index ${i} out of bounds [0, ${keys.length})`)
+      }
+      const k = keys[i]!
+      return { [k]: vs[k].d(r) }
+    }
+    return c
+  }
+
+  const maxSize = _maxSized(variants)
+  const total = tagS + maxSize
+  c.s = total
+  c.e = (w: L.Writer, v: any) => {
     let chosen: string | undefined
-    for (const k of keys) {
+    for (const k of keys)
       if (v[k] !== undefined) {
         chosen = k
         break
       }
-    }
     if (chosen === undefined) throw new Error('union: no variant set')
-
-    if (padded) L._grow(w, total)
-    else if (tagS) L._grow(w, tagS)
+    L._grow(w, total)
     tag.e(w, idxOf.get(chosen)!)
-
     const payloadStart = w.pos
-    ;(variants as any)[chosen].e(w, v[chosen])
-
-    if (padded) {
-      const slotEnd = payloadStart + maxSize
-      if (w.pos < slotEnd) {
-        w.buf.fill(0, w.pos, slotEnd)
-        w.pos = slotEnd
-      }
+    vs[chosen].e(w, v[chosen])
+    const slotEnd = payloadStart + maxSize
+    if (w.pos < slotEnd) {
+      w.buf.fill(0, w.pos, slotEnd)
+      w.pos = slotEnd
     }
   }
-
-  const decode = (r: L.Reader) => {
+  c.d = (r: L.Reader) => {
     if (tagS) r.ensure(tagS)
     const i = tag.d(r)
     if (i < 0 || i >= keys.length) {
       throw new RangeError(`union: tag index ${i} out of bounds [0, ${keys.length})`)
     }
     const k = keys[i]!
-    const C = (variants as any)[k]
-
-    if (padded) {
-      const slotStart = r.pos
-      const savedEnd = r.end
-      r.end = slotStart + maxSize
-      try {
-        const val = C.d(r)
-        r.pos = slotStart + maxSize
-        return { [k]: val }
-      } finally {
-        r.end = savedEnd
-      }
+    const slotStart = r.pos
+    const savedEnd = r.end
+    r.end = slotStart + maxSize
+    try {
+      const val = vs[k].d(r)
+      r.pos = slotStart + maxSize
+      return { [k]: val }
+    } finally {
+      r.end = savedEnd
     }
-    return { [k]: C.d(r) }
   }
-
-  const c: any = { label: 'union-keyed', shape: { variants, tag }, e: encode, d: decode }
-  if (padded) c.s = total
   return c
 }
 
-/** Shape descriptor for a tagged-union codec; carries the variant list and discriminator codec. */
-export type UnionTaggedShape<
-  K extends string = string,
-  V extends L.ConstantTagged<K>[] = L.ConstantTagged<K>[],
-> = L.Shape<'union-tagged', { variants: V; tag: TagValue<K, V[number]> }>
+/** Shape descriptor for a tagged-union codec; carries the variant list and the value→idx tag codec. */
+export type UnionTaggedShape<K extends string = string, V extends ConstantTagged<K>[] = ConstantTagged<K>[]> = L.Shape<
+  'union-tagged',
+  { variants: V; tag: L.Codec<any> }
+>
 
 /** Fixed-size tagged union codec; sized to `tag.s + max(variant.s)`. */
 export type UnionTaggedSizedCodec<
   K extends string = string,
-  V extends L.ConstantTagged<K>[] = L.ConstantTagged<K>[],
+  V extends ConstantTagged<K>[] = ConstantTagged<K>[],
 > = UnionTaggedShape<K, V> & L.Sized<TaggedDecoded<V>, TaggedEncodable<V>, number>
 
 /** Tagged-union codec; decodes to the union of its variant struct types. */
 export type UnionTaggedCodec<
   K extends string = string,
-  V extends L.ConstantTagged<K>[] = L.ConstantTagged<K>[],
+  V extends ConstantTagged<K>[] = ConstantTagged<K>[],
 > = UnionTaggedShape<K, V> & L.Codec<TaggedDecoded<V>, TaggedEncodable<V>>
 
-export const _taggedUnion = (key: string, variants: any[], opts: any, padded: boolean): any => {
-  if (variants.length === 0) throw new RangeError('union: at least one variant required')
+const _tagged = (key: string, variants: any[], opts: any, padded: boolean): any => {
+  const { tag, byValue, mapped, maxSize, peekIdx } = _collectVariants(key, variants, opts, padded)
 
-  // Inspect each variant's tag field.
-  const tagFields: any[] = new Array(variants.length)
-  for (let i = 0; i < variants.length; i++) {
-    const variant = variants[i]
-    if (!L.isShape(variant) || variant.label !== 'struct') {
-      throw new TypeError(`union: variant ${i} must be a struct`)
-    }
-    const tf = variant.shape[key]
-    if (!tf || !('value' in tf)) {
-      throw new TypeError(`union: variant ${i} must have a literal/constant at '${key}'`)
-    }
-    tagFields[i] = tf
-  }
-
-  // All tag fields must share the same wire size (consistent format on the wire).
-  const tagS = tagFields[0].s
-  for (let i = 1; i < tagFields.length; i++) {
-    if (tagFields[i].s !== tagS) {
-      throw new TypeError(`union: tag field size inconsistent (variant 0: ${tagS}, variant ${i}: ${tagFields[i].s})`)
-    }
-  }
-
-  const tagValues = tagFields.map((t) => t.value)
-  const valueToIdx = new Map<any, number>()
-  for (let i = 0; i < tagValues.length; i++) {
-    if (valueToIdx.has(tagValues[i])) {
-      throw new RangeError(`union: duplicate tag value at variants ${valueToIdx.get(tagValues[i])} and ${i}`)
-    }
-    valueToIdx.set(tagValues[i], i)
-  }
-
-  // Discriminator strategy:
-  //   tagS == 0 (literal): variant emits 0 bytes for tag → we write a separate index
-  //   tagS  > 0 (constant): variant emits the tag itself → we peek + rewind on decode
-  const writesIndex = tagS === 0
-  let discriminator: L.Codec<any>
-  if (writesIndex) {
-    discriminator = opts?.tag ?? L._u8c
-    if (variants.length - 1 > L._lenMax(discriminator)) {
-      throw new RangeError(`union: ${variants.length} variants exceeds tag codec range`)
-    }
-  } else {
-    const inner = tagFields[0].shape?.inner
-    if (!inner) {
-      throw new TypeError(`union: variant 0 tag field must be a 'constant' exposing shape.inner`)
-    }
-    discriminator = inner
-  }
-  const discS = L._sz(discriminator)
-
-  let maxSize = 0
-  if (padded) {
-    for (let i = 0; i < variants.length; i++) {
-      const v = variants[i]
-      if (!L.isSized(v)) throw new TypeError(`union.padded: variant ${i} must be sized`)
-      if (v.s > maxSize) maxSize = v.s
-    }
-  }
-  // Padded total = (separate discriminator bytes, if any) + max variant slot.
-  // For constant-tagged variants, the tag is *inside* the variant's struct.s already.
-  const total = padded ? (writesIndex ? discS : 0) + maxSize : 0
-
-  const encode = (w: L.Writer, v: any) => {
-    const tagValue = v[key]
-    const idx = valueToIdx.get(tagValue)
-    if (idx === undefined) {
-      throw new RangeError(`union: unknown tag value ${JSON.stringify(tagValue)}`)
-    }
-
-    if (padded) L._grow(w, total)
-
-    if (writesIndex) {
-      if (!padded && discS) L._grow(w, discS)
-      discriminator.e(w, idx)
-    }
-
-    const payloadStart = w.pos
-    variants[idx].e(w, v)
-
-    if (padded) {
-      const slotEnd = payloadStart + maxSize
-      if (w.pos < slotEnd) {
-        w.buf.fill(0, w.pos, slotEnd)
-        w.pos = slotEnd
-      }
-    }
-  }
-
-  const decode = (r: L.Reader) => {
-    let idx: number
-
-    if (writesIndex) {
-      if (discS) r.ensure(discS)
-      idx = discriminator.d(r)
-      if (idx < 0 || idx >= variants.length) {
-        throw new RangeError(`union: tag index ${idx} out of bounds [0, ${variants.length})`)
-      }
-    } else {
-      // Read tag via the constant's inner codec, look up the variant, rewind so
-      // the variant's own constant re-reads and verifies. One redundant read +
-      // eq() check per decode; saves us from threading a "skip first field"
-      // path through struct.
-      const peekStart = r.pos
-      if (discS) r.ensure(discS)
-      const tagValue = discriminator.d(r)
-      const found = valueToIdx.get(tagValue)
-      if (found === undefined) {
-        throw new RangeError(`union: unknown tag value ${JSON.stringify(tagValue)}`)
-      }
-      idx = found
-      r.pos = peekStart
-    }
-
-    const variant = variants[idx]
-
-    if (padded) {
-      const slotStart = r.pos
-      const savedEnd = r.end
-      r.end = slotStart + maxSize
-      try {
-        const value = variant.d(r)
-        r.pos = slotStart + maxSize
-        return value
-      } finally {
-        r.end = savedEnd
-      }
-    }
-    return variant.d(r)
-  }
-
-  const c: any = {
+  const c: UnionTaggedShape<any, any[]> = {
     label: 'union-tagged',
-    shape: { variants, tag: discriminator, key, writesIndex, tagValues },
-    e: encode,
-    d: decode,
+    shape: { variants, tag },
   }
-  if (padded) c.s = total
-  return c
+
+  if (!padded) {
+    const dc = c as UnionTaggedCodec<any, any[]>
+    dc.e = (w: L.Writer, v: any) => {
+      const idx = byValue.get(v[key])
+      if (idx === undefined) throw new RangeError(`union: unknown tag value ${JSON.stringify(v[key])}`)
+      mapped[idx]!.e(w, v)
+    }
+    dc.d = (r: L.Reader) => mapped[peekIdx(r)]!.d(r)
+    return dc
+  }
+
+  const ss = c as UnionTaggedSizedCodec<any, any[]>
+  ss.s = maxSize
+  ss.e = (w: L.Writer, v: any) => {
+    const idx = byValue.get(v[key])!
+    const start = w.pos
+    mapped[idx]!.e(w, v)
+    const end = start + maxSize
+    if (w.pos < end) {
+      w.buf.fill(0, w.pos, end)
+      w.pos = end
+    }
+  }
+  ss.d = (r: L.Reader) => {
+    const idx = peekIdx(r)
+    return mapped[idx]!.d(r)
+  }
+  return ss
+}
+
+const _collectVariants = (key: string, variants: any[], opts: any, padded: boolean) => {
+  const count = variants.length
+  if (!count) throw new RangeError('union: at least one variant required')
+
+  const idxC = opts?.tag ?? L._u8c
+  const litTagS = L._sz(idxC)
+  const tagCodec = {
+    e: (w: L.Writer, v: any) => idxC.e(w, byValue.get(v)!),
+    d: (r: L.Reader) => byIdx[idxC.d(r)],
+  }
+  if (L.is.sized(idxC)) (tagCodec as any).s = idxC.s
+
+  // Validate variants & build value→idx map; capture variant 0's tag-field shape.
+  const byValue = new Map<any, number>()
+  const mapped = new Array<any>(count)
+  const byIdx = new Array<any>(count)
+
+  let fixedS = opts?.tag ? L.is.sized(opts.tag) : true
+  let isLit = false
+  let isConst = false
+  let maxS = 0
+  let tagS = 0
+
+  for (let i = 0; i < count; i++) {
+    let tf = variants[i]!.shape[key] as any
+    let s = 0
+
+    if (L.is.literal(tf)) {
+      if (isConst) throw new TypeError(`Must use same codec type for tag fields`)
+      isLit = true
+      s = litTagS
+      mapped[i] = struct({ ...variants[i]!.shape, [key]: tagCodec })
+    } else if (L.is.constant(tf)) {
+      if (isLit) throw new TypeError(`Must use same codec type for tag fields`)
+      isConst = true
+      s = tf.s
+      mapped[i] = variants[i]!
+    } else throw new TypeError(`union: variant ${i} must have a literal/constant at '${key}'`)
+
+    if (i === 0) tagS = s
+    else if (tagS !== s) {
+      throw new TypeError(`union: tag field size inconsistent (variant 0: ${tagS}, variant ${i}: ${tf.s})`)
+    }
+
+    if (fixedS && L.is.sized(variants[i])) maxS = Math.max(maxS, variants[i]!.s)
+    else {
+      if (padded) throw new TypeError(`union: variant ${i} is not sized`)
+      fixedS = false
+    }
+
+    if (byValue.has(tf.value)) {
+      console.log('duplicate tag value', tf, byValue)
+      throw new RangeError(`union: duplicate tag value at variants ${byValue.get(tf.value)} and ${i}`)
+    }
+    byValue.set(tf.value, i)
+    byIdx[i] = tf.value
+  }
+
+  const constInner = mapped[0].shape[key]?.shape?.inner
+  const constDec = (r: L.Reader) => {
+    const v = constInner.d(r)
+    const i = byValue.get(v)
+    if (i === undefined || i < 0 || i >= count) {
+      if (v !== undefined) throw new RangeError(`union: unknown tag value ${JSON.stringify(v)}`)
+      throw new RangeError(`union: tag index ${i} out of bounds [0, ${count})`)
+    }
+    return i
+  }
+
+  const tag = isLit ? idxC : constInner
+  const peekIdx = _peak<number>(isLit ? idxC.d : constDec)
+
+  const maxSize = maxS + tagS
+
+  return { count, byValue, byIdx, mapped, maxSize, peekIdx, tag }
+}
+
+// ---------------- Setup helpers ----------------
+const _peak =
+  <T>(c: L.Decoder<T>['d']) =>
+  (r: L.Reader) => {
+    const start = r.pos
+    const v = c(r)
+    r.pos = start
+    return v
+  }
+
+/** Asserts `n` variants fit in `tag`'s value range. */
+const _assertTagRange = (tag: L.Codec<number>, n: number) => {
+  if (n - 1 > L._lenMax(tag)) throw new RangeError(`union: ${n} variants exceeds tag codec range`)
+}
+
+/** Validates every variant is sized and returns the max `.s`. */
+const _maxSized = (vs: any): number => {
+  let m = 0
+  for (const k of Object.keys(vs)) {
+    const v = vs[k]
+    if (!L.isSized(v)) throw new TypeError(`union.padded: variant '${k}' must be sized`)
+    if (v.s > m) m = v.s
+  }
+  return m
 }
 
 // ---------------- Helper types ----------------
-type TagValue<K, V> = K extends keyof V ? (V[K] extends L.Constant<infer T> ? T : never) : never
 type StructWithTag<T extends string = string, V extends L.Constant<any> = L.Constant<any>> = L.Shape<
   string,
   { [K in T]: V }
@@ -305,3 +304,5 @@ type TaggedEncodable<S extends StructWithTag[]> = { [K in keyof S]: L.Encodable<
 
 type UnionKeyedTagDecoded<V> = { [K in keyof V]: { [P in K]: L.Decoded<V[K]> } }[keyof V]
 type UnionKeyedTagEncodable<V> = { [K in keyof V]: { [P in K]: L.Encodable<V[K]> } }[keyof V]
+
+type ConstantTagged<K extends string> = L.Shape<string, { [_K in K]: L.Constant<any> }> & L.Codec<any, any>
