@@ -1,5 +1,9 @@
 export * from './codecs/index.js'
 export type * from './types.js'
-export * from './debug.js'
 export * from './lens.js'
-export * from './rw.js'
+
+export { encode, decode } from './rw.js'
+
+export * as stream from './stream.js'
+export * as debug from './debug.js'
+export * as io from './rw.js'

@@ -153,7 +153,7 @@ const schemaKitchenSink = b.struct({
 // 3. The Fuzz Test
 // =========================================
 const assertSymmetric = (data: any) => {
-  const size = b.measure(schemaKitchenSink, data)
+  const size = b.io.measure(schemaKitchenSink, data)
   expect(size).toBeGreaterThanOrEqual(0)
 
   const encoded = b.encode(schemaKitchenSink, data)

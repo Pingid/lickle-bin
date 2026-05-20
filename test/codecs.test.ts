@@ -433,19 +433,19 @@ describe('tagged.fixed (sized)', () => {
 
 describe('writer/reader', () => {
   it('writer with known size pre-allocates buffer', () => {
-    const w = b.writer(5)
+    const w = b.io.writer(5)
     b.u8().e(w, 1)
     b.u32().e(w, 0xdeadbeef)
     expect(w.flush()).toEqual(new Uint8Array([1, 0xde, 0xad, 0xbe, 0xef]))
   })
   it('writer(size).flush() returns only the written prefix, not the full preallocated buffer', () => {
-    const w = b.writer(10)
+    const w = b.io.writer(10)
     b.u8().e(w, 0xab)
     b.u8().e(w, 0xcd)
     expect(w.flush()).toEqual(new Uint8Array([0xab, 0xcd]))
   })
   it('writer with unknown size grows dynamically', () => {
-    const w = b.writer()
+    const w = b.io.writer()
     b.u8().e(w, 0xab)
     b.u16().e(w, 0xcdef)
     expect(w.flush()).toEqual(new Uint8Array([0xab, 0xcd, 0xef]))
@@ -454,12 +454,12 @@ describe('writer/reader', () => {
     // Composite encoders call `_grow` before writing — so overflow surfaces as
     // a clear "writer: out of space" instead of a DataView error.
     const c = b.struct({ a: b.u32(), b: b.u32() })
-    const w = b.writer(6) // 6 < 8 needed
+    const w = b.io.writer(6) // 6 < 8 needed
     expect(() => c.e(w, { a: 1, b: 2 })).toThrow(/writer: out of space/)
   })
   it('reader honours starting offset', () => {
     const buf = new Uint8Array([0xff, 0xff, 1, 2])
-    const r = b.reader(buf, { offset: 2 })
+    const r = b.io.reader(buf, { offset: 2 })
     expect(b.u8().d(r)).toBe(1)
     expect(b.u8().d(r)).toBe(2)
   })
@@ -468,7 +468,7 @@ describe('writer/reader', () => {
 describe('writer(buf): wraps an existing buffer', () => {
   it('writes into a Uint8Array view and flushes the written prefix', () => {
     const ab = new ArrayBuffer(16)
-    const w = b.writer(new Uint8Array(ab, 4, 8))
+    const w = b.io.writer(new Uint8Array(ab, 4, 8))
     b.u32().e(w, 0xdeadbeef)
     b.u32().e(w, 0xcafebabe)
     expect(w.flush()).toEqual(new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe]))
@@ -478,18 +478,18 @@ describe('writer(buf): wraps an existing buffer', () => {
   })
   it('throws a clear RangeError on overflow (via composite encoder)', () => {
     const c = b.struct({ a: b.u32(), b: b.u32() })
-    const w = b.writer(new Uint8Array(6))
+    const w = b.io.writer(new Uint8Array(6))
     expect(() => c.e(w, { a: 1, b: 2 })).toThrow(/writer: out of space/)
   })
   it('{ trust: true } skips the bounds check (caller proves capacity)', () => {
     const buf = new Uint8Array(4)
-    const w = b.writer(buf, { trust: true })
+    const w = b.io.writer(buf, { trust: true })
     b.u32().e(w, 0x01020304)
     expect(buf).toEqual(new Uint8Array([1, 2, 3, 4]))
   })
   it('flush returns a view, not a copy', () => {
     const buf = new Uint8Array(4)
-    const w = b.writer(buf)
+    const w = b.io.writer(buf)
     b.u16().e(w, 0xabcd)
     const out = w.flush()
     expect(out.buffer).toBe(buf.buffer)
@@ -519,11 +519,11 @@ describe('encodeInto: capacity guard', () => {
 
 describe('read/write helpers', () => {
   it('write multiple, read multiple', () => {
-    const w = b.writer()
-    b.write(w, b.u8(), 7)
-    b.write(w, b.utf8(), 'hi')
-    b.write(w, b.bool(), true)
-    const [n, s, flag] = b.read(b.reader(w.flush()), b.u8(), b.utf8(), b.bool())
+    const w = b.io.writer()
+    b.io.write(w, b.u8(), 7)
+    b.io.write(w, b.utf8(), 'hi')
+    b.io.write(w, b.bool(), true)
+    const [n, s, flag] = b.io.read(b.io.reader(w.flush()), b.u8(), b.utf8(), b.bool())
     expect(n).toBe(7)
     expect(s).toBe('hi')
     expect(flag).toBe(true)
@@ -563,7 +563,7 @@ describe('flexibility extras', () => {
   })
   it('codec.e writes into an existing writer', () => {
     const c = b.struct({ a: b.u8(), b: b.u16() })
-    const w = b.writer(c.s)
+    const w = b.io.writer(c.s)
     c.e(w, { a: 0xff, b: 0xabcd })
     expect(w.flush()).toEqual(new Uint8Array([0xff, 0xab, 0xcd]))
   })
@@ -622,7 +622,7 @@ describe('frame-boundary respect (rule: non-sized codecs check r.expects)', () =
     // 1-byte varint length + 4-byte u32 = 5 bytes total; the wrapper must
     // pre-grow for the sized inner, not only for the length-prefix slot.
     const c = b.framed(b.u32())
-    const w = b.writer(new Uint8Array(5))
+    const w = b.io.writer(new Uint8Array(5))
     c.e(w, 0xdeadbeef)
     expect(w.flush()).toEqual(new Uint8Array([4, 0xde, 0xad, 0xbe, 0xef]))
   })
