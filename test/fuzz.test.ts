@@ -123,7 +123,7 @@ const schemaKitchenSink = b.struct({
     long: b.utf8(),
   }),
   buffers: b.struct({
-    raw: b.framed(b.typed(Uint8Array)),
+    raw: b.framed(b.typed.array(Uint8Array)),
     arrayOfUint8: b.list(b.u8()),
   }),
   collections: b.struct({
@@ -133,7 +133,7 @@ const schemaKitchenSink = b.struct({
       b.struct({
         id: b.u32(),
         tags: b.list(b.utf8()),
-        payload: b.framed(b.typed(Uint8Array)),
+        payload: b.framed(b.typed.array(Uint8Array)),
       }),
     ),
     tuple: b.tuple(b.u8(), b.utf8(), b.f32()),

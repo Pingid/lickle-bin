@@ -673,6 +673,101 @@ describe('lens: keyed.fixed', () => {
   })
 })
 
+describe('lens: typed.struct', () => {
+  const c = b.typed.struct(['x', 'y', 'z'], Float32Array)
+  const L = b.lens(c)
+
+  it('unbound: parent $read/$write/$slice with offset+size metadata', () => {
+    expect(L.$offset).toBe(0)
+    expect(L.$size).toBe(12)
+    const buf = b.encode(c, { x: 1.5, y: 2.5, z: 3.5 })
+    expect(L.$read(buf)).toEqual({ x: 1.5, y: 2.5, z: 3.5 })
+    L.$write(buf, { x: 4, y: 5, z: 6 })
+    expect(b.decode(c, buf)).toEqual({ x: 4, y: 5, z: 6 })
+  })
+
+  it('bound: keys are direct getters into the bind-time TypedArray', () => {
+    const buf = b.encode(c, { x: 1.5, y: 2.5, z: 3.5 })
+    const bound = L.bind(buf)
+    expect(bound.x).toBeCloseTo(1.5)
+    expect(bound.y).toBeCloseTo(2.5)
+    expect(bound.z).toBeCloseTo(3.5)
+    console.log(bound.z)
+  })
+
+  it('bound: key setters write back through to the underlying buffer', () => {
+    const buf = b.encode(c, { x: 1, y: 2, z: 3 })
+    const bound = L.bind(buf)
+    bound.y = 9.25
+    expect(bound.y).toBeCloseTo(9.25)
+    expect(b.decode(c, buf).y).toBeCloseTo(9.25)
+    // Other keys untouched.
+    expect(b.decode(c, buf).x).toBeCloseTo(1)
+    expect(b.decode(c, buf).z).toBeCloseTo(3)
+  })
+
+  it('bound: honours base offset on writes', () => {
+    const buf = new Uint8Array(c.s + 4)
+    b.encode(c, { x: 10, y: 20, z: 30 }, buf, 4)
+    const bound = L.bind(buf, 4)
+    bound.x = 99
+    expect(b.decode(c, buf.subarray(4)).x).toBeCloseTo(99)
+  })
+
+  it('bound: big-endian struct gets/sets the right wire bytes', () => {
+    const cBe = b.typed.struct(['a', 'b'], Uint16Array, false)
+    const buf = b.encode(cBe, { a: 0x1234, b: 0xabcd })
+    expect(Array.from(buf)).toEqual([0x12, 0x34, 0xab, 0xcd])
+    const bound = b.lens(cBe).bind(buf)
+    expect(bound.a).toBe(0x1234)
+    bound.b = 0x0102
+    expect(Array.from(buf)).toEqual([0x12, 0x34, 0x01, 0x02])
+  })
+
+  it('bound: parent $write replaces all keys; bound view is a snapshot — re-bind to refresh', () => {
+    const buf = b.encode(c, { x: 1, y: 2, z: 3 })
+    const bound = L.bind(buf)
+    bound.$write({ x: 9, y: 8, z: 7 })
+    expect(L.bind(buf)).toMatchObject({ x: 9, y: 8, z: 7 })
+  })
+})
+
+describe('lens: typed.array (sized)', () => {
+  const c = b.typed.array(Uint32Array, 4, true)
+  const L = b.lens(c)
+
+  it('unbound: static length + whole-array $read/$write/$slice', () => {
+    expect(L.length).toBe(4)
+    expect(L.$size).toBe(16)
+    expect(L.$offset).toBe(0)
+    const buf = b.encode(c, new Uint32Array([10, 20, 30, 40]))
+    expect([...L.$read(buf)]).toEqual([10, 20, 30, 40])
+    L.$write(buf, new Uint32Array([1, 2, 3, 4]))
+    expect([...b.decode(c, buf)]).toEqual([1, 2, 3, 4])
+  })
+
+  it('bound: length + $read returns the decoded TypedArray', () => {
+    const buf = b.encode(c, new Uint32Array([5, 6, 7, 8]))
+    const bound = L.bind(buf)
+    expect(bound.length).toBe(4)
+    expect([...bound.$read()]).toEqual([5, 6, 7, 8])
+  })
+
+  it('honours base offset', () => {
+    const buf = new Uint8Array(c.s + 2)
+    b.encode(c, new Uint32Array([1, 2, 3, 4]), buf, 2)
+    expect([...L.$read(buf, 2)]).toEqual([1, 2, 3, 4])
+  })
+
+  it('typed.array nested in a struct: drills via struct.field.$read', () => {
+    const cs = b.struct({ hdr: b.u8(), data: b.typed.array(Float32Array, 3) })
+    const Ls = b.lens(cs)
+    const buf = b.encode(cs, { hdr: 7, data: new Float32Array([1, 2, 3]) })
+    expect(Ls.data.length).toBe(3)
+    expect([...Ls.data.$read(buf)]).toEqual([1, 2, 3])
+  })
+})
+
 describe('lens: tagged.fixed', () => {
   // Literal-tagged: discriminator (tag-index) is a separate byte written before the variant struct.
   const lit = b.tagged.fixed('kind', [

@@ -244,6 +244,12 @@ const visit = (c: L.Codec.Type<any>, r: L.Codec.Reader, path: Path, out: layout.
 // pushes the partial node with whatever children were accumulated so far.
 
 const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap[K]> } = {
+  'typed.array': (cc, r, path, kids, start) => {
+    return leaf(cc, r, path, kids, start)
+  },
+  'typed.struct': (cc, r, path, kids, start) => {
+    return leaf(cc, r, path, kids, start)
+  },
   literal: (cc, r, path, kids) => {
     return visit(cc.shape.value, r, path, kids)
   },
@@ -251,6 +257,9 @@ const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap
     return visit(cc.shape.inner, r, path, kids)
   },
   lazy: (cc, r, path, kids) => {
+    return visit(cc.shape.inner, r, path, kids)
+  },
+  transform: (cc, r, path, kids) => {
     return visit(cc.shape.inner, r, path, kids)
   },
   struct: (cc, r, path, kids) => {

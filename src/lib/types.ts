@@ -30,6 +30,9 @@ export type ShapeCodecKindMap = {
   tagged: C.tagged.Codec
   constant: C.constant.Codec
   literal: C.literal.Codec
+  transform: C.transform.Codec
+  'typed.array': C.typed.array.Sized
+  'typed.struct': C.typed.struct.Codec
 }
 
 export type ShapeCodecKinds = ShapeCodecKindMap[keyof ShapeCodecKindMap]
@@ -46,6 +49,9 @@ export type ShapeKindMap = {
   tagged: C.tagged.Shape<any, any[]>
   constant: C.constant.Shape
   literal: C.literal.Shape
+  transform: C.transform.Shape
+  'typed.array': C.typed.array.Shape
+  'typed.struct': C.typed.struct.Shape
 }
 export type ShapeKinds = ShapeKindMap[keyof ShapeKindMap]
 

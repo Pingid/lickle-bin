@@ -277,6 +277,46 @@ export const lens: {
           if (!L.is.sized(c)) throw new Error('lens: tagged codec must be sized')
           buildTaggedUnion(node, o, c.shape as any)
           break
+        case 'typed.struct': {
+          const { constructor: Ctor, le, keys } = c.shape as L.typed.struct.Shape['shape']
+          const bpe = Ctor.BYTES_PER_ELEMENT
+          const needsSwap = HOST_LE !== le && bpe > 1
+          // Bind: allocate the TypedArray once, expose each key as a getter/setter that
+          // indexes directly into it. Setters copy the affected element back to `buf`.
+          node.bind = (buf: Uint8Array, base = 0) => {
+            const start = startOf(o, buf, base)
+            const arr = tyView(Ctor, le, bpe, buf, start, keys.length)
+            const u8 = new Uint8Array(arr.buffer)
+            const bound: any = {}
+            for (let i = 0; i < keys.length; i++) {
+              const idx = i
+              const slot = u8.subarray(idx * bpe, (idx + 1) * bpe)
+              const off = start + idx * bpe
+              Object.defineProperty(bound, keys[idx]!, {
+                enumerable: true,
+                get: () => arr[idx],
+                set: (v) => {
+                  arr[idx] = v
+                  if (needsSwap) {
+                    const tmp = new Uint8Array(slot)
+                    swap(tmp, bpe)
+                    buf.set(tmp, off)
+                  } else buf.set(slot, off)
+                  invalidate(buf, off, off + bpe)
+                },
+              })
+            }
+            return bound
+          }
+          break
+        }
+        case 'typed.array': {
+          if (L.is.sized(c)) {
+            const { constructor: Ctor } = c.shape as L.typed.array.Shape['shape']
+            node.length = c.s / Ctor.BYTES_PER_ELEMENT
+          }
+          break
+        }
       }
     }
     // Attach `bind` last; for list, wrap the existing iteration-helper bind
@@ -366,6 +406,8 @@ export declare namespace lens {
     | L.tagged.Shape<any, any[]>
     | L.padded.Shape
     | L.framed.Shape
+    | (L.typed.array.Shape & L.Codec.Size)
+    | (L.typed.struct.Shape & L.Codec.Size)
 
   // Composite-shape type augmentations. Discriminated by `label` so TS does one `infer K` + one indexed access
   type ExtraMap<X> = {
@@ -376,6 +418,8 @@ export declare namespace lens {
     tagged: X extends L.tagged.Sized<infer K, infer V> ? UnionTagged<K, V> : LeafX<X>
     list: {}
     lazy: X extends L.lazy.Shape<infer C> ? Extra<C> : LeafX<X>
+    'typed.array': X extends L.Codec.Size ? { readonly length: number } : {}
+    'typed.struct': {}
   }
   type Extra<X> = X extends { label: infer K extends keyof ExtraMap<X> } ? ExtraMap<X>[K] : LeafX<X>
   type LeafX<X> =
@@ -425,6 +469,8 @@ export declare namespace lens {
     tagged: X extends L.tagged.Sized<infer K, infer V> ? BoundUnionTagged<K, V> : BoundLeafX<X>
     list: X extends L.list.Shape<infer I> ? BoundList<I> : BoundLeafX<X>
     lazy: X extends L.lazy.Shape<infer C> ? BoundExtra<C> : BoundLeafX<X>
+    'typed.array': X extends L.Codec.Size ? { readonly length: number } : BoundLeafX<X>
+    'typed.struct': X extends L.typed.struct.Shape<infer Key> ? { [K in Key[number]]: number } : BoundLeafX<X>
   }
 
   type BoundExtra<X> = X extends { label: infer K extends keyof BoundExtraMap<X> } ? BoundExtraMap<X>[K] : BoundLeafX<X>
@@ -479,5 +525,30 @@ const LenseShapes = new Set<lens.Lensable['label']>([
   'tagged',
   'padded',
   'framed',
+  'typed.array',
+  'typed.struct',
 ])
 const isLenseShape = (shape: any): shape is lens.Lensable => LenseShapes.has(shape.label)
+
+// ---------------- Typed-array helpers ----------------
+//
+// For `typed.array` / `typed.struct` lenses we read/write through a TypedArray
+// over a fresh `ArrayBuffer` (sliced from `buf.buffer`). The slice guarantees
+// the alignment that `new Ctor(ab)` requires, and lets us byte-swap in place
+// when host endianness differs from the wire.
+const HOST_LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
+const swap = (b: Uint8Array, n: number) => {
+  for (let i = 0; i < b.length; i += n)
+    for (let j = 0, k = n - 1; j < k; j++, k--) {
+      const t = b[i + j]!
+      b[i + j] = b[i + k]!
+      b[i + k] = t
+    }
+}
+
+/** Slice `len` elements out of `buf` at byte offset `start` into a fresh TypedArray. */
+const tyView = (Ctor: any, le: boolean, bpe: number, buf: Uint8Array, start: number, len: number): any => {
+  const ab = buf.buffer.slice(buf.byteOffset + start, buf.byteOffset + start + len * bpe)
+  if (HOST_LE !== le && bpe > 1) swap(new Uint8Array(ab), bpe)
+  return new Ctor(ab)
+}

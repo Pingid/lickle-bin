@@ -221,3 +221,48 @@ export const fallback = <B extends L.Codec.Type<any>>(inner: B, value: L.Codec.D
     }
   },
 })
+
+/**
+ * Transforms the decoded output of a codec, and maps the input back for encoding.
+ * Inherits the size (`s`) of the inner codec if it is statically sized.
+ */
+export const transform: {
+  <I_D, I_E, O_D, O_E = O_D>(
+    inner: L.Codec.Type<I_D, I_E> & L.Codec.NoBounds,
+    decode: (val: I_D) => O_D,
+    encode: (val: O_E) => I_E,
+  ): transform.Codec<O_D, O_E, L.Codec.Unframed<I_D, I_E>> & L.Codec.NoBounds
+  <I_D, I_E, O_D, O_E = O_D, S extends number = number>(
+    inner: L.Codec.Sized<I_D, I_E, S>,
+    decode: (val: I_D) => O_D,
+    encode: (val: O_E) => I_E,
+  ): transform.Codec<O_D, O_E, L.Codec.Sized<I_D, I_E, S>>
+  <I_D, I_E, O_D, O_E = O_D>(
+    inner: L.Codec.Type<I_D, I_E>,
+    decode: (val: I_D) => O_D,
+    encode: (val: O_E) => I_E,
+  ): transform.Codec<O_D, O_E, L.Codec.Type<I_D, I_E>>
+} = (inner: L.Codec.Type<any, any>, decode: (val: any) => any, encode: (val: any) => any) => {
+  const c: transform.Codec<any, any, any> & { s?: number } = {
+    label: 'transform',
+    shape: { inner },
+    e: (w: L.Codec.Writer, v) => inner.e(w, encode(v)),
+    d: (r: L.Codec.Reader) => decode(inner.d(r)),
+  }
+  if (L.is.sized(inner)) c.s = inner.s
+  return c as any
+}
+
+export declare namespace transform {
+  export type Shape<C extends L.Codec.Type<any, any> = L.Codec.Type<any, any>> = L.Codec.Shape<
+    'transform',
+    { inner: C }
+  >
+
+  export type Codec<D = any, E = D, Inner extends L.Codec.Type<any, any> = L.Codec.Type<any, any>> = L.Codec.Type<
+    D,
+    E
+  > &
+    Shape<Inner> &
+    (Inner extends L.Codec.Size<infer S> ? L.Codec.Size<S> : {})
+}

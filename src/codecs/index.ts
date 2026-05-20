@@ -1,6 +1,6 @@
+export * as typed from './typed/index.js'
 export * from './scalar.js'
 export * from './string.js'
 export * from './composite.js'
 export * from './wrap.js'
 export * from './union.js'
-export * from './typed.js'

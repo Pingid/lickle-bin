@@ -76,7 +76,7 @@ describe('length-prefix overflow', () => {
     expect(() => b.encode(c, big)).toThrow(RangeError)
   })
   it('bytes: throws when payload length exceeds length codec range', () => {
-    const c = b.framed(b.typed(Uint8Array), { length: b.u8() })
+    const c = b.framed(b.typed.array(Uint8Array), { length: b.u8() })
     expect(() => b.encode(c, new Uint8Array(256))).toThrow(RangeError)
   })
   it('utf8: throws when encoded length exceeds length codec range', () => {
@@ -111,22 +111,22 @@ describe('bool', () => {
 
 describe('bytes', () => {
   it('dynamic: empty and non-empty', () => {
-    expect(rt(b.framed(b.typed(Uint8Array)), new Uint8Array())).toEqual(new Uint8Array())
+    expect(rt(b.framed(b.typed.array(Uint8Array)), new Uint8Array())).toEqual(new Uint8Array())
     const v = new Uint8Array([1, 2, 3, 255, 0, 128])
-    expect(rt(b.framed(b.typed(Uint8Array)), v)).toEqual(v)
+    expect(rt(b.framed(b.typed.array(Uint8Array)), v)).toEqual(v)
   })
   it('fixed: exact length', () => {
-    const c = b.sized(b.typed(Uint8Array), 4)
+    const c = b.sized(b.typed.array(Uint8Array), 4)
     const v = new Uint8Array([10, 20, 30, 40])
     expect(rt(c, v)).toEqual(v)
   })
   it('fixed: throws on length mismatch without pad', () => {
-    const c = b.sized(b.typed(Uint8Array), 4)
+    const c = b.sized(b.typed.array(Uint8Array), 4)
     expect(() => b.encode(c, new Uint8Array([1, 2]))).toThrow(RangeError)
     expect(() => b.encode(c, new Uint8Array([1, 2, 3, 4, 5]))).toThrow(RangeError)
   })
   it('fixed: pads shorter input when pad is set', () => {
-    const c = b.padded(b.typed(Uint8Array), 4)
+    const c = b.padded(b.typed.array(Uint8Array), 4)
     expect(b.encode(c, new Uint8Array([1, 2]))).toEqual(new Uint8Array([1, 2, 0, 0]))
   })
 })
@@ -580,7 +580,7 @@ describe('flexibility extras', () => {
     expect(b.decode(c, out)).toEqual([1, 2, 3])
   })
   it('bytes supports custom length codec', () => {
-    const c = b.framed(b.typed(Uint8Array), { length: b.u16() })
+    const c = b.framed(b.typed.array(Uint8Array), { length: b.u16() })
     const v = new Uint8Array([0xaa, 0xbb])
     const out = b.encode(c, v)
     expect(out).toEqual(new Uint8Array([0, 2, 0xaa, 0xbb]))

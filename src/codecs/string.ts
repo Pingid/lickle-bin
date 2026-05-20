@@ -1,4 +1,9 @@
+import { transform, framed } from './wrap.js'
+import * as typed from './typed/index.js'
 import * as L from '../lib/index.js'
+
+/** Length-prefixed byte slice */
+export const bytes = (p?: L.LenOpt) => framed(typed.array(Uint8Array), p)
 
 /** Raw UTF-8 string codec without a length prefix; decode consumes all remaining bytes in the frame. */
 export const rawUtf8 = (): L.Codec.Unframed<string> => L._utf8
@@ -20,3 +25,25 @@ export const cstr = (): L.Codec.Label<'cstr', L.Codec.Unframed<string>> => ({
 })
 
 const NUL = /\0+$/
+
+export const rawUtf16 = () =>
+  transform(
+    typed.array(Uint16Array),
+    (arr) => String.fromCharCode(...arr),
+    (str) => {
+      const arr = new Uint16Array(str.length)
+      for (let i = 0; i < str.length; i++) arr[i] = str.charCodeAt(i)
+      return arr
+    },
+  )
+
+export const utf16 = (p?: L.LenOpt) =>
+  transform(
+    framed(typed.array(Uint16Array), p),
+    (arr) => String.fromCharCode(...arr),
+    (str) => {
+      const arr = new Uint16Array(str.length)
+      for (let i = 0; i < str.length; i++) arr[i] = str.charCodeAt(i)
+      return arr
+    },
+  )

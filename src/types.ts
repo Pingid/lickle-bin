@@ -30,6 +30,8 @@ export declare namespace Codec {
   // ---------------- Flags ----------------
   /** Marker for codecs whose encoded length is statically known (`s` bytes). */
   export type Size<S extends number = number> = { s: S }
+  /** Marker for codecs whose encoded length is aligned to a byte boundary. */
+  export type Aligned<S extends number = number> = { aligned: S }
   /** Marker for struct fields that may be omitted on encode (produced by `optional`). */
   export type Optional = { optional: true }
   /** Marker for codecs that decode all remaining bytes in the frame. */

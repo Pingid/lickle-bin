@@ -211,14 +211,14 @@ export type UnionTests = Assert<
 // 6. Typed-array codecs
 // =============================================================================
 const ta = {
-  u8: b.typed(Uint8Array),
-  i32: b.typed(Int32Array, true),
-  f64: b.typed(Float64Array),
-  bi64: b.typed(BigInt64Array),
+  u8: b.typed.array(Uint8Array),
+  i32: b.typed.array(Int32Array, undefined, true),
+  f64: b.typed.array(Float64Array),
+  bi64: b.typed.array(BigInt64Array),
 }
 
 // `Uint8Array` etc. are generic over their backing buffer in modern lib.dom.
-// `InstanceType<Ctor>` matches what `b.typed(Ctor)` actually decodes to.
+// `InstanceType<Ctor>` matches what `b.typed.array(Ctor)` actually decodes to.
 export type TypedArrayTests = Assert<
   | match.Sym<typeof ta.u8, InstanceType<typeof Uint8Array>>
   | match.Sym<typeof ta.i32, InstanceType<typeof Int32Array>>
@@ -267,7 +267,7 @@ const sz = {
   ]),
   unionKeyed: b.keyed({ a: b.u8(), b: b.utf8() }),
   // typed arrays are greedy (no static size)
-  typedU8: b.typed(Uint8Array),
+  typedU8: b.typed.array(Uint8Array),
 }
 
 // Composites of sized members → sized.
