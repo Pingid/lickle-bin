@@ -17,8 +17,8 @@ export declare namespace typed {
     | BigInt64ArrayConstructor
     | BigUint64ArrayConstructor
 
-  export type Shape<A extends Constructor> = L.codec.Shape<'typed', { constructor: A; le: boolean }>
-  export type Codec<A extends Constructor> = Shape<A> & L.codec.Unframed<InstanceType<A>>
+  export type Shape<A extends Constructor> = L.Codec.Shape<'typed', { constructor: A; le: boolean }>
+  export type Codec<A extends Constructor> = Shape<A> & L.Codec.Unframed<InstanceType<A>>
 }
 
 /**

@@ -1,7 +1,7 @@
 import { it, describe, expect } from 'vitest'
 import * as b from '../src/index.js'
 
-const rt = <T>(c: b.codec.Type<T>, v: T) => b.decode(c, b.encode(c, v))
+const rt = <T>(c: b.Codec.Type<T>, v: T) => b.decode(c, b.encode(c, v))
 
 describe('numeric boundaries', () => {
   it('uint min/max', () => {
@@ -316,7 +316,7 @@ describe('union.padded (keyed, sized)', () => {
   })
 
   it('throws at construction on too many variants for the tag codec', () => {
-    const tooMany: Record<string, b.codec.Type<number>> = {}
+    const tooMany: Record<string, b.Codec.Type<number>> = {}
     for (let i = 0; i < 257; i++) tooMany[`v${i}`] = b.u8()
     expect(() => b.union.fixed(tooMany as any)).toThrow(/exceeds tag codec range/)
   })
@@ -529,7 +529,7 @@ describe('read/write helpers', () => {
 describe('lazy', () => {
   it('round-trips a recursive tree', () => {
     type Tree = { v: number; c: Tree[] }
-    const tree: b.codec.Type<Tree> = b.lazy(() => b.struct({ v: b.u32(), c: b.list(tree) }))
+    const tree: b.Codec.Type<Tree> = b.lazy(() => b.struct({ v: b.u32(), c: b.list(tree) }))
     const v: Tree = {
       v: 1,
       c: [
@@ -542,8 +542,8 @@ describe('lazy', () => {
   it('supports mutually recursive schemas', () => {
     type A = { tag: 'a'; b?: B | undefined }
     type B = { tag: 'b'; a?: A | undefined }
-    const a: b.codec.Type<A> = b.lazy(() => b.struct({ tag: b.literal('a' as const), b: b.optional(bRef) }))
-    const bRef: b.codec.Type<B> = b.lazy(() => b.struct({ tag: b.literal('b' as const), a: b.optional(a) }))
+    const a: b.Codec.Type<A> = b.lazy(() => b.struct({ tag: b.literal('a' as const), b: b.optional(bRef) }))
+    const bRef: b.Codec.Type<B> = b.lazy(() => b.struct({ tag: b.literal('b' as const), a: b.optional(a) }))
     const v: A = { tag: 'a', b: { tag: 'b', a: { tag: 'a' } } }
     expect(rt(a, v)).toEqual(v)
   })

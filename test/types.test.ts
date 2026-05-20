@@ -10,11 +10,11 @@ type Both<A, B> = A extends true ? (B extends true ? true : false) : false
 
 namespace match {
   /** Symmetric Decodable is the same as Encodable and equals T */
-  export type Sym<Codec, T> = Both<Eq<b.codec.Decoded<Codec>, T>, Eq<b.codec.Encodable<Codec>, T>>
+  export type Sym<Codec, T> = Both<Eq<b.Codec.Decoded<Codec>, T>, Eq<b.Codec.Encodable<Codec>, T>>
   /** Codec is dynamic if it is not sized */
-  export type Dyn<Codec> = Codec extends b.codec.Sized<any, any, any> ? false : true
+  export type Dyn<Codec> = Codec extends b.Codec.Sized<any, any, any> ? false : true
   /** Codec is sized if it has a statically-known byte size */
-  export type Sz<Codec, N extends number = number> = Codec extends b.codec.Sized<any, any, N> ? true : false
+  export type Sz<Codec, N extends number = number> = Codec extends b.Codec.Sized<any, any, N> ? true : false
   /** Function return type is equal to the expected type */
   export type Return<F extends (...args: any[]) => any, T> = Eq<ReturnType<F>, T>
   /** Function parameter types are equal to the expected types */
@@ -158,10 +158,7 @@ const c = {
   array: b.array(b.u32(), 4),
 
   intersectOverride: b.intersect(b.struct({ a: b.u8() }), b.struct({ a: b.u32() })),
-  intersectOptional: b.intersect(
-    b.struct({ a: b.u8() }),
-    b.fields(b.struct({ b: b.u32() }), { optional: ['b'] }),
-  ),
+  intersectOptional: b.intersect(b.struct({ a: b.u8() }), b.fields(b.struct({ b: b.u32() }), { optional: ['b'] })),
   intersectVariadic: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() }), b.struct({ c: b.utf8() })),
   intersectVariadicSized: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() }), b.struct({ c: b.f32() })),
 }
@@ -233,7 +230,7 @@ export type TypedArrayTests = Assert<
 // 7. Sizedness propagation — composites of sized members carry a static `s`
 // =============================================================================
 // `Sized<D, E, S>` adds `{ s: S }`; check via subtype of `Sized<any, any, any>`.
-type Sz<C> = C extends b.codec.Sized<any, any, any> ? true : false
+type Sz<C> = C extends b.Codec.Sized<any, any, any> ? true : false
 
 const sz = {
   // scalars
@@ -421,14 +418,11 @@ describe('inference: end-to-end roundtrip', () => {
     ]),
     keyed: b.union({ a: b.u8(), b: b.utf8() }),
     // intersect
-    inter: b.intersect(
-      b.struct({ a: b.utf8() }),
-      b.fields(b.struct({ b: b.utf8() }), { optional: ['b'] }),
-    ),
+    inter: b.intersect(b.struct({ a: b.utf8() }), b.fields(b.struct({ b: b.utf8() }), { optional: ['b'] })),
   })
 
   it('encodes and decodes a fully populated value', () => {
-    const value: b.codec.Decoded<typeof sink> = {
+    const value: b.Codec.Decoded<typeof sink> = {
       u8: 10,
       u16: 10,
       u32: 10,
@@ -457,7 +451,7 @@ describe('inference: end-to-end roundtrip', () => {
   })
 
   it('round-trips with optional/nullable absent', () => {
-    const value: b.codec.Decoded<typeof sink> = {
+    const value: b.Codec.Decoded<typeof sink> = {
       u8: 0,
       u16: 0,
       u32: 0,

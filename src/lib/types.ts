@@ -1,5 +1,5 @@
 import * as C from '../codecs/index.js'
-import type { codec } from '../types.js'
+import type { Codec } from '../types.js'
 
 export type ScalarCodecKindMap = {
   bool: C.bool.Codec
@@ -54,24 +54,24 @@ export type Compute<T> = { [K in keyof T]: T[K] } & {}
 export type Intersect<U> = (U extends any ? (k: U) => void : never) extends (k: infer I) => void ? I : never
 export type As<T, A> = T extends A ? T : never
 
-export type RecordCodec = Record<string, codec.Type<any>>
-export type RecordSized = Record<string, codec.Sized<any>>
-export type RecordTagged<K extends string> = Record<K, codec.Literal<any>>
+export type RecordCodec = Record<string, Codec.Type<any> & Codec.Label<string, any>>
+export type RecordSized = Record<string, Codec.Sized<any>>
+export type RecordTagged<K extends string> = Record<K, Codec.Literal<any>>
 
-export type BoundedRecord<S> = { [K in keyof S]: codec.Bounded<S[K]> }
+export type BoundedRecord<S> = { [K in keyof S]: Codec.Bounded<S[K]> }
 
-export type DecodedRecord<S> = [Extract<S[keyof S], codec.Optional>] extends [never]
-  ? { -readonly [K in keyof S]: codec.Decoded<S[K]> }
+export type DecodedRecord<S> = [Extract<S[keyof S], Codec.Optional>] extends [never]
+  ? { -readonly [K in keyof S]: Codec.Decoded<S[K]> }
   : Compute<
-      { -readonly [K in keyof S as S[K] extends codec.Optional ? K : never]?: codec.Decoded<S[K]> } & {
-        -readonly [K in keyof S as S[K] extends codec.Optional ? never : K]: codec.Decoded<S[K]>
+      { -readonly [K in keyof S as S[K] extends Codec.Optional ? K : never]?: Codec.Decoded<S[K]> } & {
+        -readonly [K in keyof S as S[K] extends Codec.Optional ? never : K]: Codec.Decoded<S[K]>
       }
     >
 
-export type EncodableRecord<S> = [Extract<S[keyof S], codec.Optional>] extends [never]
-  ? { -readonly [K in keyof S]: codec.Encodable<S[K]> }
+export type EncodableRecord<S> = [Extract<S[keyof S], Codec.Optional>] extends [never]
+  ? { -readonly [K in keyof S]: Codec.Encodable<S[K]> }
   : Compute<
-      { -readonly [K in keyof S as S[K] extends codec.Optional ? K : never]?: codec.Encodable<S[K]> } & {
-        -readonly [K in keyof S as S[K] extends codec.Optional ? never : K]: codec.Encodable<S[K]>
+      { -readonly [K in keyof S as S[K] extends Codec.Optional ? K : never]?: Codec.Encodable<S[K]> } & {
+        -readonly [K in keyof S as S[K] extends Codec.Optional ? never : K]: Codec.Encodable<S[K]>
       }
     >

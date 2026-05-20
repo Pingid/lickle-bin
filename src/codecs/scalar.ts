@@ -86,11 +86,11 @@ export const varint: {
 } = (): varint.Codec => L._varint
 
 export declare namespace varint {
-  export type Codec<D extends number = number, E = D> = L.codec.Label<'varint', L.codec.Type<D, E>>
+  export type Codec<D extends number = number, E = D> = L.Codec.Label<'varint', L.Codec.Type<D, E>>
 }
 
 // ---------------- Helper types ----------------
-type Scalar<N extends string, S extends number = number, V = number> = L.codec.Label<N, L.codec.Sized<V, V, S>>
+type Scalar<N extends string, S extends number = number, V = number> = L.Codec.Label<N, L.Codec.Sized<V, V, S>>
 
 type MakeScalar<N extends string, S extends number = number, V = number> = {
   /** Fixed-size scalar `L.codec.Sized<Decoded, Encodable, Size>` */

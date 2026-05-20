@@ -1,4 +1,4 @@
-export declare namespace codec {
+export declare namespace Codec {
   export interface Writer {
     dv: DataView
     buf: Uint8Array
@@ -23,9 +23,9 @@ export declare namespace codec {
 
   // ---------------- Inference ----------------
   /** Extracts the decoded value type from a `Codec`. */
-  export type Decoded<T> = T extends codec.Type<infer D, any> ? D : never
+  export type Decoded<T> = T extends Codec.Type<infer D, any> ? D : never
   /** Extracts the encodable input type from a `Codec`. */
-  export type Encodable<T> = T extends codec.Type<any, infer E> ? E : never
+  export type Encodable<T> = T extends Codec.Type<any, infer E> ? E : never
 
   // ---------------- Flags ----------------
   /** Marker for codecs whose encoded length is statically known (`s` bytes). */
@@ -41,13 +41,13 @@ export declare namespace codec {
 
   // ---------------- Codec families ----------------
   /** Codec with a statically-known byte size `S`. */
-  export type Sized<D, E = D, S extends number = number> = Size<S> & codec.Type<D, E>
+  export type Sized<D, E = D, S extends number = number> = Size<S> & Codec.Type<D, E>
   /** Codec that always decodes to a fixed value. */
   export type Constant<V, S extends number = number> = { value: V } & Sized<V, V, S>
   /** Zero-byte codec that always decodes to a fixed value. */
   export type Literal<V> = Constant<V, 0>
   /** Greedy codec that decodes all remaining bytes in the frame. */
-  export type Unframed<D, E = D> = NoBounds & codec.Type<D, E>
+  export type Unframed<D, E = D> = NoBounds & Codec.Type<D, E>
 
   /** Labeled codec. */
   export type Label<K extends string, C> = Labeled<K> & C
@@ -58,5 +58,5 @@ export declare namespace codec {
     : C
 
   /** Helper type to filter out codecs with a `shape` property */
-  export type NoShape<T> = T extends codec.Type<any> & { shape?: undefined } ? T : never
+  export type NoShape<T> = T extends Codec.Type<any> & { shape?: undefined } ? T : never
 }

@@ -1,7 +1,7 @@
 import * as L from '../lib/index.js'
 
 /** Raw UTF-8 string codec without a length prefix; decode consumes all remaining bytes in the frame. */
-export const rawUtf8 = (): L.codec.Unframed<string> => L._utf8
+export const rawUtf8 = (): L.Codec.Unframed<string> => L._utf8
 
 /**
  * Length-prefixed UTF-8 string codec; defaults to a `varint` length, override via `{ length }`.
@@ -12,7 +12,7 @@ export const rawUtf8 = (): L.codec.Unframed<string> => L._utf8
 export const utf8 = (p?: L.LenOpt) => L._lpUtf8(p?.length ?? L._varint)
 
 /** UTF-8 string codec that strips trailing NUL bytes on decode; pair with `sized`/`padded` for C-style fixed slots. */
-export const cstr = (): L.codec.Label<'cstr', L.codec.Unframed<string>> => ({
+export const cstr = (): L.Codec.Label<'cstr', L.Codec.Unframed<string>> => ({
   label: 'cstr',
   unbounded: true,
   e: L._utf8.e,

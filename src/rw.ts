@@ -1,9 +1,9 @@
-import { codec } from './types.js'
+import { Codec } from './types.js'
 import { is } from './lib/index.js'
 
 export declare namespace io {
   /** Writer that owns its buffer and exposes `flush()` to return the written bytes. */
-  export type Writer = codec.Writer & { flush: () => Uint8Array }
+  export type Writer = Codec.Writer & { flush: () => Uint8Array }
 
   /** Options accepted by `reader`, `writer`, `encode`, `decode`. */
   export type Options = {
@@ -15,7 +15,7 @@ export declare namespace io {
 }
 
 /** Returns the encoded byte length of `value` without retaining the encoded bytes. */
-export function measure<T>(codec: codec.Type<T>, value: T): number {
+export function measure<T>(codec: Codec.Type<T>, value: T): number {
   if (is.sized(codec)) return codec.s
   const w = writer()
   codec.e(w, value)
@@ -23,12 +23,12 @@ export function measure<T>(codec: codec.Type<T>, value: T): number {
 }
 
 /** Encodes `value` and returns the bytes. With no target, allocates. */
-export function encode<T>(codec: codec.Type<T>, value: T): Uint8Array
+export function encode<T>(codec: Codec.Type<T>, value: T): Uint8Array
 /** Encodes `value` into `into` at `offset` and returns a subarray view of the written bytes. */
-export function encode<T>(codec: codec.Type<T>, value: T, into: Uint8Array, offset?: number): Uint8Array
-export function encode<T>(codec: codec.Type<T>, value: T, into?: Uint8Array, offset = 0): Uint8Array {
+export function encode<T>(codec: Codec.Type<T>, value: T, into: Uint8Array, offset?: number): Uint8Array
+export function encode<T>(codec: Codec.Type<T>, value: T, into?: Uint8Array, offset = 0): Uint8Array {
   if (into) {
-    const w: codec.Writer = {
+    const w: Codec.Writer = {
       buf: into,
       dv: new DataView(into.buffer, into.byteOffset, into.byteLength),
       pos: offset,
@@ -49,25 +49,25 @@ export function encode<T>(codec: codec.Type<T>, value: T, into?: Uint8Array, off
 }
 
 /** Decodes one value from `buf`. */
-export function decode<T>(codec: codec.Type<T>, buf: Uint8Array, opts?: io.Options): T
+export function decode<T>(codec: Codec.Type<T>, buf: Uint8Array, opts?: io.Options): T
 /** Decodes one value from an existing `Reader`; the reader's `pos` is advanced. */
-export function decode<T>(codec: codec.Type<T>, r: codec.Reader): T
-export function decode<T>(codec: codec.Type<T>, src: Uint8Array | codec.Reader, opts?: io.Options): T {
+export function decode<T>(codec: Codec.Type<T>, r: Codec.Reader): T
+export function decode<T>(codec: Codec.Type<T>, src: Uint8Array | Codec.Reader, opts?: io.Options): T {
   const r = src instanceof Uint8Array ? reader(src, opts) : src
   if (is.sized(codec)) r.ensure(codec.s)
   return codec.d(r)
 }
 
 /** Writes `value` to an existing writer using `codec`; useful for stitching multiple codecs into one buffer. */
-export function write<E>(w: codec.Writer, codec: codec.Encoder<E>, value: E): void {
+export function write<E>(w: Codec.Writer, codec: Codec.Encoder<E>, value: E): void {
   return codec.e(w, value)
 }
 
 /** Decodes a sequence of codecs from an existing reader; returns a tuple of their values. */
-export function read<const A extends codec.Type<any, any>[]>(
-  r: codec.Reader,
+export function read<const A extends Codec.Type<any, any>[]>(
+  r: Codec.Reader,
   ...codecs: A
-): { [K in keyof A]: codec.Decoded<A[K]> } {
+): { [K in keyof A]: Codec.Decoded<A[K]> } {
   return codecs.map((c) => c.d(r)) as any
 }
 
@@ -103,7 +103,7 @@ export function writer(arg?: number | Uint8Array, opts?: io.Options): io.Writer 
 }
 
 /** Creates a `Reader` over `buf`. */
-export function reader(buf: Uint8Array, opts?: io.Options): codec.Reader {
+export function reader(buf: Uint8Array, opts?: io.Options): Codec.Reader {
   return {
     buf,
     dv: new DataView(buf.buffer, buf.byteOffset, buf.byteLength),
@@ -115,13 +115,13 @@ export function reader(buf: Uint8Array, opts?: io.Options): codec.Reader {
 
 const _noop = () => {}
 
-function _throwGrow(this: codec.Writer, n: number) {
+function _throwGrow(this: Codec.Writer, n: number) {
   if (this.pos + n > this.buf.length) {
     throw new RangeError(`writer: out of space (need ${n}, have ${this.buf.length - this.pos})`)
   }
 }
 
-function _growDouble(this: codec.Writer, n: number) {
+function _growDouble(this: Codec.Writer, n: number) {
   if (this.pos + n <= this.buf.length) return
   let cap = this.buf.length
   while (this.pos + n > cap) cap *= 2
@@ -141,6 +141,6 @@ function _flushSlice(this: io.Writer) {
   return this.buf.slice(0, this.pos)
 }
 
-function _checkExpected(this: codec.Reader, n: number) {
+function _checkExpected(this: Codec.Reader, n: number) {
   if (this.pos + n > this.end) throw new RangeError(`Expected ${this.pos + n} bytes, got ${this.end}`)
 }

@@ -87,7 +87,7 @@ partial(struct) wraps every field in optional, paying a 1-byte prefix per field.
 
 The TODO already notes this (#5). I'd land that — partial(s, keys?) with selective wrap is much more useful, and the existing test (test/codecs.test.ts:303) wouldn't break.
 
-9. Lens $match API is slightly off
+- [x] 9. Lens $match API is slightly off
 
 union.$match(cb) returns { $read: (buf, base?) => void } (lens.ts:202-209, 222-234). The chained .{$read} is unusual and not really doing anything — the cb has already been
 provided. Users will write L.payload.$match({ a: v => ..., b: v => ... }).$read(buf).
@@ -96,41 +96,17 @@ Cleaner: L.payload.$match(buf, { a: v => ..., b: v => ... }) (or accept a base s
 
 For the bound side, bound.payload.$match({ ... }) already runs the visit and returns void, which is fine.
 
-10. BoundList/BoundSet at(i) discrepancy
+- [x] 10. BoundList/BoundSet at(i) discrepancy
 
 Set wire-order is preserved, but BoundSet exposes no at(i) (TODO #13). Either expose it (it's just read(item, buf, offsets[i])) and document that ordering is positional, or
 document the omission. Currently it's surprising.
 
 Same file (lens.ts:472-491): the discrepancy between BoundList (has at/set) and BoundSet (no at/set, plus already no bind.set) is not flagged anywhere.
 
-11. Lens cache invalidation thrash (TODO #25)
+- [x] 11. Lens cache invalidation thrash (TODO #25)
 
 For write-heavy lens use, cache.get(buf)?.clear() on every sized write is harsh. A coarser-but-cheaper improvement: invalidate only the per-codec map at offsets that
 contain the write position. Even tracking (start, end) per cached entry would let you skip 90% of clears.
-
-12. lazy memoizes inner forever
-
-lazy() (wrap.ts:186) memoizes inner on first access with no way to reset. For a long-lived process this is fine, but if you ever want to support codecs that depend on
-runtime state, this becomes a footgun. Worth a docs note: "lazy is single-resolution; do not rely on fn being re-evaluated."
-
-13. Scalar factories that return singletons — drop the ()?
-
-Every scalar factory returns the same object (b.u8() === b.u8()). The () exists purely for generic refinement. There are a few options worth weighing:
-
-- Keep current (b.u8()). Refinement works (b.u8<0 | 1>()), but every codec construction allocates a function call.
-- Export the singleton directly (b.u8). Smaller surface, no refinement.
-- Export both: const (b.u8) and factory for refinement (b.u8Of<T>() or b.refined.u8<T>()).
-
-The current shape is fine, but the function-call indirection is slightly visible in the bench output. Worth a measurement before/after to see if it's worth keeping.
-
-14. as any density in src/codecs/scalar.ts
-
-Every export ends in as any. The type signatures are doing real work (refined overloads), but the implementations are 1-line passthroughs to internal scalars. The casts are
-unavoidable given the current public-vs-internal type split, but a generic helper:
-
-const refinable = <C>(c: C): MakeScalar<...> => (() => c) as any
-
-…would pull the cast out of 12 places into 1. Same applies to \_u8c → u8 and friends.
 
 15. Lazy<D, E> type export is duplicative with lazy.Codec
 

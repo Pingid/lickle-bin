@@ -16,12 +16,12 @@ import { struct } from './composite.js'
  */
 export const union: {
   /** Keyed dynamic-size union; variant chosen by which key is present, encoded as `tag || payload`. */
-  <V extends L.RecordCodec>(variants: V, opts?: { tag?: L.codec.Type<number> }): union.keyed.Codec<V>
+  <V extends L.RecordCodec>(variants: V, opts?: { tag?: L.Codec.Type<number> }): union.keyed.Codec<V>
   /** Tagged dynamic-size union over struct variants discriminated by a `literal`/`constant` at `key`. */
   <const K extends string, const V extends ConstantTagged<K>[]>(
     key: K,
     variants: V & L.BoundedRecord<V>,
-    opts?: { tag?: L.codec.Type<number> },
+    opts?: { tag?: L.Codec.Type<number> },
   ): union.tagged.Codec<K, V>
   /**
    * Fixed-size variant of `union`: every encoding occupies the same `tag + maxVariant.s` bytes,
@@ -29,12 +29,12 @@ export const union: {
    */
   fixed: {
     /** Keyed fixed-size union; produces a `Sized` codec with `s = tag.s + max(variant.s)`. */
-    <V extends L.RecordSized>(variants: V, opts?: { tag?: L.codec.Sized<number> }): union.keyed.Sized<V>
+    <V extends L.RecordSized>(variants: V, opts?: { tag?: L.Codec.Sized<number> }): union.keyed.Sized<V>
     /** Tagged fixed-size union; produces a `Sized` codec, padding short variants to the largest. */
-    <const K extends string, const V extends (ConstantTagged<K> & L.codec.Size)[]>(
+    <const K extends string, const V extends (ConstantTagged<K> & L.Codec.Size)[]>(
       key: K,
       variants: V,
-      opts?: { tag?: L.codec.Sized<number> },
+      opts?: { tag?: L.Codec.Sized<number> },
     ): union.tagged.Sized<K, V>
   }
 } = ((...args: any[]) =>
@@ -44,14 +44,14 @@ export const union: {
 
 export declare namespace union {
   export namespace keyed {
-    export type Shape<V extends L.RecordCodec = L.RecordCodec> = L.codec.Shape<
+    export type Shape<V extends L.RecordCodec = L.RecordCodec> = L.Codec.Shape<
       'union-keyed',
-      { variants: V; tag: L.codec.Type<number> }
+      { variants: V; tag: L.Codec.Type<number> }
     >
     export type Sized<V extends L.RecordSized = L.RecordSized> = Shape<V> &
-      L.codec.Sized<UnionKeyedTagDecoded<V>, UnionKeyedTagEncodable<V>, number>
+      L.Codec.Sized<UnionKeyedTagDecoded<V>, UnionKeyedTagEncodable<V>, number>
     export type Codec<V extends L.RecordCodec = L.RecordCodec> = Shape<V> &
-      L.codec.Type<UnionKeyedTagDecoded<V>, UnionKeyedTagEncodable<V>>
+      L.Codec.Type<UnionKeyedTagDecoded<V>, UnionKeyedTagEncodable<V>>
   }
 }
 
@@ -59,7 +59,7 @@ const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
   const keys = Object.keys(variants)
   if (!keys.length) throw new RangeError('union: at least one variant required')
 
-  const tag: L.codec.Type<number> = opts?.tag ?? L._u8c
+  const tag: L.Codec.Type<number> = opts?.tag ?? L._u8c
   const tagS = L._sz(tag)
   _assertTagRange(tag, keys.length)
   const idxOf = new Map(keys.map((k, i) => [k, i]))
@@ -68,7 +68,7 @@ const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
   const c: any = { label: 'union-keyed', shape: { variants, tag } }
 
   if (!padded) {
-    c.e = (w: L.codec.Writer, v: any) => {
+    c.e = (w: L.Codec.Writer, v: any) => {
       let chosen: string | undefined
       for (const k of keys)
         if (v[k] !== undefined) {
@@ -80,7 +80,7 @@ const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
       tag.e(w, idxOf.get(chosen)!)
       vs[chosen].e(w, v[chosen])
     }
-    c.d = (r: L.codec.Reader) => {
+    c.d = (r: L.Codec.Reader) => {
       if (tagS) r.ensure(tagS)
       const i = tag.d(r)
       if (i < 0 || i >= keys.length) {
@@ -95,7 +95,7 @@ const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
   const maxSize = _maxSized(variants)
   const total = tagS + maxSize
   c.s = total
-  c.e = (w: L.codec.Writer, v: any) => {
+  c.e = (w: L.Codec.Writer, v: any) => {
     let chosen: string | undefined
     for (const k of keys)
       if (v[k] !== undefined) {
@@ -113,7 +113,7 @@ const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
       w.pos = slotEnd
     }
   }
-  c.d = (r: L.codec.Reader) => {
+  c.d = (r: L.Codec.Reader) => {
     if (tagS) r.ensure(tagS)
     const i = tag.d(r)
     if (i < 0 || i >= keys.length) {
@@ -137,18 +137,18 @@ const _keyed = (variants: L.RecordCodec, opts: any, padded: boolean): any => {
 export declare namespace union {
   export namespace tagged {
     /** Shape descriptor for a tagged-union codec; carries the variant list and the value→idx tag codec. */
-    export type Shape<K extends string = string, V extends ConstantTagged<K>[] = ConstantTagged<K>[]> = L.codec.Shape<
+    export type Shape<K extends string = string, V extends ConstantTagged<K>[] = ConstantTagged<K>[]> = L.Codec.Shape<
       'union-tagged',
-      { variants: V; tag: L.codec.Type<any> }
+      { variants: V; tag: L.Codec.Type<any> }
     >
 
     /** Tagged-union codec; decodes to the union of its variant struct types. */
     export type Codec<K extends string = string, V extends ConstantTagged<K>[] = ConstantTagged<K>[]> = Shape<K, V> &
-      L.codec.Type<TaggedDecoded<V>, TaggedEncodable<V>>
+      L.Codec.Type<TaggedDecoded<V>, TaggedEncodable<V>>
 
     /** Fixed-size tagged union codec; sized to `tag.s + max(variant.s)`. */
     export type Sized<K extends string = string, V extends ConstantTagged<K>[] = ConstantTagged<K>[]> = Shape<K, V> &
-      L.codec.Sized<TaggedDecoded<V>, TaggedEncodable<V>, number>
+      L.Codec.Sized<TaggedDecoded<V>, TaggedEncodable<V>, number>
   }
 }
 
@@ -162,18 +162,18 @@ const _tagged = (key: string, variants: any[], opts: any, padded: boolean): any 
 
   if (!padded) {
     const dc = c as union.tagged.Codec<any, any[]>
-    dc.e = (w: L.codec.Writer, v: any) => {
+    dc.e = (w: L.Codec.Writer, v: any) => {
       const idx = byValue.get(v[key])
       if (idx === undefined) throw new RangeError(`union: unknown tag value ${JSON.stringify(v[key])}`)
       mapped[idx]!.e(w, v)
     }
-    dc.d = (r: L.codec.Reader) => mapped[peekIdx(r)]!.d(r)
+    dc.d = (r: L.Codec.Reader) => mapped[peekIdx(r)]!.d(r)
     return dc
   }
 
   const ss = c as union.tagged.Sized<any, any[]>
   ss.s = maxSize
-  ss.e = (w: L.codec.Writer, v: any) => {
+  ss.e = (w: L.Codec.Writer, v: any) => {
     const idx = byValue.get(v[key])!
     const start = w.pos
     mapped[idx]!.e(w, v)
@@ -183,7 +183,7 @@ const _tagged = (key: string, variants: any[], opts: any, padded: boolean): any 
       w.pos = end
     }
   }
-  ss.d = (r: L.codec.Reader) => {
+  ss.d = (r: L.Codec.Reader) => {
     const idx = peekIdx(r)
     return mapped[idx]!.d(r)
   }
@@ -197,8 +197,8 @@ const _collectVariants = (key: string, variants: any[], opts: any, padded: boole
   const idxC = opts?.tag ?? L._u8c
   const litTagS = L._sz(idxC)
   const tagCodec = {
-    e: (w: L.codec.Writer, v: any) => idxC.e(w, byValue.get(v)!),
-    d: (r: L.codec.Reader) => byIdx[idxC.d(r)],
+    e: (w: L.Codec.Writer, v: any) => idxC.e(w, byValue.get(v)!),
+    d: (r: L.Codec.Reader) => byIdx[idxC.d(r)],
   }
   if (L.is.sized(idxC)) (tagCodec as any).s = idxC.s
 
@@ -248,7 +248,7 @@ const _collectVariants = (key: string, variants: any[], opts: any, padded: boole
   }
 
   const constInner = mapped[0].shape[key]?.shape?.inner
-  const constDec = (r: L.codec.Reader) => {
+  const constDec = (r: L.Codec.Reader) => {
     const v = constInner.d(r)
     const i = byValue.get(v)
     if (i === undefined || i < 0 || i >= count) {
@@ -268,8 +268,8 @@ const _collectVariants = (key: string, variants: any[], opts: any, padded: boole
 
 // ---------------- Setup helpers ----------------
 const _peak =
-  <T>(c: L.codec.Decoder<T>['d']) =>
-  (r: L.codec.Reader) => {
+  <T>(c: L.Codec.Decoder<T>['d']) =>
+  (r: L.Codec.Reader) => {
     const start = r.pos
     const v = c(r)
     r.pos = start
@@ -277,7 +277,7 @@ const _peak =
   }
 
 /** Asserts `n` variants fit in `tag`'s value range. */
-const _assertTagRange = (tag: L.codec.Type<number>, n: number) => {
+const _assertTagRange = (tag: L.Codec.Type<number>, n: number) => {
   if (n - 1 > L._lenMax(tag)) throw new RangeError(`union: ${n} variants exceeds tag codec range`)
 }
 
@@ -293,16 +293,16 @@ const _maxSized = (vs: any): number => {
 }
 
 // ---------------- Helper types ----------------
-type StructWithTag<T extends string = string, V extends L.codec.Constant<any> = L.codec.Constant<any>> = L.codec.Shape<
+type StructWithTag<T extends string = string, V extends L.Codec.Constant<any> = L.Codec.Constant<any>> = L.Codec.Shape<
   string,
   { [K in T]: V }
 >
 
-type TaggedDecoded<S extends StructWithTag[]> = { [K in keyof S]: L.codec.Decoded<S[K]> }[number]
-type TaggedEncodable<S extends StructWithTag[]> = { [K in keyof S]: L.codec.Encodable<S[K]> }[number]
+type TaggedDecoded<S extends StructWithTag[]> = { [K in keyof S]: L.Codec.Decoded<S[K]> }[number]
+type TaggedEncodable<S extends StructWithTag[]> = { [K in keyof S]: L.Codec.Encodable<S[K]> }[number]
 
-type UnionKeyedTagDecoded<V> = { [K in keyof V]: { [P in K]: L.codec.Decoded<V[K]> } }[keyof V]
-type UnionKeyedTagEncodable<V> = { [K in keyof V]: { [P in K]: L.codec.Encodable<V[K]> } }[keyof V]
+type UnionKeyedTagDecoded<V> = { [K in keyof V]: { [P in K]: L.Codec.Decoded<V[K]> } }[keyof V]
+type UnionKeyedTagEncodable<V> = { [K in keyof V]: { [P in K]: L.Codec.Encodable<V[K]> } }[keyof V]
 
-type ConstantTagged<K extends string> = L.codec.Shape<string, { [_K in K]: L.codec.Constant<any> }> &
-  L.codec.Type<any, any>
+type ConstantTagged<K extends string> = L.Codec.Shape<string, { [_K in K]: L.Codec.Constant<any> }> &
+  L.Codec.Type<any, any>

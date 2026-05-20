@@ -12,6 +12,6 @@ const u_N_ = b.union('k', [
   b.struct({ k: b.literal('i' as const), v: b.tuple(b.u8(), b.u16(), b.u32()) }),
   b.struct({ k: b.literal('j' as const), v: b.array(b.u32(), 4) }),
 ])
-type D_N_ = b.codec.Decoded<typeof u_N_>
+type D_N_ = b.Codec.Decoded<typeof u_N_>
 const v_N_: D_N_ = null as any
 void v_N_

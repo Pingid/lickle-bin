@@ -7,6 +7,6 @@ const c_N_ = b.struct({
   d: b.framed(b.list(b.struct({ k: b.utf8(), v: b.u32() }))),
   e: b.list(b.tuple(b.utf8(), b.list(b.u32()), b.struct({ z: b.u16() }))),
 })
-type D_N_ = b.codec.Decoded<typeof c_N_>
+type D_N_ = b.Codec.Decoded<typeof c_N_>
 const v_N_: D_N_ = null as any
 void v_N_
