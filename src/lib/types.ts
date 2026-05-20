@@ -51,6 +51,8 @@ export type ShapeKinds = ShapeKindMap[keyof ShapeKindMap]
 
 // ---------------- Helper types ----------------
 export type Compute<T> = { [K in keyof T]: T[K] } & {}
+export type Intersect<U> = (U extends any ? (k: U) => void : never) extends (k: infer I) => void ? I : never
+export type As<T, A> = T extends A ? T : never
 
 export type RecordCodec = Record<string, codec.Type<any>>
 export type RecordSized = Record<string, codec.Sized<any>>

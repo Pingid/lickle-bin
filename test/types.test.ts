@@ -5,8 +5,18 @@ import * as b from '../src/index.js'
 // ---------------- Type-test helpers ----------------
 type Eq<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 type Assert<T extends true> = T
-type D<C> = b.codec.Decoded<C>
-type E<C> = b.codec.Encodable<C>
+// type D<C> = b.codec.Decoded<C>
+// type E<C> = b.codec.Encodable<C>
+
+type Both<A, B> = A extends true ? (B extends true ? true : false) : false
+
+namespace match {
+  /** Symmetric Decodable is the same as Encodable and equals T */
+  export type Sym<Codec, T> = Both<Eq<b.codec.Decoded<Codec>, T>, Eq<b.codec.Encodable<Codec>, T>>
+
+  export type Return<F extends (...args: any[]) => any, T> = Eq<ReturnType<F>, T>
+  export type Params<F extends (...args: any[]) => any, T> = Eq<Parameters<F>, T>
+}
 
 // =============================================================================
 // 1. Scalars — Decoded/Encodable inference & refinement
@@ -26,23 +36,20 @@ const sc = {
   varint: b.varint(),
 }
 
-export type ScalarTests = [
-  Assert<Eq<D<typeof sc.bool>, boolean>>,
-  Assert<Eq<E<typeof sc.bool>, boolean>>,
-  Assert<Eq<D<typeof sc.u8>, number>>,
-  Assert<Eq<E<typeof sc.u8>, number>>,
-  Assert<Eq<D<typeof sc.i8>, number>>,
-  Assert<Eq<D<typeof sc.u16>, number>>,
-  Assert<Eq<D<typeof sc.i16>, number>>,
-  Assert<Eq<D<typeof sc.u32>, number>>,
-  Assert<Eq<D<typeof sc.i32>, number>>,
-  Assert<Eq<D<typeof sc.f32>, number>>,
-  Assert<Eq<D<typeof sc.f64>, number>>,
-  Assert<Eq<D<typeof sc.u64>, bigint>>,
-  Assert<Eq<E<typeof sc.u64>, bigint>>,
-  Assert<Eq<D<typeof sc.i64>, bigint>>,
-  Assert<Eq<D<typeof sc.varint>, number>>,
-]
+export type ScalarTests = Assert<
+  | match.Sym<typeof sc.bool, boolean>
+  | match.Sym<typeof sc.u8, number>
+  | match.Sym<typeof sc.i8, number>
+  | match.Sym<typeof sc.u16, number>
+  | match.Sym<typeof sc.i16, number>
+  | match.Sym<typeof sc.u32, number>
+  | match.Sym<typeof sc.i32, number>
+  | match.Sym<typeof sc.f32, number>
+  | match.Sym<typeof sc.f64, number>
+  | match.Sym<typeof sc.u64, bigint>
+  | match.Sym<typeof sc.i64, bigint>
+  | match.Sym<typeof sc.varint, number>
+>
 
 // Refined-overload check: D and E can be narrowed independently.
 const ref8 = b.u8<0 | 1>()
@@ -50,14 +57,12 @@ const ref8DE = b.u8<1 | 2>()
 const refVar = b.varint<42>()
 const refU16 = b.u16<10 | 20>(true)
 
-export type RefinedScalarTests = [
-  Assert<Eq<D<typeof ref8>, 0 | 1>>,
-  Assert<Eq<E<typeof ref8>, 0 | 1>>,
-  Assert<Eq<D<typeof ref8DE>, 1 | 2>>,
-  Assert<Eq<E<typeof ref8DE>, 1 | 2>>,
-  Assert<Eq<D<typeof refVar>, 42>>,
-  Assert<Eq<D<typeof refU16>, 10 | 20>>,
-]
+export type RefinedScalarTests = Assert<
+  | match.Sym<typeof ref8, 0 | 1>
+  | match.Sym<typeof ref8DE, 1 | 2>
+  | match.Sym<typeof refVar, 42>
+  | match.Sym<typeof refU16, 10 | 20>
+>
 
 // =============================================================================
 // 2. Strings
@@ -68,12 +73,9 @@ const st = {
   cstr: b.cstr(),
 }
 
-export type StringTests = [
-  Assert<Eq<D<typeof st.utf8>, string>>,
-  Assert<Eq<E<typeof st.utf8>, string>>,
-  Assert<Eq<D<typeof st.raw>, string>>,
-  Assert<Eq<D<typeof st.cstr>, string>>,
-]
+export type StringTests = Assert<
+  match.Sym<typeof st.utf8, string> | match.Sym<typeof st.raw, string> | match.Sym<typeof st.cstr, string>
+>
 
 // =============================================================================
 // 3. Wrappers — optional, nullable, literal, constant, sized, padded, framed, fallback, lazy
@@ -93,29 +95,24 @@ const w = {
   fb: b.fallback(b.utf8(), 'default'),
 }
 
-export type WrapTests = [
-  Assert<Eq<D<typeof w.opt>, string | undefined>>,
-  Assert<Eq<E<typeof w.opt>, string | undefined>>,
-  Assert<Eq<D<typeof w.nul>, number | null>>,
-  Assert<Eq<E<typeof w.nul>, number | null>>,
-  Assert<Eq<D<typeof w.lit>, 'a'>>,
-  Assert<Eq<E<typeof w.lit>, 'a'>>,
-  Assert<Eq<D<typeof w.litN>, 7>>,
-  Assert<Eq<D<typeof w.cst>, 255>>,
-  Assert<Eq<E<typeof w.cst>, 255>>,
-  // Without refined inner, V widens to `number`.
-  Assert<Eq<D<typeof w.cstWide>, number>>,
-  Assert<Eq<D<typeof w.szd>, string>>,
-  Assert<Eq<D<typeof w.pad>, string>>,
-  Assert<Eq<D<typeof w.frm>, string>>,
-  Assert<Eq<D<typeof w.fb>, string>>,
-]
+export type WrapTests = Assert<
+  | match.Sym<typeof w.opt, string | undefined>
+  | match.Sym<typeof w.nul, number | null>
+  | match.Sym<typeof w.lit, 'a'>
+  | match.Sym<typeof w.litN, 7>
+  | match.Sym<typeof w.cst, 255>
+  | match.Sym<typeof w.cstWide, number>
+  | match.Sym<typeof w.szd, string>
+  | match.Sym<typeof w.pad, string>
+  | match.Sym<typeof w.frm, string>
+  | match.Sym<typeof w.fb, string>
+>
 
 // Lazy — self-recursion needs an explicit annotation; verify it threads through.
 type Tree = { v: number; ch: Tree[] }
 const tree: b.Lazy<Tree, Tree> = b.lazy(() => b.struct({ v: b.u32(), ch: b.list(tree) }))
 
-export type LazyTests = [Assert<Eq<D<typeof tree>, Tree>>, Assert<Eq<E<typeof tree>, Tree>>]
+export type LazyTests = Assert<match.Sym<typeof tree, Tree>>
 
 // =============================================================================
 // 4. Composite codecs — struct, tuple, list, array, partial, intersect
@@ -133,29 +130,30 @@ const c = {
   intersect: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() })),
   intersectOverride: b.intersect(b.struct({ a: b.u8() }), b.struct({ a: b.u32() })),
   intersectOptional: b.intersect(b.struct({ a: b.u8() }), b.partial(b.struct({ b: b.u32() }))),
+
+  intersectVariadic: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() }), b.struct({ c: b.utf8() })),
+  intersectVariadicSized: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() }), b.struct({ c: b.f32() })),
 }
 
-export type CompositeTests = [
-  Assert<Eq<D<typeof c.struct>, { a: number; b: string; c?: number | undefined }>>,
-  Assert<Eq<E<typeof c.struct>, { a: number; b: string; c?: number | undefined }>>,
-  Assert<Eq<D<typeof c.structSized>, { a: number; b: number; c: boolean }>>,
-  Assert<Eq<D<typeof c.tuple>, [number, number, string]>>,
-  Assert<Eq<E<typeof c.tuple>, [number, number, string]>>,
-  Assert<Eq<D<typeof c.tupleSized>, [number, number]>>,
-  Assert<Eq<D<typeof c.list>, string[]>>,
-  Assert<Eq<E<typeof c.list>, string[]>>,
-  Assert<Eq<D<typeof c.listSized>, number[]>>,
-  Assert<Eq<D<typeof c.array>, number[] & { length: 4 }>>,
-  Assert<Eq<E<typeof c.array>, number[] & { length: 4 }>>,
-  // `partial` adds the `Optional &` flag without changing `Decoded` — fields stay non-undefined.
-  Assert<Eq<D<typeof c.partial>, { x?: number; y?: string }>>,
-  // Already-optional fields preserve their `| undefined` value type.
-  Assert<Eq<D<typeof c.partialKeepsOptional>, { x?: number; y?: string | undefined }>>,
-  Assert<Eq<D<typeof c.intersect>, { a: number; b: number }>>,
-  // `b` overrides `a` on overlap.
-  Assert<Eq<D<typeof c.intersectOverride>, { a: number }>>,
-  Assert<Eq<D<typeof c.intersectOptional>, { a: number; b?: number }>>,
-]
+export type CompositeTests = Assert<
+  | match.Sym<typeof c.struct, { a: number; b: string; c?: number | undefined }>
+  | match.Sym<typeof c.structSized, { a: number; b: number; c: boolean }>
+  | match.Sym<typeof c.tuple, [number, number, string]>
+  | match.Sym<typeof c.tupleSized, [number, number]>
+  | match.Sym<typeof c.list, string[]>
+  | match.Sym<typeof c.listSized, number[]>
+  | match.Sym<typeof c.array, number[] & { length: 4 }>
+  // `partial` adds the `Optional &` flag without changing `Decoded` — fields stay non-undefined
+  | match.Sym<typeof c.partial, { x?: number; y?: string }>
+  // Already-optional fields preserve their `| undefined` value type
+  | match.Sym<typeof c.partialKeepsOptional, { x?: number; y?: string | undefined }>
+  | match.Sym<typeof c.intersect, { a: number; b: number }>
+  // `b` overrides `a` on overlap
+  | match.Sym<typeof c.intersectOverride, { a: number }>
+  | match.Sym<typeof c.intersectOptional, { a: number; b?: number }>
+  | match.Sym<typeof c.intersectVariadic, { a: number; b: number; c: string }>
+  | match.Sym<typeof c.intersectVariadicSized, { a: number; b: number; c: number }>
+>
 
 // =============================================================================
 // 5. Unions — keyed, tagged (literal & constant tags), fixed-size variants
@@ -178,15 +176,13 @@ const u = {
   ]),
 }
 
-export type UnionTests = [
-  Assert<Eq<D<typeof u.keyed>, { a: number } | { b: string }>>,
-  Assert<Eq<E<typeof u.keyed>, { a: number } | { b: string }>>,
-  Assert<Eq<D<typeof u.keyedFixed>, { a: number } | { b: number }>>,
-  Assert<Eq<D<typeof u.taggedLit>, { k: 'a'; v: number } | { k: 'b'; v: string }>>,
-  Assert<Eq<E<typeof u.taggedLit>, { k: 'a'; v: number } | { k: 'b'; v: string }>>,
-  Assert<Eq<D<typeof u.taggedConst>, { k: 1; v: number } | { k: 2; v: number }>>,
-  Assert<Eq<D<typeof u.taggedFixedLit>, { k: 'a'; v: number } | { k: 'b'; v: number }>>,
-]
+export type UnionTests = Assert<
+  | match.Sym<typeof u.keyed, { a: number } | { b: string }>
+  | match.Sym<typeof u.keyedFixed, { a: number } | { b: number }>
+  | match.Sym<typeof u.taggedLit, { k: 'a'; v: number } | { k: 'b'; v: string }>
+  | match.Sym<typeof u.taggedConst, { k: 1; v: number } | { k: 2; v: number }>
+  | match.Sym<typeof u.taggedFixedLit, { k: 'a'; v: number } | { k: 'b'; v: number }>
+>
 
 // =============================================================================
 // 6. Typed-array codecs
@@ -200,13 +196,12 @@ const ta = {
 
 // `Uint8Array` etc. are generic over their backing buffer in modern lib.dom.
 // `InstanceType<Ctor>` matches what `b.typed(Ctor)` actually decodes to.
-export type TypedArrayTests = [
-  Assert<Eq<D<typeof ta.u8>, InstanceType<typeof Uint8Array>>>,
-  Assert<Eq<E<typeof ta.u8>, InstanceType<typeof Uint8Array>>>,
-  Assert<Eq<D<typeof ta.i32>, InstanceType<typeof Int32Array>>>,
-  Assert<Eq<D<typeof ta.f64>, InstanceType<typeof Float64Array>>>,
-  Assert<Eq<D<typeof ta.bi64>, InstanceType<typeof BigInt64Array>>>,
-]
+export type TypedArrayTests = Assert<
+  | match.Sym<typeof ta.u8, InstanceType<typeof Uint8Array>>
+  | match.Sym<typeof ta.i32, InstanceType<typeof Int32Array>>
+  | match.Sym<typeof ta.f64, InstanceType<typeof Float64Array>>
+  | match.Sym<typeof ta.bi64, InstanceType<typeof BigInt64Array>>
+>
 
 // =============================================================================
 // 7. Sizedness propagation — composites of sized members carry a static `s`
@@ -253,65 +248,63 @@ const sz = {
 }
 
 // Composites of sized members → sized.
-export type SizedPositive = [
-  Assert<Eq<Sz<typeof sz.u8>, true>>,
-  Assert<Eq<Sz<typeof sz.bool>, true>>,
-  Assert<Eq<Sz<typeof sz.literal>, true>>,
-  Assert<Eq<Sz<typeof sz.constant>, true>>,
-  Assert<Eq<Sz<typeof sz.sizedW>, true>>,
-  Assert<Eq<Sz<typeof sz.paddedW>, true>>,
-  Assert<Eq<Sz<typeof sz.fallbackSized>, true>>,
-  Assert<Eq<Sz<typeof sz.structSized>, true>>,
-  Assert<Eq<Sz<typeof sz.tupleSized>, true>>,
-  Assert<Eq<Sz<typeof sz.array>, true>>,
-  Assert<Eq<Sz<typeof sz.nestedSized>, true>>,
-  Assert<Eq<Sz<typeof sz.unionFixedKeyed>, true>>,
-  Assert<Eq<Sz<typeof sz.unionFixedTagged>, true>>,
-]
+export type SizedPositive = Assert<
+  | Eq<Sz<typeof sz.u8>, true>
+  | Eq<Sz<typeof sz.bool>, true>
+  | Eq<Sz<typeof sz.literal>, true>
+  | Eq<Sz<typeof sz.constant>, true>
+  | Eq<Sz<typeof sz.sizedW>, true>
+  | Eq<Sz<typeof sz.paddedW>, true>
+  | Eq<Sz<typeof sz.fallbackSized>, true>
+  | Eq<Sz<typeof sz.structSized>, true>
+  | Eq<Sz<typeof sz.tupleSized>, true>
+  | Eq<Sz<typeof sz.array>, true>
+  | Eq<Sz<typeof sz.nestedSized>, true>
+  | Eq<Sz<typeof sz.unionFixedKeyed>, true>
+  | Eq<Sz<typeof sz.unionFixedTagged>, true>
+>
 
 // Mixed / greedy / dynamic-prefix codecs → not sized.
-export type SizedNegative = [
-  Assert<Eq<Sz<typeof sz.varint>, false>>,
-  Assert<Eq<Sz<typeof sz.utf8>, false>>,
-  Assert<Eq<Sz<typeof sz.raw>, false>>,
-  Assert<Eq<Sz<typeof sz.framedW>, false>>,
-  Assert<Eq<Sz<typeof sz.optionalW>, false>>,
-  Assert<Eq<Sz<typeof sz.nullableW>, false>>,
-  Assert<Eq<Sz<typeof sz.fallbackUnsized>, false>>,
-  Assert<Eq<Sz<typeof sz.structMixed>, false>>,
-  Assert<Eq<Sz<typeof sz.tupleMixed>, false>>,
-  Assert<Eq<Sz<typeof sz.list>, false>>,
-  Assert<Eq<Sz<typeof sz.nestedMixed>, false>>,
-  Assert<Eq<Sz<typeof sz.unionKeyed>, false>>,
-  Assert<Eq<Sz<typeof sz.typedU8>, false>>,
-]
+export type SizedNegative = Assert<
+  | Eq<Sz<typeof sz.varint>, false>
+  | Eq<Sz<typeof sz.utf8>, false>
+  | Eq<Sz<typeof sz.raw>, false>
+  | Eq<Sz<typeof sz.framedW>, false>
+  | Eq<Sz<typeof sz.optionalW>, false>
+  | Eq<Sz<typeof sz.nullableW>, false>
+  | Eq<Sz<typeof sz.fallbackUnsized>, false>
+  | Eq<Sz<typeof sz.structMixed>, false>
+  | Eq<Sz<typeof sz.tupleMixed>, false>
+  | Eq<Sz<typeof sz.list>, false>
+  | Eq<Sz<typeof sz.nestedMixed>, false>
+  | Eq<Sz<typeof sz.unionKeyed>, false>
+  | Eq<Sz<typeof sz.typedU8>, false>
+>
 
 // `sized(c, N)`, scalars, `literal`, `constant` preserve the literal `s`.
 // Other sized constructors collapse to `s: number`.
-export type SizedLiteralTests = [
-  Assert<Eq<(typeof sz.u8)['s'], 1>>,
-  Assert<Eq<(typeof sz.literal)['s'], 0>>,
-  Assert<Eq<(typeof sz.constant)['s'], 1>>,
-  Assert<Eq<(typeof sz.sizedW)['s'], 8>>,
-  Assert<Eq<(typeof sz.paddedW)['s'], 16>>,
+export type SizedLiteralTests = Assert<
+  | Eq<(typeof sz.u8)['s'], 1>
+  | Eq<(typeof sz.literal)['s'], 0>
+  | Eq<(typeof sz.constant)['s'], 1>
+  | Eq<(typeof sz.sizedW)['s'], 8>
+  | Eq<(typeof sz.paddedW)['s'], 16>
   // Composite codecs carry sizedness but not the literal size at the type level.
-  Assert<Eq<(typeof sz.structSized)['s'], number>>,
-  Assert<Eq<(typeof sz.tupleSized)['s'], number>>,
-  Assert<Eq<(typeof sz.array)['s'], number>>,
-  Assert<Eq<(typeof sz.unionFixedKeyed)['s'], number>>,
-]
+  | Eq<(typeof sz.structSized)['s'], number>
+  | Eq<(typeof sz.tupleSized)['s'], number>
+  | Eq<(typeof sz.array)['s'], number>
+  | Eq<(typeof sz.unionFixedKeyed)['s'], number>
+>
 
 // =============================================================================
 // 8. Top-level Decoded / Encodable extraction
 // =============================================================================
-export type TopLevelTests = [
-  // Codec input: extracts D / E.
-  Assert<Eq<D<typeof c.struct>, { a: number; b: string; c?: number | undefined }>>,
-  Assert<Eq<E<typeof c.struct>, { a: number; b: string; c?: number | undefined }>>,
+export type TopLevelTests = Assert<
+  | match.Sym<typeof c.struct, { a: number; b: string; c?: number | undefined }>
   // Non-codec input: yields `never`.
-  Assert<Eq<D<{ foo: 'bar' }>, never>>,
-  Assert<Eq<E<{ foo: 'bar' }>, never>>,
-]
+  | match.Sym<{ foo: 'bar' }, never>
+  | match.Sym<{ foo: 'bar' }, never>
+>
 
 // =============================================================================
 // 9. Lens & BoundLens — drilling, $read/$write/$slice/bind
@@ -328,28 +321,28 @@ const lns = b.lens(lc)
 // which fail on an empty buffer at module load.
 declare const bnd: ReturnType<typeof lns.bind>
 
-export type LensTests = [
+export type LensTests = Assert<
   // Struct field lens: $read returns D, $write takes E.
-  Assert<Eq<ReturnType<typeof lns.a.$read>, number>>,
-  Assert<Eq<Parameters<typeof lns.a.$write>[1], number>>,
-  Assert<Eq<ReturnType<typeof lns.a.$slice>, Uint8Array>>,
+  | match.Return<typeof lns.a.$read, number>
+  | Eq<Parameters<typeof lns.a.$write>[1], number>
+  | Eq<ReturnType<typeof lns.a.$slice>, Uint8Array>
   // Tuple drill (homomorphic mapping preserves indices).
-  Assert<Eq<ReturnType<(typeof lns.b)[0]['$read']>, number>>,
-  Assert<Eq<ReturnType<(typeof lns.b)[1]['$read']>, number>>,
+  | Eq<ReturnType<(typeof lns.b)[0]['$read']>, number>
+  | Eq<ReturnType<(typeof lns.b)[1]['$read']>, number>
   // Fixed array: at(i) returns Lens<I> with .$read.
-  Assert<Eq<ReturnType<ReturnType<typeof lns.c.at>['$read']>, number>>,
+  | Eq<ReturnType<ReturnType<typeof lns.c.at>['$read']>, number>
   // Bound lens: $read takes no args; $write takes E directly.
-  Assert<Eq<ReturnType<typeof bnd.a.$read>, number>>,
-  Assert<Eq<Parameters<typeof bnd.a.$write>[0], number>>,
-  Assert<Eq<Parameters<typeof bnd.a.$write>['length'], 1>>,
+  | Eq<ReturnType<typeof bnd.a.$read>, number>
+  | Eq<Parameters<typeof bnd.a.$write>[0], number>
+  | Eq<Parameters<typeof bnd.a.$write>['length'], 1>
   // List on the unbound side: `.bind(buf)` materialises a `BoundList<I>`.
-  Assert<Eq<ReturnType<ReturnType<typeof lns.d.bind>['at']>, string>>,
+  | Eq<ReturnType<ReturnType<typeof lns.d.bind>['at']>, string>
   // List on the bound side: already a BoundList, `.at(i)` returns Decoded.
-  Assert<Eq<ReturnType<typeof bnd.d.at>, string>>,
+  | Eq<ReturnType<typeof bnd.d.at>, string>
   // Keyed-union variant lens: per-key access yields `D | undefined` (variant may be unset).
-  Assert<Eq<ReturnType<typeof lns.e.x.$read>, number | undefined>>,
-  Assert<Eq<ReturnType<typeof bnd.e.x.$read>, number | undefined>>,
-]
+  | Eq<ReturnType<typeof lns.e.x.$read>, number | undefined>
+  | Eq<ReturnType<typeof bnd.e.x.$read>, number | undefined>
+>
 
 // =============================================================================
 // 10. Negative type tests — greedy codec guards

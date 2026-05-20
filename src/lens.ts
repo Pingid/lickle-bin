@@ -27,11 +27,22 @@ export const lens: {
     return entry
   }
 
+  /** Invalidate cached entries for `buf` whose `[start, end)` overlaps the dirty region. */
+  const invalidate = (buf: Uint8Array, dStart: number, dEnd: number): void => {
+    const m = cache.get(buf)
+    if (!m) return
+    for (const cm of m.values()) {
+      for (const [s, entry] of cm) {
+        if (s < dEnd && entry[1] > dStart) cm.delete(s)
+      }
+    }
+  }
+
   /** Write `value` at `start`; unsized rewrites must match the existing encoded byte length. */
   const write = (c: L.codec.Type<any, any>, buf: Uint8Array, start: number, value: unknown): void => {
     if (L.is.sized(c)) {
       encode(c, value, buf, start)
-      cache.get(buf)?.clear() // sized write may invalidate composite reads spanning this offset
+      invalidate(buf, start, start + c.s)
       return
     }
     const [, oldEnd] = read(c, buf, start)
@@ -43,7 +54,7 @@ export const lens: {
       )
     }
     buf.set(scratch, start)
-    cache.get(buf)?.clear()
+    invalidate(buf, start, oldEnd)
   }
 
   const slice = (c: L.codec.Type<any, any>, buf: Uint8Array, start: number): Uint8Array => {
@@ -156,6 +167,8 @@ export const lens: {
   const buildUnion = (node: any, o: OffsetOf, variants: L.RecordSized, slot: number) => {
     const keys = Object.keys(variants)
     const payload = advanceBy(o, 1)
+    // Pre-built drillable lenses, one per variant — handed to `$match` callbacks.
+    const variantLens = keys.map((k) => build(variants[k]!, payload))
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i]!,
         v = variants[k]!,
@@ -171,10 +184,11 @@ export const lens: {
           if (value === undefined) return
           const start = startOf(o, buf, base)
           buf[start] = idx
-          write(v, buf, start + 1, value)
+          encode(v, value, buf, start + 1)
           const end = start + 1 + v.s,
             slotEnd = start + slot
           if (end < slotEnd) buf.fill(0, end, slotEnd)
+          invalidate(buf, start, slotEnd)
         },
         $slice: (buf: Uint8Array, base = 0) => {
           const start = startOf(o, buf, base)
@@ -185,14 +199,14 @@ export const lens: {
       leaf.bind = (buf: Uint8Array, base = 0) => bindNode(leaf, buf, base)
       node[k] = leaf
     }
-    node.$match = (cb: any) => ({
-      $read: (buf: Uint8Array, base = 0) => {
+    node.$match =
+      (cb: any) =>
+      (buf: Uint8Array, base = 0) => {
         const tag = buf[startOf(o, buf, base)]!
         const k = keys[tag]
         if (k === undefined) throw new RangeError(`lens: union tag ${tag} out of bounds [0, ${keys.length})`)
-        cb[k](build(variants[k]!, payload))
-      },
-    })
+        cb[k](variantLens[tag]!)
+      }
   }
 
   const buildTaggedUnion = (node: any, o: OffsetOf, shape: L.union.tagged.Shape['shape'] & any) => {
@@ -205,8 +219,9 @@ export const lens: {
     const tagValues = variants.map((v) => tagFieldOf(v).value)
     // Pre-build per-variant lenses at the payload offset; each is a Lens<variant>.
     const variantLens = variants.map((v) => build(v, payload))
-    node.$match = (cb: any) => ({
-      $read: (buf: Uint8Array, base = 0) => {
+    node.$match =
+      (cb: any) =>
+      (buf: Uint8Array, base = 0) => {
         const start = startOf(o, buf, base)
         const [val] = decode(tag, buf, start) as [unknown, number]
         const idx = writesIndex ? (val as number) : tagValues.indexOf(val)
@@ -216,8 +231,7 @@ export const lens: {
         // Tagged callbacks receive a BoundLens — bind to the buffer so handlers
         // can drill without threading buf around.
         cb[tagValues[idx] as any](bindNode(variantLens[idx], buf, base))
-      },
-    })
+      }
   }
 
   /** Dispatch on the codec's structural kind to attach composite accessors. */
@@ -294,11 +308,12 @@ const bindNode = (node: any, buf: Uint8Array, base: number, seqBind?: (buf: Uint
     // unbound Lens and must be wrapped so the bound API exposes BoundLens too.
     bound.$match =
       node.$codec.label === 'union-tagged'
-        ? (cb: any) => node.$match(cb).$read(buf, base)
+        ? (cb: any) => node.$match(cb)(buf, base)
         : (cb: any) =>
-            node
-              .$match(Object.fromEntries(Object.keys(cb).map((k) => [k, (v: any) => cb[k](v.bind(buf, base))])))
-              .$read(buf, base)
+            node.$match(Object.fromEntries(Object.keys(cb).map((k) => [k, (v: any) => cb[k](v.bind(buf, base))])))(
+              buf,
+              base,
+            )
   }
   return bound
 }
@@ -314,7 +329,6 @@ const advanceBy = (o: OffsetOf, n: number): OffsetOf =>
 const describeCodec = (c: L.codec.Type<any, any>): string => (isLenseShape(c) ? `${c.label} codec` : 'codec')
 
 export declare namespace lens {
-  // ---------------- Types ----------------
   /** Lens over a codec; composites expose extra field/index accessors via `Extra<X>`. */
   export type Lens<X> = Base<X> & Extra<X>
 
@@ -335,6 +349,7 @@ export declare namespace lens {
     bind(buf: Uint8Array, base?: number): Bound<X>
   }
 
+  /** Composite codecs that can be lens'd. */
   export type Lensable =
     | L.struct.Shape
     | L.list.Shape
@@ -346,9 +361,7 @@ export declare namespace lens {
     | L.padded.Shape
     | L.framed.Shape
 
-  // Composite-shape type augmentations. Discriminated by `label` so TS does one
-  // `infer K` + one indexed access instead of walking N sequential `extends`.
-  // Slots missing the structural match (e.g. unsized `union-tagged`) fall back to LeafX.
+  // Composite-shape type augmentations. Discriminated by `label` so TS does one `infer K` + one indexed access
   type ExtraMap<X> = {
     struct: X extends L.struct.Shape<infer S> ? StructLens<S> : LeafX<X>
     tuple: X extends L.tuple.Shape<infer T> ? TupleLens<T> : LeafX<X>
@@ -372,11 +385,11 @@ export declare namespace lens {
   type UnionKeyed<V> = {
     readonly [K in keyof V]: Base<L.codec.Type<L.codec.Decoded<V[K]> | undefined, L.codec.Encodable<V[K]> | undefined>>
   } & {
-    $match(cb: { [K in keyof V]: (v: Lens<V[K]>) => void }): { $read: (buf: Uint8Array, base?: number) => void }
+    $match(cb: { [K in keyof V]: (v: Lens<V[K]>) => void }): (buf: Uint8Array, base?: number) => void
   }
 
   type UnionTagged<K, V> = {
-    $match(cb: TaggedCb<K, V>): { $read: (buf: Uint8Array, base?: number) => void }
+    $match(cb: TaggedCb<K, V>): (buf: Uint8Array, base?: number) => void
   }
 
   /** Bound lens — `.bind(buf)` returns a parallel tree whose `$`-accessors close over the buffer. */
@@ -395,7 +408,7 @@ export declare namespace lens {
     $slice(): Uint8Array
   }
 
-  // Same label-indexed dispatch as `Extra<X>`; see the comment there.
+  // Same label-indexed dispatch as `Extra<X>`;
   type BoundExtraMap<X> = {
     struct: X extends L.struct.Shape<infer S> ? { readonly [K in keyof S]: Bound<S[K]> } : BoundLeafX<X>
     tuple: X extends L.tuple.Shape<infer T>
@@ -407,6 +420,7 @@ export declare namespace lens {
     list: X extends L.list.Shape<infer I> ? BoundList<I> : BoundLeafX<X>
     lazy: X extends L.lazy.Shape<infer C> ? BoundExtra<C> : BoundLeafX<X>
   }
+
   type BoundExtra<X> = X extends { label: infer K extends keyof BoundExtraMap<X> } ? BoundExtraMap<X>[K] : BoundLeafX<X>
   type BoundLeafX<X> =
     X extends L.codec.Type<infer Inner>

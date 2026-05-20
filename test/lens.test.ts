@@ -627,7 +627,7 @@ describe('lens: union', () => {
       p: (v) => {
         seen = v.x.$read(buf) + v.y.$read(buf)
       },
-    }).$read(buf)
+    })(buf)
     expect(seen).toBe(33)
   })
 
@@ -669,7 +669,7 @@ describe('lens: union', () => {
   it('$match throws on out-of-range tag', () => {
     const buf = new Uint8Array(c.s)
     buf[0] = 9
-    expect(() => L.$match({ a: () => {}, b: () => {}, c: () => {} }).$read(buf)).toThrow(RangeError)
+    expect(() => L.$match({ a: () => {}, b: () => {}, c: () => {} })(buf)).toThrow(RangeError)
   })
 })
 
@@ -691,7 +691,7 @@ describe('lens: union.fixed (tagged)', () => {
       b: () => {
         throw new Error('wrong branch')
       },
-    }).$read(buf)
+    })(buf)
     expect(seen).toBe(0x12345678)
   })
 
@@ -699,7 +699,7 @@ describe('lens: union.fixed (tagged)', () => {
     const L = b.lens(lit)
     const buf = new Uint8Array(lit.s)
     buf[0] = 9 // out-of-range tag index
-    expect(() => L.$match({ a: () => {}, b: () => {} }).$read(buf)).toThrow(RangeError)
+    expect(() => L.$match({ a: () => {}, b: () => {} })(buf)).toThrow(RangeError)
   })
 
   it('bound.$match runs immediately and yields BoundLens to the active handler', () => {
@@ -734,7 +734,7 @@ describe('lens: union.fixed (tagged)', () => {
       0x20: (v) => {
         seen = v.v.$read()
       },
-    }).$read(buf)
+    })(buf)
     expect(seen).toBe(0xdeadbeef)
   })
 
@@ -748,7 +748,7 @@ describe('lens: union.fixed (tagged)', () => {
         seen = v.x.$read()
       },
       b: () => {},
-    }).$read(buf, 3)
+    })(buf, 3)
     expect(seen).toBe(7)
   })
 })

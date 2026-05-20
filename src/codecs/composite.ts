@@ -131,8 +131,11 @@ export const intersect: {
     a: A,
     b: B,
   ): struct.Codec<MergeShape<A['shape'], B['shape']>>
+  <const A extends struct.Shape[]>(...shapes: A): StructCodec<Merge<A>>
 } = (a: struct.Shape<any>, b: struct.Shape<any>): any => struct({ ...a.shape, ...b.shape })
 
+type Merge<A extends struct.Shape[]> = L.Compute<L.Intersect<A[number]['shape']>>
+type StructCodec<M> = M extends L.RecordSized ? struct.Sized<M> : struct.Codec<L.As<M, L.RecordCodec>>
 type MergeShape<A, B> = { [K in keyof A | keyof B]: K extends keyof B ? B[K] : K extends keyof A ? A[K] : never }
 
 /** Wraps every field of a struct in `optional`; all keys become optional on the decoded type. */
@@ -196,4 +199,3 @@ export const tuple: {
   }
   return { label: 'tuple', shape, e, d }
 }
-
