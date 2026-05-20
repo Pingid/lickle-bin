@@ -118,7 +118,7 @@ const tree: b.Lazy<Tree, Tree> = b.lazy(() => b.struct({ v: b.u32(), ch: b.list(
 export type LazyTests = [Assert<Eq<D<typeof tree>, Tree>>, Assert<Eq<E<typeof tree>, Tree>>]
 
 // =============================================================================
-// 4. Composite codecs — struct, tuple, list, array, map, set, partial, intersect
+// 4. Composite codecs — struct, tuple, list, array, partial, intersect
 // =============================================================================
 const c = {
   struct: b.struct({ a: b.u8(), b: b.utf8(), c: b.optional(b.u32()) }),
@@ -128,8 +128,6 @@ const c = {
   list: b.list(b.utf8()),
   listSized: b.list(b.u32()),
   array: b.array(b.u32(), 4),
-  map: b.map(b.utf8(), b.u32()),
-  set: b.set(b.utf8()),
   partial: b.partial(b.struct({ x: b.u8(), y: b.utf8() })),
   partialKeepsOptional: b.partial(b.struct({ x: b.u8(), y: b.optional(b.utf8()) })),
   intersect: b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.u32() })),
@@ -149,9 +147,6 @@ export type CompositeTests = [
   Assert<Eq<D<typeof c.listSized>, number[]>>,
   Assert<Eq<D<typeof c.array>, number[] & { length: 4 }>>,
   Assert<Eq<E<typeof c.array>, number[] & { length: 4 }>>,
-  Assert<Eq<D<typeof c.map>, Map<string, number>>>,
-  Assert<Eq<E<typeof c.map>, Map<string, number>>>,
-  Assert<Eq<D<typeof c.set>, Set<string>>>,
   // `partial` adds the `Optional &` flag without changing `Decoded` — fields stay non-undefined.
   Assert<Eq<D<typeof c.partial>, { x?: number; y?: string }>>,
   // Already-optional fields preserve their `| undefined` value type.
@@ -243,8 +238,6 @@ const sz = {
   tupleMixed: b.tuple(b.u8(), b.utf8()),
   array: b.array(b.u32(), 4),
   list: b.list(b.u8()),
-  map: b.map(b.u8(), b.u8()),
-  set: b.set(b.u8()),
   // nested composites — sizedness is transitive through fully-sized children
   nestedSized: b.struct({ a: b.struct({ b: b.u8() }), c: b.array(b.u32(), 4) }),
   nestedMixed: b.struct({ a: b.struct({ b: b.u8() }), c: b.list(b.u8()) }),
@@ -288,8 +281,6 @@ export type SizedNegative = [
   Assert<Eq<Sz<typeof sz.structMixed>, false>>,
   Assert<Eq<Sz<typeof sz.tupleMixed>, false>>,
   Assert<Eq<Sz<typeof sz.list>, false>>,
-  Assert<Eq<Sz<typeof sz.map>, false>>,
-  Assert<Eq<Sz<typeof sz.set>, false>>,
   Assert<Eq<Sz<typeof sz.nestedMixed>, false>>,
   Assert<Eq<Sz<typeof sz.unionKeyed>, false>>,
   Assert<Eq<Sz<typeof sz.typedU8>, false>>,

@@ -7,7 +7,7 @@ export const lens: {
   <X extends L.codec.Type<any, any> & { shape?: undefined }>(codec: X): lens.Lens<X>
 } = <X extends lens.Lensable>(codec: X): lens.Lens<X> => {
   // Two-level cache: per-buffer, per-codec, keyed by start offset.
-  // Codec-level keying matters because list/set bind reads the length codec at the
+  // Codec-level keying matters because list bind reads the length codec at the
   // same offset the list codec itself starts — without it the entries collide.
   const cache = new WeakMap<Uint8Array, Map<L.codec.Type<any, any>, Map<number, [unknown, number]>>>()
   const cacheFor = (buf: Uint8Array, c: L.codec.Type<any, any>): Map<number, [unknown, number]> => {
@@ -76,20 +76,6 @@ export const lens: {
     for (let i = 0; i < length; i++) offsets[i + 1] = read(item, buf, offsets[i]!)[1]
     return (i) => offsets[i]!
   }
-
-  const buildIterator = (buf: Uint8Array, item: L.codec.Type<any, any>, length: number, dataStart: number) =>
-    function* () {
-      if (L.is.sized(item)) {
-        for (let i = 0; i < length; i++) yield read(item, buf, dataStart + i * item.s)[0]
-      } else {
-        let pos = dataStart
-        for (let i = 0; i < length; i++) {
-          const [v, next] = read(item, buf, pos)
-          yield v
-          pos = next
-        }
-      }
-    }
 
   const buildForEach =
     (buf: Uint8Array, item: L.codec.Type<any, any>, length: number, dataStart: number) =>
@@ -234,26 +220,6 @@ export const lens: {
     })
   }
 
-  const buildSet = (node: any, o: OffsetOf, item: L.codec.Type<any, any>) => {
-    node.bind = (buf: Uint8Array, base = 0) => {
-      const start = startOf(o, buf, base)
-      const end = buf.byteLength
-      let length: number
-      if (L.is.sized(item)) length = ((end - start) / item.s) | 0
-      else {
-        length = 0
-        for (let pos = start; pos < end; length++) pos = read(item, buf, pos)[1]
-      }
-      return {
-        length,
-        ...(L.is.sized(item) && { size: item.s }),
-        forEach: buildForEach(buf, item, length, start),
-        toArray: buildToArray(buf, item, length, start),
-        [Symbol.iterator]: buildIterator(buf, item, length, start),
-      }
-    }
-  }
-
   /** Dispatch on the codec's structural kind to attach composite accessors. */
   const build = (c: L.codec.Type<any, any>, o: OffsetOf): any => {
     const node: any = buildNode(c, o)
@@ -283,9 +249,6 @@ export const lens: {
         case 'list':
           buildList(node, o, c.shape.item, c.shape.len)
           break
-        case 'set':
-          buildSet(node, o, c.shape.item)
-          break
         case 'union-keyed':
           if (!L.is.sized(c)) throw new Error('lens: union-keyed codec must be sized')
           buildUnion(node, o, c.shape.variants as L.RecordSized, (c as any).s as number)
@@ -296,8 +259,8 @@ export const lens: {
           break
       }
     }
-    // Attach `bind` last; for list/set, wrap the existing iteration-helper bind
-    // so the bound result is a superset (BoundList/BoundSet + bound base accessors).
+    // Attach `bind` last; for list, wrap the existing iteration-helper bind
+    // so the bound result is a superset (BoundList + bound base accessors).
     const seqBind: ((buf: Uint8Array, base?: number) => any) | undefined = node.bind
     node.bind = (buf: Uint8Array, base = 0) => bindNode(node, buf, base, seqBind)
     return node
@@ -308,7 +271,7 @@ export const lens: {
 
 /** Build a parallel lens tree whose `$`-accessors close over `(buf, base)`. */
 const bindNode = (node: any, buf: Uint8Array, base: number, seqBind?: (buf: Uint8Array, base?: number) => any): any => {
-  // For list/set, the seq-specific bind already produces the full iteration surface.
+  // For list, the seq-specific bind already produces the full iteration surface.
   // Build the base accessors directly onto it; skip the struct/tuple key walk.
   const bound: any = seqBind ? seqBind(buf, base) : {}
   bound.$codec = node.$codec
@@ -377,8 +340,6 @@ export declare namespace lens {
     | L.list.Shape
     | L.array.Shape
     | L.tuple.Shape
-    | L.map.Shape
-    | L.set.Shape
     | L.lazy.Shape
     | L.union.keyed.Shape<L.RecordSized>
     | L.union.tagged.Shape<any, any[]>
@@ -395,7 +356,6 @@ export declare namespace lens {
     'union-keyed': X extends L.union.keyed.Shape<infer V> ? UnionKeyed<V> : LeafX<X>
     'union-tagged': X extends L.union.tagged.Sized<infer K, infer V> ? UnionTagged<K, V> : LeafX<X>
     list: {}
-    set: {}
     lazy: X extends L.lazy.Shape<infer C> ? Extra<C> : LeafX<X>
   }
   type Extra<X> = X extends { label: infer K extends keyof ExtraMap<X> } ? ExtraMap<X>[K] : LeafX<X>
@@ -445,7 +405,6 @@ export declare namespace lens {
     'union-keyed': X extends L.union.keyed.Shape<infer V> ? BoundUnionKeyed<V> : BoundLeafX<X>
     'union-tagged': X extends L.union.tagged.Sized<infer K, infer V> ? BoundUnionTagged<K, V> : BoundLeafX<X>
     list: X extends L.list.Shape<infer I> ? BoundList<I> : BoundLeafX<X>
-    set: X extends L.set.Shape<infer I> ? BoundSet<I> : BoundLeafX<X>
     lazy: X extends L.lazy.Shape<infer C> ? BoundExtra<C> : BoundLeafX<X>
   }
   type BoundExtra<X> = X extends { label: infer K extends keyof BoundExtraMap<X> } ? BoundExtraMap<X>[K] : BoundLeafX<X>
@@ -480,16 +439,6 @@ export declare namespace lens {
     [Symbol.iterator](): IterableIterator<L.codec.Decoded<I>>
   }
 
-  /** Reusable handle for iterating a set; sets are unordered so there is no `at`/`set`. */
-  export interface BoundSet<I> {
-    readonly length: number
-    /** Static item size; absent for unsized items. */
-    readonly size?: number
-    forEach(fn: (v: L.codec.Decoded<I>, i: number) => void): void
-    toArray(): L.codec.Decoded<I>[]
-    [Symbol.iterator](): IterableIterator<L.codec.Decoded<I>>
-  }
-
   type TaggedCb<K, V> = V extends readonly unknown[]
     ? {
         [T in TagOf<V[number], K>]: (
@@ -505,7 +454,6 @@ const LenseShapes = new Set<lens.Lensable['label']>([
   'tuple',
   'array',
   'list',
-  'set',
   'lazy',
   'union-keyed',
   'union-tagged',

@@ -23,8 +23,6 @@ export type ShapeCodecKindMap = {
   list: C.list.Codec
   array: C.array.Codec
   tuple: C.tuple.Codec
-  map: C.map.Codec
-  set: C.set.Codec
   lazy: C.lazy.Codec
   padded: C.padded.Codec
   framed: C.framed.Codec
@@ -41,8 +39,6 @@ export type ShapeKindMap = {
   list: C.list.Shape
   array: C.array.Shape
   tuple: C.tuple.Shape
-  map: C.map.Shape
-  set: C.set.Shape
   lazy: C.lazy.Shape
   padded: C.padded.Shape
   framed: C.framed.Shape

@@ -12,10 +12,8 @@ const u_N_ = b.union({
   i: b.struct({ x: b.u8() }),
   j: b.struct({ y: b.u16(), z: b.u32() }),
   k: b.tuple(b.u8(), b.utf8()),
-  l: b.map(b.u8(), b.utf8()),
   m: b.list(b.struct({ p: b.u8(), q: b.u32() })),
   n: b.array(b.u32(), 4),
-  o: b.set(b.utf8()),
   p: b.framed(b.utf8()),
 })
 type D_N_ = b.codec.Decoded<typeof u_N_>

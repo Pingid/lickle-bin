@@ -263,23 +263,6 @@ describe('lens: list of structs', () => {
   })
 })
 
-describe('lens: set of sized', () => {
-  const c = b.set(b.u16())
-  const L = b.lens(c)
-
-  it('reads as Set, writes same cardinality', () => {
-    const buf = b.encode(c, new Set([1, 2, 3]))
-    expect([...L.$read(buf)]).toEqual([1, 2, 3])
-    L.$write(buf, new Set([10, 20, 30]))
-    expect([...b.decode(c, buf)[0]]).toEqual([10, 20, 30])
-  })
-
-  it('rejects set write of different cardinality', () => {
-    const buf = b.encode(c, new Set([1, 2, 3]))
-    expect(() => L.$write(buf, new Set([1, 2]))).toThrow(RangeError)
-  })
-})
-
 describe('lens: dynamic-position fields', () => {
   // Struct with utf8 in the middle — `age` and `score` live at offsets that
   // depend on the encoded length of `name`.
@@ -377,14 +360,6 @@ describe('lens: Symbol.iterator on bound', () => {
     for (const x of bound) sum += x
     expect(sum).toBe(60)
   })
-
-  it('set spread / for-of', () => {
-    const c = b.set(b.u16())
-    const L = b.lens(c)
-    const buf = b.encode(c, new Set([1, 2, 3]))
-    const bound = L.bind(buf)
-    expect([...bound]).toEqual([1, 2, 3])
-  })
 })
 
 describe('lens: bind() — bound lens tree', () => {
@@ -469,16 +444,6 @@ describe('lens: bind() — bound lens tree', () => {
     expect(bound.$read()).toEqual([10, 20, 30])
     bound.set(1, 999)
     expect(bound.at(1)).toBe(999)
-  })
-
-  it('set: bind is a superset (BoundSet + bound base accessors)', () => {
-    const c = b.set(b.u16())
-    const L = b.lens(c)
-    const buf = b.encode(c, new Set([1, 2, 3]))
-    const bound = L.bind(buf)
-    expect(bound.length).toBe(3)
-    expect(bound.toArray()).toEqual([1, 2, 3])
-    expect([...bound.$read()]).toEqual([1, 2, 3])
   })
 
   it('struct containing a list: nested bound list keeps iteration helpers', () => {

@@ -55,20 +55,6 @@ describe('decode: length-prefix DoS guard', () => {
     expect(() => b.decode(c, buf)).toThrow(RangeError)
   })
 
-  it('framed(set): rejects ln greater than remaining', () => {
-    const c = b.framed(b.set(b.utf8()))
-    // Hand-craft: varint frame length 0xFF (2 bytes); frame extends past the buffer.
-    const buf = new Uint8Array([0xff, 0x01])
-    expect(() => b.decode(c, buf)).toThrow(RangeError)
-  })
-
-  it('framed(map): rejects frame length greater than remaining', () => {
-    const c = b.framed(b.map(b.u8(), b.u8()))
-    const buf = new Uint8Array(11)
-    buf[0] = 200 // varint frame length 200 > 10 remaining
-    expect(() => b.decode(c, buf)).toThrow(RangeError)
-  })
-
   it('valid lengths still decode normally', () => {
     const c = b.list(b.u8())
     const buf = b.encode(c, [1, 2, 3, 4])
@@ -210,77 +196,6 @@ describe('array (fixed-length)', () => {
       [1, 2, 3],
       [4, 5, 6],
     ])
-  })
-})
-
-describe('map', () => {
-  it('round-trips a Map<string, number>', () => {
-    const c = b.map(b.utf8(), b.u32())
-    const v = new Map([
-      ['a', 1],
-      ['b', 2],
-      ['c', 3],
-    ])
-    expect(rt(c, v)).toEqual(v)
-  })
-  it('empty map encodes to empty buffer', () => {
-    const c = b.map(b.utf8(), b.u8())
-    expect(b.encode(c, new Map())).toEqual(new Uint8Array([]))
-    expect(rt(c, new Map())).toEqual(new Map())
-  })
-  it('preserves insertion order on round-trip', () => {
-    const c = b.map(b.utf8(), b.u8())
-    const v = new Map([
-      ['z', 1],
-      ['a', 2],
-      ['m', 3],
-    ])
-    expect([...rt(c, v).keys()]).toEqual(['z', 'a', 'm'])
-  })
-  it('framed wrapper adds a length prefix', () => {
-    const c = b.framed(b.map(b.u8(), b.u8()))
-    const v = new Map([
-      [1, 10],
-      [2, 20],
-    ])
-    // varint frame length 4, then 4 bytes of pairs
-    expect(b.encode(c, v)).toEqual(new Uint8Array([4, 1, 10, 2, 20]))
-    expect(rt(c, v)).toEqual(v)
-  })
-  it('handles complex value codecs', () => {
-    const c = b.map(b.utf8(), b.struct({ x: b.u8(), y: b.u8() }))
-    const v = new Map([
-      ['p', { x: 1, y: 2 }],
-      ['q', { x: 3, y: 4 }],
-    ])
-    expect(rt(c, v)).toEqual(v)
-  })
-})
-
-describe('set', () => {
-  it('round-trips a Set<number>', () => {
-    const c = b.set(b.u16())
-    const v = new Set([1, 2, 3])
-    expect(rt(c, v)).toEqual(v)
-  })
-  it('empty set encodes to empty buffer', () => {
-    const c = b.set(b.utf8())
-    expect(b.encode(c, new Set())).toEqual(new Uint8Array([]))
-    expect(rt(c, new Set())).toEqual(new Set())
-  })
-  it('preserves insertion order on round-trip', () => {
-    const c = b.set(b.utf8())
-    const v = new Set(['z', 'a', 'm'])
-    expect([...rt(c, v)]).toEqual(['z', 'a', 'm'])
-  })
-  it('framed wrapper adds a length prefix', () => {
-    const c = b.framed(b.set(b.u8()))
-    expect(b.encode(c, new Set([7, 8, 9]))).toEqual(new Uint8Array([3, 7, 8, 9]))
-  })
-  it('deduplicates on decode', () => {
-    const c = b.set(b.u8())
-    const dup = new Uint8Array([1, 2, 1, 2])
-    expect(b.decode(c, dup)[0]).toEqual(new Set([1, 2]))
   })
 })
 

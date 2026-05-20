@@ -71,9 +71,6 @@ b.array(b.uint16(), 4) // fixed-length, no length prefix
 b.list(b.utf8()) // varint length
 b.list(b.utf8(), { length: b.uint8() })
 
-b.map(b.utf8(), b.uint32()) // Map<K, V>
-b.set(b.uint16()) // Set<T>
-
 b.optional(b.utf8()) // value | undefined
 b.nullable(b.utf8()) // value | null
 ```
@@ -111,7 +108,7 @@ const c = b.list(b.uint8(), { length: b.uint8() })
 b.encode(c, new Array(300)) // throws: length 300 out of range [0, 255]
 ```
 
-On decode, `list` / `set` / `map` bound the claimed length by the remaining bytes (1-byte minimum per item) before allocating, so an attacker-controlled length prefix cannot trigger a runaway allocation. `reader(buf, { trust: true })` opts out of this guard along with all other bounds checks.
+On decode, `list` bounds the claimed length by the remaining bytes (1-byte minimum per item) before allocating, so an attacker-controlled length prefix cannot trigger a runaway allocation. `reader(buf, { trust: true })` opts out of this guard along with all other bounds checks.
 
 ## Transformations
 
@@ -236,11 +233,10 @@ Decode failures throw plain `RangeError`s. For path-aware diagnosis use `b.annot
 | `optional(c)`            | 1-byte flag (`0` = absent), then `c` if present                        |
 | `nullable(c)`            | 1-byte flag (`0` = null), then `c` if present                          |
 | `array(c, N)`            | N × `c` concatenated, no length prefix                                 |
-| `list(c)` / `set(c)`     | varint length, then N × `c` (insertion order for `set`)                |
+| `list(c)`                | varint length, then N × `c`                                            |
 | `tuple(c1, …)`           | each element in order                                                  |
 | `struct({ k: c, … })`    | each field in declaration order                                        |
 | `tagged(t, variants)`    | 1-byte variant index (configurable via `{ tag }`), then variant struct |
-| `map(k, v)`              | varint length, then N × (`k`, `v`) pairs in insertion order            |
 
 `bytes()` decoded values are zero-copy views into the source buffer — mutating either aliases the other. Treat decoded `Uint8Array` as read-only or copy before mutating.
 

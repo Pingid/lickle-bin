@@ -1,96 +1,211 @@
-# TODO
+1. The README is significantly out of sync with the code — this is the biggest publish-blocker
 
-Open items remaining after the 0.2 hardening pass. Numbering is fresh; original review numbers in parens.
+Right now README.md documents an API that no longer exists. A new user copy-pasting examples will hit ~every snippet failing.
 
-## Correctness / behaviour
+- Scalar names: README uses b.uint32, b.int8, b.float32, b.bigUint64, etc.; code exports u32, i8, f32, u64, i64. Every code block needs rewriting.
+- b.bytes() is gone (README:54-56). The replacement is b.typed(Uint8Array) + b.framed(...). That migration isn't described anywhere.
+- b.tagged('type', […]) is gone (README:84). It's been folded into b.union('type', […]). The whole "Tagged unions" section is wrong.
+- b.imap is gone (README:119-128) — and so is the imap strips composite shape metadata paragraph that follows; there is no transformation primitive at all now.
+- b.json<T>() is gone (README:125).
+- b.encodeInto(...) is gone (README:39, 209). It's collapsed into b.encode(c, v, buf, offset?). The README references it twice.
+- b.union(literal, literal, ...) variadic form (README:58, 61) doesn't exist — the variadic form was replaced by keyed and tagged forms.
+- Wire format table is wrong for map/set (README:239, 243). Both are now greedy (unbounded: true, decode until r.end) — no varint length prefix. The set row also still says
+  "insertion order for set"; that's fine, but the length prefix claim is wrong.
+- Wire format table includes tagged(t, variants) row (README:242) but the constructor is now union. Same for bytes() (rows 235-236).
 
-1. **`tagged` uses `Object.fromEntries` for the variant index map** (was #10)
-   `codec.ts:372` — `idxm` is a plain object; tag values like `__proto__`, `constructor`, `hasOwnProperty` would collide with prototype keys. Numeric string vs number distinctions also rely on JS coercion. Use a `Map`.
+This is also where the "Length-prefix overflow" example fails — it uses b.list(b.uint8(), { length: b.uint8() }).
 
-2. **`_lpBytes` decode returns a subarray view, `_sizedBytes` returns a slice copy** (was #9)
-   `bin.ts` — inconsistent. The view path means decoded bytes alias the source buffer; mutating either mutates both. Documented in the README, but the implementations should still be aligned. Pick view-or-copy and stick with it.
+The simplest fix is a from-scratch rewrite anchored against src/codecs/index.ts. Worth running grep -nE
+"(uint|int8|int16|int32|float|bigUint|bigInt|imap|json|encodeInto|bytes\(|tagged\()" README.md as a sanity check after.
 
-3. **`varint` is 32-bit only** (was #6)
-   The encoder now validates `[0, 2^32 − 1]` and the README says so, but a 64-bit variant would be useful for length fields on big payloads / IDs. Either rename (`uvarint32`?) and add a separate `uvarint64`, or extend.
+2. b.bytes() deserves a comeback (or a clear alias)
 
-## API design
+Going from b.bytes() to b.framed(b.typed(Uint8Array)) is a real DX regression for the most common case (a varint-length-prefixed byte string). The current path forces two
+unrelated concepts on the user: typed-array-as-greedy + framing. A lot of consumers will reach for bytes by name first.
 
-4. **Two ways to express "fixed-size container"** (was #12)
-   `array(item, N)` vs `list(item, { length: N })` / `bytes({ size })` / `utf8({ size })`. The mental model would simplify if there were one consistent shape. `array` only accepts `Sized` items, which is another exception.
+Two cheap options:
 
-5. **`partial` naming collides conceptually with `optional`** (was #16)
-   Users may expect `partial` to make keys absent without a per-field prefix. Currently it wraps every field in `optional`. Consider `partial(struct, keys?)` for selective wrapping, and rename if the semantic is "every field optional with presence prefix."
+- Resurrect b.bytes(opts?) as a thin alias (framed(typed(Uint8Array)) by default; sized(typed(Uint8Array), N) with { size }; padded(...) with { size, pad: true }).
+  Effectively a one-line factory.
+- Or document the pattern very prominently in the README and add b.bytes to keywords in package.json — but the import-friction argument still applies.
 
-6. **`intersect` only takes two structs** (was #17)
-   Real-world struct composition often merges 3+. Either variadic (`intersect(a, b, c, …)`) or a `merge`/`extend` API.
+I'd lean toward bringing bytes() back. It's a primitive everyone in the binary-format world expects.
 
-7. **Refresh `tagged` API surface** (was #18)
-   `b.tagged('type', [b.struct({ type: b.literal('text'), … }), …])` repeats the literal at every variant. An object-map form like `b.tagged({ text: b.struct({ … }) }, { tag: 'type' })` would read better; the tradeoff is dropping the "tag is a regular struct field" mental model.
+3. union keyed form has a silent footgun
 
-8. **`decode` returns `[value, end]`; no built-in "consumed the whole buffer" assertion** (was #19)
-   Consider an object return (`{ value, end }`) or a separate `decodeAll(c, buf)` that throws on trailing bytes.
+\_keyed (src/codecs/union.ts:71-82) picks the first key whose value is !== undefined. If the caller passes { a: 1, b: 'x' }, a silently wins. There's no validation that
+exactly one key is set. The thrown error only fires when zero keys are set.
 
-9. **No variadic `write` to mirror `read(r, ...codes)`** (was #20)
-   The dual would be `b.write(w, [c1, v1], [c2, v2])` or similar. Minor ergonomic gap.
+For an API that explicitly bills itself as a discriminated union, that's surprising. Either:
 
-10. **`reader(buf, optsOrOffset)` number shorthand is inconsistent** (was #21)
-    `reader(buf, 5)` works as a shorthand for `{ offset: 5 }`, but `encodeInto` and others don't accept the same shorthand. Either prune it or apply consistently.
+- Throw if more than one key is present (undefined excepted), or
+- Document the "first key wins" semantics next to the codec.
 
-11. ~~**`encodeInto` lacks a clear "not enough room" guard** (was #22)~~ — done. `encodeInto` (and the new `writer(buf)` overload) now throw `RangeError('writer: out of space …')` from `grow()`. Bare scalar writes still bypass `grow` for perf, so direct overflow there surfaces as a `DataView` error; composite encoders pre-grow and get the clear message.
+4. decode ergonomics — tuple return is awkward most of the time
 
-12. **`bind()` snapshots length and dataStart, but staleness is undocumented** (was #24)
-    `lens.ts` — if the user mutates the buffer's length prefix after binding, the handle quietly returns stale results. Document explicitly, or invalidate.
+decode(codec, buf) → [value, end] (rw.ts:58). The common case is const [user] = b.decode(...) and the end is dropped. The end only matters for stream-like consumption,
+which is rare.
 
-13. **`BoundSet` has no `at`/`set`, but wire order is preserved** (was #25)
-    Either expose indexed access (sets are insertion-ordered on the wire) or document the intentional omission.
+Worth considering one of:
 
-14. **`optional` encoding overhead is 1 byte per field** (was #15, future)
-    `partial(struct({ a, b, c, d, e, f, g, h }))` pays 8 prefix bytes even when everything is present. A bitmap-prefix mode for struct/partial would amortise.
+- Change decode to return just value, and add decodeFrom(c, r) (or expose r.pos after) for cursor-style use.
+- Return { value, end } so consumers can pick.
+- Add decodeAll(c, buf) that throws on trailing bytes (already on your TODO #8 — this is the most impactful of the three).
 
-15. **No "size for value V" half-codec** (was #26, future)
-    `measure(codec, value)` does a full encode pass for unsized codecs. A `sizeOf` half-codec API would let composites short-circuit.
+This is also the only place I'd reconsider the [v, n] tuple-shape pattern more broadly — read(r, c1, c2) returning a tuple is correct because it is a sequence. decode
+returning a 2-tuple where the second slot is metadata is a different pattern.
 
-## Documentation
+5. union(...) vs union.fixed(...) — the mixing of overload + property is awkward
 
-16. **`tagged` doc could note the 256-variant limit** (was part of #32)
-    Default tag is `uint8`. Mention this; mention that `{ tag: uint16() }` lifts the cap.
+src/codecs/union.ts:17-43 defines union as a callable with .fixed attached at runtime. It works, but the type definition is correspondingly large and uses as any to glue
+them together.
 
-## Style / elegance
+An alternative is two separate exports: union(...) and unionFixed(...). The cost is the loss of union.fixed namespacing; the gain is simpler types, no as any, and the user
+discovers both via autocomplete on union and unionFixed independently.
 
-17. **`bin.ts` scalar definitions are repetitive** (was #33)
-    All `_uXXLe`/`_uXXBe` are structurally identical. Could be generated from a single factory. Worth benchmarking to confirm no perf regression before consolidating.
+If you want to keep the namespace pattern, consider not re-using union itself — e.g. union.dynamic + union.fixed, with union exported as a namespace.
 
-18. **`_u8c`/`_i8c` comma-operator trick is harder to read than the two-line version** (was #34)
-    `r.dv.getUint8((r.pos += 1) - 1)` vs the obvious form. Measure whether the cuteness pays for itself.
+6. The "unframed" mental model is load-bearing but under-explained
 
-19. **`optional` and `nullable` have duplicated branching logic** (was #35)
-    `codec.ts` — only the predicate and missing-value differ. Factor into a shared `_presence(predicate, missingValue)` helper.
+The Wire-format/Bounded/Unframed distinction is the most important thing a user needs to understand to compose correctly, and it's the least explained part of the README.
+Codecs that decode "all remaining bytes" (rawUtf8, typed, set, map, cstr) must be wrapped in sized / padded / framed to be embedded in a struct/tuple/array.
 
-20. **`struct` and `tuple` are nearly identical** (was #36)
-    Same sized/dynamic pattern, same trace dispatch, same `_grow`/`expected` shape. Extract a `_seqEncode(codecs, sizes, allSized, key)` helper.
+The Bounded type spits out an error string at compile time, which is a nice touch — but the README never explains why a struct rejects them.
 
-21. **`_lpBytes` / `_lpUtf8` / `_sizedBytes` / `_sizedUtf8` could be one bytes-codec family** (was #37)
-    The shapes are very close. Same goes for `list`/`set` (both `SeqShape`).
+A short section near the top — "Bounded vs greedy codecs" with one example showing the failure and the framed(...) fix — would prevent a lot of confusion.
 
-22. **`DecodeError._fmt` is a "private-by-comment" method** (was #39)
-    `rw.ts` — move the formatting into the constructor and drop the method.
+7. intersect should be variadic (TODO #6)
 
-23. **Many `as any` casts in `codec.ts`** (was #40)
-    Some are unavoidable because the runtime is more permissive than the types. Several could be tightened with generic helpers.
+Worth bumping in priority. Three-way merges are the most common case (e.g. base + audit + payload). Variadic costs nothing and the type machinery is the same fold.
 
-24. **Three names for closely related struct codec types** (was #41)
-    `StructShape` / `StructCodec` / `StructSizedCodec` — could collapse via a generic `*Codec<S, Sized=false>`. Same for tuple/list/set.
+8. partial semantics name
 
-25. **Lens cache invalidation is buffer-wide** (was #42)
-    `lens.ts` — any sized write clears the entire per-buffer cache (now `Map<codec, Map<start, …>>`). For 1KB buffers with frequent writes, the cache constantly thrashes. An interval tree of dirtied ranges would be tighter but is probably overkill.
+partial(struct) wraps every field in optional, paying a 1-byte prefix per field. Two issues:
 
-26. **`noop` is exported from `bin.ts`** (was #43)
-    Fine, but `noop` is generic enough that it belongs in a `utils.ts`. Minor.
+- The name suggests "make some fields optional" (TypeScript's Partial<T> precedent).
+- For wire-efficiency, you nearly always want to be selective: partial(struct, ['a', 'b']).
 
-27. **`lens.ts` `describeCodec` only prints `${kind} codec`** (smaller observation)
-    Field path would be more useful in the error message — but plumbing the path through the lens build is non-trivial.
+The TODO already notes this (#5). I'd land that — partial(s, keys?) with selective wrap is much more useful, and the existing test (test/codecs.test.ts:303) wouldn't break.
 
-## Packaging / housekeeping
+9. Lens $match API is slightly off
 
-28. **README bundle-size badge is stale after the rewrite**
-    Re-publish to bundlephobia, or remove the badge.
+union.$match(cb) returns { $read: (buf, base?) => void } (lens.ts:202-209, 222-234). The chained .{$read} is unusual and not really doing anything — the cb has already been
+provided. Users will write L.payload.$match({ a: v => ..., b: v => ... }).$read(buf).
+
+Cleaner: L.payload.$match(buf, { a: v => ..., b: v => ... }) (or accept a base second-arg too).
+
+For the bound side, bound.payload.$match({ ... }) already runs the visit and returns void, which is fine.
+
+10. BoundList/BoundSet at(i) discrepancy
+
+Set wire-order is preserved, but BoundSet exposes no at(i) (TODO #13). Either expose it (it's just read(item, buf, offsets[i])) and document that ordering is positional, or
+document the omission. Currently it's surprising.
+
+Same file (lens.ts:472-491): the discrepancy between BoundList (has at/set) and BoundSet (no at/set, plus already no bind.set) is not flagged anywhere.
+
+11. Lens cache invalidation thrash (TODO #25)
+
+For write-heavy lens use, cache.get(buf)?.clear() on every sized write is harsh. A coarser-but-cheaper improvement: invalidate only the per-codec map at offsets that
+contain the write position. Even tracking (start, end) per cached entry would let you skip 90% of clears.
+
+12. lazy memoizes inner forever
+
+lazy() (wrap.ts:186) memoizes inner on first access with no way to reset. For a long-lived process this is fine, but if you ever want to support codecs that depend on
+runtime state, this becomes a footgun. Worth a docs note: "lazy is single-resolution; do not rely on fn being re-evaluated."
+
+13. Scalar factories that return singletons — drop the ()?
+
+Every scalar factory returns the same object (b.u8() === b.u8()). The () exists purely for generic refinement. There are a few options worth weighing:
+
+- Keep current (b.u8()). Refinement works (b.u8<0 | 1>()), but every codec construction allocates a function call.
+- Export the singleton directly (b.u8). Smaller surface, no refinement.
+- Export both: const (b.u8) and factory for refinement (b.u8Of<T>() or b.refined.u8<T>()).
+
+The current shape is fine, but the function-call indirection is slightly visible in the bench output. Worth a measurement before/after to see if it's worth keeping.
+
+14. as any density in src/codecs/scalar.ts
+
+Every export ends in as any. The type signatures are doing real work (refined overloads), but the implementations are 1-line passthroughs to internal scalars. The casts are
+unavoidable given the current public-vs-internal type split, but a generic helper:
+
+const refinable = <C>(c: C): MakeScalar<...> => (() => c) as any
+
+…would pull the cast out of 12 places into 1. Same applies to \_u8c → u8 and friends.
+
+15. Lazy<D, E> type export is duplicative with lazy.Codec
+
+wrap.ts:183 exports a top-level Lazy type, and wrap.ts:179 exports lazy.Codec doing nearly the same. The test (types.test.ts:116) uses b.Lazy<Tree, Tree>. Pick one —
+probably keep b.Lazy because self-recursive codecs need an explicit annotation and Lazy<T> reads better than lazy.Codec<...>.
+
+16. b.codec namespace as both type and value-ish thing
+
+types.ts:1 declares namespace codec { ... } and exports it. Consumers see b.codec.Type<T>, b.codec.Decoded<T>, etc. The namespace is purely types, but the name codec
+overlaps with how the README and examples use the noun "codec" for a value. Consider renaming the namespace to Codec (TS convention for type-only namespaces) — that
+visually signals "type-only" and frees codec for variable names in user code.
+
+Counterargument: it's a breaking change to public types. If you'd rather not break, leave it but document the type-only nature in the namespace doc comment.
+
+17. lazy.Codec's Omit<C, 'label' | 'shape'> is odd
+
+wrap.ts:179 defines lazy.Codec<C> = Shape<C> & Omit<C, 'label' | 'shape'>. The Omit is there because Shape<C> provides its own label: 'lazy' and shape: {inner: C}.
+Functionally correct, but a reader has to puzzle it out. A one-line comment explaining why would help.
+
+18. fallback preserves shape but the README implied otherwise
+
+Old README text about imap "strips composite shape metadata" is gone in spirit but the implementation of fallback (wrap.ts:211) actually preserves label/shape — it's
+{...inner, d: newD}. So a lens can still drill through a fallback(struct(...)). Worth surfacing that in the rewritten README.
+
+19. writer flush semantics differ silently
+
+Three flush implementations:
+
+- \_flushSlice (default writer()) → buf.slice(0, pos) — a copy.
+- \_flushSub (writer(size) or writer(buf)) → buf.subarray(0, pos) — a view.
+- \_flushOwn (internal, used by encode auto-allocation) → returns the whole buf.
+
+The view-vs-copy difference is invisible until a user mutates the underlying buffer and sees aliasing (or, worse, no aliasing) they didn't expect. Document it. It's a
+reasonable design (default writer must copy because grow may produce a too-big buffer; sized form can hand back a view), but a sentence in the writer() doc would save
+people.
+
+20. cstr is a leaf with no real "fixed slot" pairing example
+
+cstr() is unframed (consumes to end) and strips trailing NULs. The doc on string.ts:14-15 says "pair with sized/padded for C-style fixed slots." The README doesn't show
+this — and it's the only sane use of cstr. Wire docs should mention b.sized(b.cstr(), N) explicitly.
+
+21. Several smaller things
+
+- b.encode signature has 4 overloads (rw.ts:26-31). The into: io.Writer overload is rarely needed externally — it's mostly for internal composition. Consider hiding it or
+  documenting "advanced".
+- reader(buf, opts | number) accepts a number shorthand for { offset }; nothing else does (TODO #10). Prune it for consistency.
+- decode(c, buf, opts | number) has the same shorthand inconsistency.
+- b.writer(buf, { trust: true }) is documented; b.writer(size, { trust: true }) is not but would also make sense. Either support it or be explicit that size form is always
+  strict.
+- noop is exported from lib/codec.ts but isn't part of the public surface (index.ts doesn't re-export it). Either expose intentionally or hide.
+- tsconfig.cjs.json / tsconfig.esm.json aren't checked here, but if they don't noEmit, the prepublishOnly is doing work.
+
+---
+
+Suggested prioritisation for the 0.3 publish
+
+Must-fix before publish
+
+- README rewrite (item 1)
+- union keyed silent first-key-wins (item 3)
+- BoundSet at() decision (item 10)
+
+High-impact, low cost
+
+- Bring b.bytes() back (item 2)
+- decodeAll(c, buf) (item 4 part)
+- Variadic intersect (item 7)
+- Selective partial (item 8)
+- Document writer-flush copy-vs-view (item 19)
+
+Worth doing but not blockers
+
+- Lens $match direct call (item 9)
+- Reduce as any in scalars (item 14)
+- Prune number-shorthand inconsistency in reader/decode (item 21)
+- Codec (capitalised) namespace rename (item 16, if you're OK with one breaking-types change)
+
+⏺ Want me to dig deeper into any of these — e.g. draft the README rewrite, prototype the bytes() resurrection, or sketch the union keyed-form validation?

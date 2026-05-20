@@ -39,38 +39,6 @@ describe('layout', () => {
     ])
   })
 
-  it('set: walks items until r.end (consumes the framed window)', () => {
-    const c = b.framed(b.set(b.u8()))
-    const root = b.layout(c, b.encode(c, new Set([1, 2, 3])))
-    const inner = root.children!.find((k) => k.type === 'set')!
-    expect(inner.children!.map((k) => [k.path, k.value])).toEqual([
-      [[0], 1],
-      [[1], 2],
-      [[2], 3],
-    ])
-  })
-
-  it('map: pairs each k/v with [i, "key"] / [i, "value"] paths', () => {
-    const c = b.framed(b.map(b.u8(), b.u8()), { length: b.u8() })
-    const root = b.layout(
-      c,
-      b.encode(
-        c,
-        new Map([
-          [1, 10],
-          [2, 20],
-        ]),
-      ),
-    )
-    const inner = root.children!.find((k) => k.type === 'map')!
-    expect(inner.children!.map((k) => [k.path, k.value])).toEqual([
-      [[0, 'key'], 1],
-      [[0, 'value'], 10],
-      [[1, 'key'], 2],
-      [[1, 'value'], 20],
-    ])
-  })
-
   it('framed: emits an <unused> slot when inner under-consumes the frame', () => {
     const c = b.framed(b.u8(), { length: b.u8() })
     // hand-crafted: 3-byte frame containing a single u8, then 2 unused bytes.

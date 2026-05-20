@@ -125,11 +125,6 @@ const kidsOf: Record<string, (cc: any) => Array<[string, L.codec.Type<any>]>> = 
     ['length', cc.shape.len],
     ['items × N', cc.shape.item],
   ],
-  set: (cc) => [['items × N', cc.shape.item]],
-  map: (cc) => [
-    ['key', cc.shape.key],
-    ['value', cc.shape.value],
-  ],
   lazy: (cc) => [['<lazy>', cc.shape.inner]],
   framed: (cc) => [
     ['length', cc.shape.lc],
@@ -299,27 +294,6 @@ const composites: { [K in keyof L.ShapeCodecKindMap]: Walker<L.ShapeCodecKindMap
     }
     return o
   },
-  set: (cc, r, path, kids) => {
-    const o = new Set()
-    for (let i = 0; r.pos < r.end; i++) {
-      const v = visit(cc.shape.item, r, [...path, i], kids)
-      if (isBail(v)) return BAIL
-      o.add(v)
-    }
-    return o
-  },
-  map: (cc, r, path, kids) => {
-    const { key, value } = cc.shape
-    const m = new Map()
-    for (let i = 0; r.pos < r.end; i++) {
-      const k = visit(key, r, [...path, i, 'key'], kids)
-      if (isBail(k)) return BAIL
-      const v = visit(value, r, [...path, i, 'value'], kids)
-      if (isBail(v)) return BAIL
-      m.set(k, v)
-    }
-    return m
-  },
   framed: (cc, r, path, kids) => {
     const { inner, lc } = cc.shape
     const n = visit(lc, r, [...path, 'length'], kids)
@@ -447,8 +421,6 @@ const formatValue = (v: unknown): string => {
   if (typeof v === 'bigint') return `${v}n`
   if (typeof v === 'number' || typeof v === 'boolean') return String(v)
   if (v instanceof Uint8Array) return `Uint8Array(${v.length})`
-  if (v instanceof Map) return `Map(${v.size})`
-  if (v instanceof Set) return `Set(${v.size})`
   if (Array.isArray(v)) return `Array(${v.length})`
   return `<${(v as any)?.constructor?.name ?? 'object'}>`
 }
