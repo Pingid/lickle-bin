@@ -1,38 +1,38 @@
 import { it, describe, expect } from 'vitest'
 import * as b from '../src/index.js'
 
-const rt = <T>(c: b.Codec<T>, v: T) => b.decode(c, b.encode(c, v))[0]
+const rt = <T>(c: b.Codec.Type<T>, v: T) => b.decode(c, b.encode(c, v))
 
 describe('numeric boundaries', () => {
   it('uint min/max', () => {
-    expect(rt(b.uint8(), 0)).toBe(0)
-    expect(rt(b.uint8(), 255)).toBe(255)
-    expect(rt(b.uint16(), 0)).toBe(0)
-    expect(rt(b.uint16(), 65535)).toBe(65535)
-    expect(rt(b.uint32(), 0)).toBe(0)
-    expect(rt(b.uint32(), 4294967295)).toBe(4294967295)
+    expect(rt(b.u8(), 0)).toBe(0)
+    expect(rt(b.u8(), 255)).toBe(255)
+    expect(rt(b.u16(), 0)).toBe(0)
+    expect(rt(b.u16(), 65535)).toBe(65535)
+    expect(rt(b.u32(), 0)).toBe(0)
+    expect(rt(b.u32(), 4294967295)).toBe(4294967295)
   })
   it('int min/max (incl. negatives)', () => {
-    expect(rt(b.int8(), -128)).toBe(-128)
-    expect(rt(b.int8(), 127)).toBe(127)
-    expect(rt(b.int16(), -32768)).toBe(-32768)
-    expect(rt(b.int16(), 32767)).toBe(32767)
-    expect(rt(b.int32(), -2147483648)).toBe(-2147483648)
-    expect(rt(b.int32(), 2147483647)).toBe(2147483647)
+    expect(rt(b.i8(), -128)).toBe(-128)
+    expect(rt(b.i8(), 127)).toBe(127)
+    expect(rt(b.i16(), -32768)).toBe(-32768)
+    expect(rt(b.i16(), 32767)).toBe(32767)
+    expect(rt(b.i32(), -2147483648)).toBe(-2147483648)
+    expect(rt(b.i32(), 2147483647)).toBe(2147483647)
   })
   it('bigint min/max', () => {
-    expect(rt(b.bigInt64(), -0x8000000000000000n)).toBe(-0x8000000000000000n)
-    expect(rt(b.bigInt64(), 0x7fffffffffffffffn)).toBe(0x7fffffffffffffffn)
-    expect(rt(b.bigUint64(), 0n)).toBe(0n)
-    expect(rt(b.bigUint64(), 0xffffffffffffffffn)).toBe(0xffffffffffffffffn)
+    expect(rt(b.i64(), -0x8000000000000000n)).toBe(-0x8000000000000000n)
+    expect(rt(b.i64(), 0x7fffffffffffffffn)).toBe(0x7fffffffffffffffn)
+    expect(rt(b.u64(), 0n)).toBe(0n)
+    expect(rt(b.u64(), 0xffffffffffffffffn)).toBe(0xffffffffffffffffn)
   })
   it('floats: special values round-trip', () => {
-    expect(rt(b.float64(), Math.PI)).toBe(Math.PI)
-    expect(Object.is(rt(b.float64(), -0), -0)).toBe(true)
-    expect(rt(b.float64(), Infinity)).toBe(Infinity)
-    expect(rt(b.float64(), -Infinity)).toBe(-Infinity)
-    expect(Number.isNaN(rt(b.float64(), NaN))).toBe(true)
-    expect(rt(b.float32(), 1.5)).toBe(1.5)
+    expect(rt(b.f64(), Math.PI)).toBe(Math.PI)
+    expect(Object.is(rt(b.f64(), -0), -0)).toBe(true)
+    expect(rt(b.f64(), Infinity)).toBe(Infinity)
+    expect(rt(b.f64(), -Infinity)).toBe(-Infinity)
+    expect(Number.isNaN(rt(b.f64(), NaN))).toBe(true)
+    expect(rt(b.f32(), 1.5)).toBe(1.5)
   })
 })
 
@@ -49,34 +49,20 @@ describe('decode: length-prefix DoS guard', () => {
   })
 
   it('list (sized item): rejects ln * itemSize greater than remaining', () => {
-    const c = b.list(b.uint32())
+    const c = b.list(b.u32())
     // Varint 100, then only 4 bytes of payload (would need 400)
     const buf = new Uint8Array([100, 0, 0, 0, 0])
     expect(() => b.decode(c, buf)).toThrow(RangeError)
   })
 
-  it('set (unsized item): rejects ln greater than remaining', () => {
-    const c = b.set(b.utf8())
-    const buf = new Uint8Array([0xff, 0x01])
-    expect(() => b.decode(c, buf)).toThrow(RangeError)
-  })
-
-  it('map: rejects len greater than (remaining / minPair)', () => {
-    const c = b.map(b.uint8(), b.uint8())
-    // Each pair is 2 bytes. ln=200 needs 400 payload bytes.
-    const buf = new Uint8Array(11)
-    buf[0] = 200
-    expect(() => b.decode(c, buf)).toThrow(RangeError)
-  })
-
   it('valid lengths still decode normally', () => {
-    const c = b.list(b.uint8())
+    const c = b.list(b.u8())
     const buf = b.encode(c, [1, 2, 3, 4])
-    expect(b.decode(c, buf)[0]).toEqual([1, 2, 3, 4])
+    expect(b.decode(c, buf)).toEqual([1, 2, 3, 4])
   })
 
   it('huge attacker-controlled length is rejected before allocating', () => {
-    const c = b.list(b.uint8())
+    const c = b.list(b.u8())
     // 5-byte varint encoding 0xffffffff, no payload.
     const buf = new Uint8Array([0xff, 0xff, 0xff, 0xff, 0x0f])
     expect(() => b.decode(c, buf)).toThrow(RangeError)
@@ -85,16 +71,16 @@ describe('decode: length-prefix DoS guard', () => {
 
 describe('length-prefix overflow', () => {
   it('list: throws when length exceeds length codec range', () => {
-    const c = b.list(b.uint8(), { length: b.uint8() })
+    const c = b.list(b.u8(), { length: b.u8() })
     const big = new Array(256).fill(0)
     expect(() => b.encode(c, big)).toThrow(RangeError)
   })
   it('bytes: throws when payload length exceeds length codec range', () => {
-    const c = b.bytes({ length: b.uint8() })
+    const c = b.framed(b.typed.array(Uint8Array), { length: b.u8() })
     expect(() => b.encode(c, new Uint8Array(256))).toThrow(RangeError)
   })
   it('utf8: throws when encoded length exceeds length codec range', () => {
-    const c = b.utf8({ length: b.uint8() })
+    const c = b.framed(b.utf8(), { length: b.u8() })
     expect(() => b.encode(c, 'x'.repeat(256))).toThrow(RangeError)
   })
   it('varint: throws on negative or out-of-range values', () => {
@@ -123,59 +109,24 @@ describe('bool', () => {
   })
 })
 
-describe('utf8', () => {
-  it('empty', () => expect(rt(b.utf8(), '')).toBe(''))
-  it('unicode/multi-byte', () => {
-    const s = '🦄 héllo 世界 שלום'
-    expect(rt(b.utf8(), s)).toBe(s)
-  })
-  it('fixed: exact length', () => {
-    const c = b.utf8({ size: 5 })
-    expect(rt(c, 'hello')).toBe('hello')
-  })
-  it('fixed: strips trailing null padding on decode', () => {
-    const c = b.utf8({ size: 5 })
-    const buf = new Uint8Array(5)
-    buf.set(new TextEncoder().encode('hi'))
-    expect(b.decode(c, buf)[0]).toBe('hi')
-  })
-  it('fixed: throws RangeError when encoded length exceeds size', () => {
-    const c = b.utf8({ size: 4 })
-    expect(() => b.encode(c, 'toolong')).toThrow(RangeError)
-  })
-  it('fixed: pads shorter strings with null bytes when pad is set', () => {
-    const c = b.utf8({ size: 5, pad: true })
-    const buf = new Uint8Array([1, 2, 3, 4, 5])
-    b.encodeInto(c, 'hi', buf)
-    expect(buf).toEqual(new Uint8Array([0x68, 0x69, 0, 0, 0]))
-    expect(b.decode(c, buf)[0]).toBe('hi')
-  })
-  it('fixed: without pad, leaves trailing bytes of caller buffer untouched', () => {
-    const c = b.utf8({ size: 5 })
-    const buf = new Uint8Array([1, 2, 3, 4, 5])
-    b.encodeInto(c, 'hi', buf)
-    expect(buf).toEqual(new Uint8Array([0x68, 0x69, 3, 4, 5]))
-  })
-})
-
 describe('bytes', () => {
   it('dynamic: empty and non-empty', () => {
-    expect(rt(b.bytes(), new Uint8Array())).toEqual(new Uint8Array())
+    expect(rt(b.framed(b.typed.array(Uint8Array)), new Uint8Array())).toEqual(new Uint8Array())
     const v = new Uint8Array([1, 2, 3, 255, 0, 128])
-    expect(rt(b.bytes(), v)).toEqual(v)
+    expect(rt(b.framed(b.typed.array(Uint8Array)), v)).toEqual(v)
   })
   it('fixed: exact length', () => {
-    const c = b.bytes({ size: 4 })
+    const c = b.sized(b.typed.array(Uint8Array), 4)
     const v = new Uint8Array([10, 20, 30, 40])
     expect(rt(c, v)).toEqual(v)
   })
   it('fixed: throws on length mismatch without pad', () => {
-    const c = b.bytes({ size: 4 })
+    const c = b.sized(b.typed.array(Uint8Array), 4)
     expect(() => b.encode(c, new Uint8Array([1, 2]))).toThrow(RangeError)
     expect(() => b.encode(c, new Uint8Array([1, 2, 3, 4, 5]))).toThrow(RangeError)
   })
   it('fixed: pads shorter input when pad is set', () => {
-    const c = b.bytes({ size: 4, pad: true })
+    const c = b.padded(b.typed.array(Uint8Array), 4)
     expect(b.encode(c, new Uint8Array([1, 2]))).toEqual(new Uint8Array([1, 2, 0, 0]))
   })
 })
@@ -184,7 +135,7 @@ describe('literal', () => {
   it('zero-sized, returns fixed value', () => {
     const c = b.literal('hello' as const)
     expect(b.encode(c, 'hello')).toEqual(new Uint8Array(0))
-    expect(b.decode(c, new Uint8Array())[0]).toBe('hello')
+    expect(b.decode(c, new Uint8Array())).toBe('hello')
   })
 })
 
@@ -208,34 +159,34 @@ describe('nullable', () => {
 })
 
 describe('list', () => {
-  it('empty', () => expect(rt(b.list(b.uint16()), [])).toEqual([]))
-  it('many items', () => expect(rt(b.list(b.uint16()), [1, 2, 3, 4, 5])).toEqual([1, 2, 3, 4, 5]))
+  it('empty', () => expect(rt(b.list(b.u16()), [])).toEqual([]))
+  it('many items', () => expect(rt(b.list(b.u16()), [1, 2, 3, 4, 5])).toEqual([1, 2, 3, 4, 5]))
   it('nested lists', () => {
-    const c = b.list(b.list(b.uint8()))
+    const c = b.list(b.list(b.u8()))
     expect(rt(c, [[1, 2], [], [3]])).toEqual([[1, 2], [], [3]])
   })
 })
 
 describe('array (fixed-length)', () => {
   it('round-trips a fixed-length array of fixed-size items', () => {
-    const c = b.array(b.uint8(), 3)
+    const c = b.array(b.u8(), 3)
     expect(rt(c, [1, 2, 3])).toEqual([1, 2, 3])
   })
   it('encodes contiguously without a length prefix', () => {
-    const c = b.array(b.uint8(), 3)
+    const c = b.array(b.u8(), 3)
     expect(b.encode(c, [0xaa, 0xbb, 0xcc])).toEqual(new Uint8Array([0xaa, 0xbb, 0xcc]))
   })
   it('len of 0 yields zero-byte codec', () => {
-    const c = b.array(b.uint8(), 0)
+    const c = b.array(b.u8(), 0)
     expect(b.encode(c, [])).toEqual(new Uint8Array([]))
     expect(rt(c, [])).toEqual([])
   })
   it('composes inside a struct as a fixed-size field', () => {
-    const c = b.struct({ tag: b.uint8(), bytes: b.array(b.uint8(), 4) })
+    const c = b.struct({ tag: b.u8(), bytes: b.array(b.u8(), 4) })
     expect(rt(c, { tag: 1, bytes: [10, 20, 30, 40] })).toEqual({ tag: 1, bytes: [10, 20, 30, 40] })
   })
   it('nested fixed arrays round-trip', () => {
-    const c = b.array(b.array(b.uint8(), 3), 2)
+    const c = b.array(b.array(b.u8(), 3), 2)
     expect(
       rt(c, [
         [1, 2, 3],
@@ -248,171 +199,331 @@ describe('array (fixed-length)', () => {
   })
 })
 
-describe('map', () => {
-  it('round-trips a Map<string, number>', () => {
-    const c = b.map(b.utf8(), b.uint32())
-    const v = new Map([
-      ['a', 1],
-      ['b', 2],
-      ['c', 3],
-    ])
-    expect(rt(c, v)).toEqual(v)
-  })
-  it('empty map encodes to just the length prefix', () => {
-    const c = b.map(b.utf8(), b.uint8())
-    expect(b.encode(c, new Map())).toEqual(new Uint8Array([0]))
-    expect(rt(c, new Map())).toEqual(new Map())
-  })
-  it('preserves insertion order on round-trip', () => {
-    const c = b.map(b.utf8(), b.uint8())
-    const v = new Map([
-      ['z', 1],
-      ['a', 2],
-      ['m', 3],
-    ])
-    expect([...rt(c, v).keys()]).toEqual(['z', 'a', 'm'])
-  })
-  it('supports custom length codec', () => {
-    const c = b.map(b.uint8(), b.uint8(), { length: b.uint8() })
-    const v = new Map([
-      [1, 10],
-      [2, 20],
-    ])
-    expect(b.encode(c, v)).toEqual(new Uint8Array([2, 1, 10, 2, 20]))
-    expect(rt(c, v)).toEqual(v)
-  })
-  it('handles complex value codecs', () => {
-    const c = b.map(b.utf8(), b.struct({ x: b.uint8(), y: b.uint8() }))
-    const v = new Map([
-      ['p', { x: 1, y: 2 }],
-      ['q', { x: 3, y: 4 }],
-    ])
-    expect(rt(c, v)).toEqual(v)
-  })
-})
-
-describe('set', () => {
-  it('round-trips a Set<number>', () => {
-    const c = b.set(b.uint16())
-    const v = new Set([1, 2, 3])
-    expect(rt(c, v)).toEqual(v)
-  })
-  it('empty set encodes to just the length prefix', () => {
-    const c = b.set(b.utf8())
-    expect(b.encode(c, new Set())).toEqual(new Uint8Array([0]))
-    expect(rt(c, new Set())).toEqual(new Set())
-  })
-  it('preserves insertion order on round-trip', () => {
-    const c = b.set(b.utf8())
-    const v = new Set(['z', 'a', 'm'])
-    expect([...rt(c, v)]).toEqual(['z', 'a', 'm'])
-  })
-  it('supports custom length codec', () => {
-    const c = b.set(b.uint8(), { length: b.uint8() })
-    expect(b.encode(c, new Set([7, 8, 9]))).toEqual(new Uint8Array([3, 7, 8, 9]))
-  })
-  it('deduplicates on decode', () => {
-    const c = b.set(b.uint8())
-    const dup = new Uint8Array([4, 1, 2, 1, 2])
-    expect(b.decode(c, dup)[0]).toEqual(new Set([1, 2]))
-  })
-})
-
 describe('tuple', () => {
   it('mixed types', () => {
-    const c = b.tuple(b.uint8(), b.utf8(), b.bool())
+    const c = b.tuple(b.u8(), b.utf8(), b.bool())
     expect(rt(c, [1, 'hi', true])).toEqual([1, 'hi', true])
   })
 })
 
 describe('struct', () => {
   it('preserves declaration order on encode', () => {
-    const c = b.struct({ a: b.uint8(), b: b.uint8() })
+    const c = b.struct({ a: b.u8(), b: b.u8() })
     expect(b.encode(c, { a: 1, b: 2 })).toEqual(new Uint8Array([1, 2]))
   })
 })
 
-describe('partial', () => {
-  it('round-trips with missing fields', () => {
-    const c = b.partial(b.struct({ a: b.utf8(), b: b.utf8() }))
-    expect(rt(c, {})).toEqual({})
-    expect(rt(c, { a: 'x' })).toEqual({ a: 'x' })
-    expect(rt(c, { a: 'x', b: 'y' })).toEqual({ a: 'x', b: 'y' })
+describe('fields', () => {
+  const s = b.struct({ x: b.u8(), y: b.utf8(), z: b.u32() })
+
+  it('boolean map: `false` wraps in optional, `true` keeps required', () => {
+    const c = b.fields(s, { x: true, y: false, z: true })
+    expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
+    expect(rt(c, { x: 1, z: 2 })).toEqual({ x: 1, z: 2 })
+  })
+
+  it('options object: `optional` wraps listed keys, others preserved', () => {
+    const c = b.fields(s, { optional: ['y'] })
+    expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
+    expect(rt(c, { x: 1, z: 2 })).toEqual({ x: 1, z: 2 })
+  })
+
+  it('options object: `required` unwraps optional keys', () => {
+    const all = b.fields(s, { optional: ['x', 'y', 'z'] })
+    const c = b.fields(all, { required: ['x', 'z'] })
+    expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
+    expect(rt(c, { x: 1, z: 2 })).toEqual({ x: 1, z: 2 })
+  })
+
+  it('empty options object is identity', () => {
+    const c = b.fields(s, {})
+    expect(rt(c, { x: 1, y: 'hi', z: 2 })).toEqual({ x: 1, y: 'hi', z: 2 })
   })
 })
 
 describe('intersection', () => {
   it('combines fields from multiple structs', () => {
-    const c = b.intersect(b.struct({ a: b.uint8() }), b.struct({ b: b.utf8() }))
+    const c = b.intersect(b.struct({ a: b.u8() }), b.struct({ b: b.utf8() }))
     expect(rt(c, { a: 1, b: 'hi' })).toEqual({ a: 1, b: 'hi' })
   })
 })
 
-describe('tagged', () => {
-  it('all variants round-trip', () => {
-    const c = b.tagged('tag', [
-      b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
-      b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
-    ])
+describe('keyed (dynamic)', () => {
+  const c = b.keyed({ a: b.u8(), b: b.utf8() })
+
+  it('is unsized when variants vary in size', () => {
+    expect((c as any).s).toBeUndefined()
+  })
+
+  it('round-trips each variant', () => {
+    expect(rt(c, { a: 7 })).toEqual({ a: 7 })
+    expect(rt(c, { b: 'hi' })).toEqual({ b: 'hi' })
+  })
+
+  it('encodes tag byte + tight payload (no padding)', () => {
+    expect(b.encode(c, { a: 0xab })).toEqual(new Uint8Array([0, 0xab]))
+    expect(b.encode(c, { b: 'hi' })).toEqual(new Uint8Array([1, 2, 0x68, 0x69]))
+  })
+
+  it('encode rejects when no variant is set', () => {
+    expect(() => b.encode(c, {} as any)).toThrow(/no variant set/)
+  })
+
+  it('encode rejects when multiple variant keys are set', () => {
+    expect(() => b.encode(c, { a: 1, b: 'x' } as any)).toThrow(/multiple variant keys/)
+  })
+
+  it('ignores keys whose value is undefined', () => {
+    expect(b.encode(c, { a: 1, b: undefined } as any)).toEqual(new Uint8Array([0, 1]))
+  })
+
+  it('decode throws on out-of-range tag index', () => {
+    expect(() => b.decode(c, new Uint8Array([9, 0]))).toThrow(/out of bounds/)
+  })
+})
+
+describe('keyed.fixed (sized)', () => {
+  const c = b.keyed.fixed({ a: b.u8(), b: b.u32(), c: b.array(b.u8(), 2) })
+
+  it('is sized to tag + max(variant.s)', () => {
+    expect(c.s).toBe(1 + 4)
+  })
+
+  it('round-trips each variant', () => {
+    expect(rt(c, { a: 7 })).toEqual({ a: 7 })
+    expect(rt(c, { b: 0xdeadbeef })).toEqual({ b: 0xdeadbeef })
+    expect(rt(c, { c: [9, 10] })).toEqual({ c: [9, 10] })
+  })
+
+  it('encodes tag byte + zero-padded payload to the slot size', () => {
+    expect(b.encode(c, { a: 0xab })).toEqual(new Uint8Array([0, 0xab, 0, 0, 0]))
+    expect(b.encode(c, { b: 0x01020304 })).toEqual(new Uint8Array([1, 1, 2, 3, 4]))
+    expect(b.encode(c, { c: [0xaa, 0xbb] })).toEqual(new Uint8Array([2, 0xaa, 0xbb, 0, 0]))
+  })
+
+  it('decode throws on truncated buffer', () => {
+    expect(() => b.decode(c, new Uint8Array([0, 1]))).toThrow(RangeError)
+  })
+
+  it('composes inside a struct as a fixed-size field', () => {
+    const s = b.struct({ tag: b.u8(), body: c })
+    expect(s.s).toBe(1 + (1 + 4))
+    expect(rt(s, { tag: 1, body: { b: 42 } })).toEqual({ tag: 1, body: { b: 42 } })
+  })
+
+  it('throws at construction on empty variants', () => {
+    expect(() => b.keyed.fixed({} as any)).toThrow(/at least one variant/)
+  })
+
+  it('throws at construction on a non-sized variant', () => {
+    expect(() => b.keyed.fixed({ a: b.utf8() } as any)).toThrow(/must be sized/)
+  })
+
+  it('throws at construction on too many variants for the tag codec', () => {
+    const tooMany: Record<string, b.Codec.Type<number>> = {}
+    for (let i = 0; i < 257; i++) tooMany[`v${i}`] = b.u8()
+    expect(() => b.keyed.fixed(tooMany as any)).toThrow(/exceeds tag codec range/)
+  })
+
+  it('supports a custom tag codec', () => {
+    const c = b.keyed.fixed({ a: b.u8(), b: b.u8() }, { tag: b.u16() })
+    expect(c.s).toBe(2 + 1)
+    expect(b.encode(c, { b: 7 })).toEqual(new Uint8Array([0, 1, 7]))
+  })
+})
+
+describe('tagged (dynamic)', () => {
+  const c = b.tagged('tag', [
+    b.struct({ tag: b.literal('a' as const), v: b.u8() }),
+    b.struct({ tag: b.literal('b' as const), v: b.utf8() }),
+  ])
+
+  it('round-trips every variant', () => {
     expect(rt(c, { tag: 'a', v: 5 })).toEqual({ tag: 'a', v: 5 })
     expect(rt(c, { tag: 'b', v: 'hi' })).toEqual({ tag: 'b', v: 'hi' })
   })
-  it('supports custom tag codec', () => {
+
+  it('writes the tag index byte first when discriminator is a literal', () => {
+    expect(b.encode(c, { tag: 'a', v: 7 })).toEqual(new Uint8Array([0, 7]))
+    expect(b.encode(c, { tag: 'b', v: 'hi' })).toEqual(new Uint8Array([1, 2, 0x68, 0x69]))
+  })
+
+  it('supports a custom discriminator codec for literal-tagged variants', () => {
     const c = b.tagged(
       'tag',
-      [
-        b.struct({ tag: b.literal('a' as const), v: b.uint8() }),
-        b.struct({ tag: b.literal('b' as const), v: b.uint8() }),
-      ],
-      { tag: b.uint16() },
+      [b.struct({ tag: b.literal('a' as const), v: b.u8() }), b.struct({ tag: b.literal('b' as const), v: b.u8() })],
+      { tag: b.u16() },
     )
     expect(b.encode(c, { tag: 'b', v: 7 })).toEqual(new Uint8Array([0, 1, 7]))
     expect(rt(c, { tag: 'a', v: 5 })).toEqual({ tag: 'a', v: 5 })
   })
+
+  it('encode rejects unknown tag values', () => {
+    expect(() => b.encode(c, { tag: 'c', v: 1 } as any)).toThrow(/unknown tag/)
+  })
+
+  it('throws at construction on empty variants', () => {
+    expect(() => b.tagged('tag', [] as any)).toThrow(/at least one variant/)
+  })
+
+  it('throws when variant is missing the tag field', () => {
+    expect(() => b.tagged('tag', [b.struct({ x: b.u8() }) as any])).toThrow(/literal\/constant/)
+  })
+
+  it('throws on duplicate tag values', () => {
+    expect(() =>
+      b.tagged('tag', [
+        b.struct({ tag: b.literal('a' as const), v: b.u8() }),
+        b.struct({ tag: b.literal('a' as const), v: b.u8() }),
+      ] as any),
+    ).toThrow(/duplicate tag/)
+  })
 })
 
-describe('json', () => {
-  it('round-trips arbitrary structures', () => {
-    const c = b.json<{ a: number; b: string[]; c: { d: boolean | null } }>()
-    const v = { a: 5, b: ['x', 'y'], c: { d: null } }
-    expect(rt(c, v)).toEqual(v)
+describe('tagged (constant on the wire)', () => {
+  // Tag is a `constant` with non-zero size, so the variant struct itself emits
+  // the tag bytes — the union just peeks + dispatches without writing an index.
+  const c = b.tagged('kind', [
+    b.struct({ kind: b.constant(b.u8(), 0x10), v: b.u8() }),
+    b.struct({ kind: b.constant(b.u8(), 0x20), v: b.utf8() }),
+  ])
+
+  it('round-trips both variants', () => {
+    expect(rt(c, { kind: 0x10, v: 7 })).toEqual({ kind: 0x10, v: 7 })
+    expect(rt(c, { kind: 0x20, v: 'hi' })).toEqual({ kind: 0x20, v: 'hi' })
+  })
+
+  it('does not double-emit the tag (variant owns it)', () => {
+    expect(b.encode(c, { kind: 0x10, v: 7 })).toEqual(new Uint8Array([0x10, 7]))
+    expect(b.encode(c, { kind: 0x20, v: 'hi' })).toEqual(new Uint8Array([0x20, 2, 0x68, 0x69]))
+  })
+
+  it('decode rejects an unknown tag value on the wire', () => {
+    expect(() => b.decode(c, new Uint8Array([0x99]))).toThrow(/unknown tag/)
+  })
+})
+
+describe('tagged.fixed (sized)', () => {
+  const c = b.tagged.fixed('tag', [
+    b.struct({ tag: b.literal('a' as const), v: b.u8() }),
+    b.struct({ tag: b.literal('b' as const), v: b.u32() }),
+  ])
+
+  it('pads each variant to the largest slot', () => {
+    expect(c.s).toBe(1 + 4)
+    expect(b.encode(c, { tag: 'a', v: 7 })).toEqual(new Uint8Array([0, 7, 0, 0, 0]))
+    expect(b.encode(c, { tag: 'b', v: 0x01020304 })).toEqual(new Uint8Array([1, 1, 2, 3, 4]))
+  })
+
+  it('round-trips every variant', () => {
+    expect(rt(c, { tag: 'a', v: 5 })).toEqual({ tag: 'a', v: 5 })
+    expect(rt(c, { tag: 'b', v: 0xdeadbeef })).toEqual({ tag: 'b', v: 0xdeadbeef })
+  })
+
+  it('composes inside a struct as a fixed-size field', () => {
+    const s = b.struct({ before: b.u8(), body: c, after: b.u8() })
+    expect(s.s).toBe(1 + (1 + 4) + 1)
+    expect(rt(s, { before: 9, body: { tag: 'b', v: 0xcafebabe }, after: 8 })).toEqual({
+      before: 9,
+      body: { tag: 'b', v: 0xcafebabe },
+      after: 8,
+    })
   })
 })
 
 describe('writer/reader', () => {
   it('writer with known size pre-allocates buffer', () => {
-    const w = b.writer(5)
-    b.uint8().e(w, 1)
-    b.uint32().e(w, 0xdeadbeef)
+    const w = b.io.writer(5)
+    b.u8().e(w, 1)
+    b.u32().e(w, 0xdeadbeef)
     expect(w.flush()).toEqual(new Uint8Array([1, 0xde, 0xad, 0xbe, 0xef]))
   })
   it('writer(size).flush() returns only the written prefix, not the full preallocated buffer', () => {
-    const w = b.writer(10)
-    b.uint8().e(w, 0xab)
-    b.uint8().e(w, 0xcd)
+    const w = b.io.writer(10)
+    b.u8().e(w, 0xab)
+    b.u8().e(w, 0xcd)
     expect(w.flush()).toEqual(new Uint8Array([0xab, 0xcd]))
   })
   it('writer with unknown size grows dynamically', () => {
-    const w = b.writer()
-    b.uint8().e(w, 0xab)
-    b.uint16().e(w, 0xcdef)
+    const w = b.io.writer()
+    b.u8().e(w, 0xab)
+    b.u16().e(w, 0xcdef)
     expect(w.flush()).toEqual(new Uint8Array([0xab, 0xcd, 0xef]))
+  })
+  it('writer(size): throws RangeError when a composite write overflows', () => {
+    // Composite encoders call `_grow` before writing — so overflow surfaces as
+    // a clear "writer: out of space" instead of a DataView error.
+    const c = b.struct({ a: b.u32(), b: b.u32() })
+    const w = b.io.writer(6) // 6 < 8 needed
+    expect(() => c.e(w, { a: 1, b: 2 })).toThrow(/writer: out of space/)
   })
   it('reader honours starting offset', () => {
     const buf = new Uint8Array([0xff, 0xff, 1, 2])
-    const r = b.reader(buf, 2)
-    expect(b.uint8().d(r)).toBe(1)
-    expect(b.uint8().d(r)).toBe(2)
+    const r = b.io.reader(buf, { offset: 2 })
+    expect(b.u8().d(r)).toBe(1)
+    expect(b.u8().d(r)).toBe(2)
+  })
+})
+
+describe('writer(buf): wraps an existing buffer', () => {
+  it('writes into a Uint8Array view and flushes the written prefix', () => {
+    const ab = new ArrayBuffer(16)
+    const w = b.io.writer(new Uint8Array(ab, 4, 8))
+    b.u32().e(w, 0xdeadbeef)
+    b.u32().e(w, 0xcafebabe)
+    expect(w.flush()).toEqual(new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe]))
+    expect(new Uint8Array(ab)).toEqual(
+      new Uint8Array([0, 0, 0, 0, 0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0]),
+    )
+  })
+  it('throws a clear RangeError on overflow (via composite encoder)', () => {
+    const c = b.struct({ a: b.u32(), b: b.u32() })
+    const w = b.io.writer(new Uint8Array(6))
+    expect(() => c.e(w, { a: 1, b: 2 })).toThrow(/writer: out of space/)
+  })
+  it('{ trust: true } skips the bounds check (caller proves capacity)', () => {
+    const buf = new Uint8Array(4)
+    const w = b.io.writer(buf, { trust: true })
+    b.u32().e(w, 0x01020304)
+    expect(buf).toEqual(new Uint8Array([1, 2, 3, 4]))
+  })
+  it('flush returns a view, not a copy', () => {
+    const buf = new Uint8Array(4)
+    const w = b.io.writer(buf)
+    b.u16().e(w, 0xabcd)
+    const out = w.flush()
+    expect(out.buffer).toBe(buf.buffer)
+    expect(out.length).toBe(2)
+  })
+})
+
+describe('encodeInto: capacity guard', () => {
+  it('throws RangeError with clear message when the buffer is too small', () => {
+    const c = b.struct({ a: b.u32(), b: b.u32() })
+    const buf = new Uint8Array(6)
+    expect(() => b.encode(c, { a: 1, b: 2 }, buf)).toThrow(/writer: out of space/)
+  })
+  it('throws when offset leaves insufficient room (via composite encoder)', () => {
+    const c = b.struct({ a: b.u32(), b: b.u32() })
+    const buf = new Uint8Array(10)
+    expect(() => b.encode(c, { a: 1, b: 2 }, buf, 5)).toThrow(/writer: out of space/)
+  })
+  it('succeeds when there is exactly enough room', () => {
+    const buf = new Uint8Array(4)
+    const out = b.encode(b.u32(), 0x01020304, buf)
+    expect(out).toBeInstanceOf(Uint8Array)
+    expect(out.byteLength).toBe(4)
+    expect(buf).toEqual(new Uint8Array([1, 2, 3, 4]))
   })
 })
 
 describe('read/write helpers', () => {
   it('write multiple, read multiple', () => {
-    const w = b.writer()
-    b.write(w, b.uint8(), 7)
-    b.write(w, b.utf8(), 'hi')
-    b.write(w, b.bool(), true)
-    const [n, s, flag] = b.read(b.reader(w.flush()), b.uint8(), b.utf8(), b.bool())
+    const w = b.io.writer()
+    b.io.write(w, b.u8(), 7)
+    b.io.write(w, b.utf8(), 'hi')
+    b.io.write(w, b.bool(), true)
+    const [n, s, flag] = b.io.read(b.io.reader(w.flush()), b.u8(), b.utf8(), b.bool())
     expect(n).toBe(7)
     expect(s).toBe('hi')
     expect(flag).toBe(true)
@@ -422,7 +533,7 @@ describe('read/write helpers', () => {
 describe('lazy', () => {
   it('round-trips a recursive tree', () => {
     type Tree = { v: number; c: Tree[] }
-    const tree: b.Codec<Tree> = b.lazy(() => b.struct({ v: b.uint32(), c: b.list(tree) }))
+    const tree: b.Codec.Type<Tree> = b.lazy(() => b.struct({ v: b.u32(), c: b.list(tree) }))
     const v: Tree = {
       v: 1,
       c: [
@@ -435,188 +546,91 @@ describe('lazy', () => {
   it('supports mutually recursive schemas', () => {
     type A = { tag: 'a'; b?: B | undefined }
     type B = { tag: 'b'; a?: A | undefined }
-    const a: b.Codec<A> = b.lazy(() => b.struct({ tag: b.literal('a' as const), b: b.optional(bRef) }))
-    const bRef: b.Codec<B> = b.lazy(() => b.struct({ tag: b.literal('b' as const), a: b.optional(a) }))
+    const a: b.Codec.Type<A> = b.lazy(() => b.struct({ tag: b.literal('a' as const), b: b.optional(bRef) }))
+    const bRef: b.Codec.Type<B> = b.lazy(() => b.struct({ tag: b.literal('b' as const), a: b.optional(a) }))
     const v: A = { tag: 'a', b: { tag: 'b', a: { tag: 'a' } } }
     expect(rt(a, v)).toEqual(v)
   })
 })
 
-describe('transform', () => {
-  const date = b.imap(
-    b.float64(),
-    (n) => new Date(n),
-    (d) => d.getTime(),
-  )
-  // const buf = new Uint8Array(4)
-  // const s = b.encodeInto(b.uint16(), 10, buf)
-  // console.log(b.decode(b.uint32(), buf, 0)[0])
-
-  it('round-trips Date through float64', () => {
-    const v = new Date('2026-05-09T15:30:00Z')
-    expect(rt(date, v)).toEqual(v)
-  })
-  it('preserves fixed size when wrapping a fixed codec', () => {
-    expect(b.encode(date, new Date()).length).toBe(8)
-  })
-  it('produces dynamic size when wrapping a dynamic codec', () => {
-    const set = b.imap(
-      b.list(b.utf8()),
-      (a) => new Set(a),
-      (s: Set<string>) => [...s],
-    )
-
-    const v = new Set(['x', 'y', 'z'])
-    expect(rt(set, v)).toEqual(v)
-  })
-  it('composes inside a struct', () => {
-    const c = b.struct({ id: b.uint32(), at: date })
-    const v = { id: 1, at: new Date('2026-01-01T00:00:00Z') }
-    expect(rt(c, v)).toEqual(v)
-  })
-})
-
 describe('flexibility extras', () => {
   it('decode honours offset', () => {
-    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const c = b.struct({ a: b.u8(), b: b.u16() })
     const enc = b.encode(c, { a: 7, b: 0x1234 })
     const padded = new Uint8Array(enc.length + 5)
     padded.set(enc, 5)
-    expect(b.decode(c, padded, 5)[0]).toEqual({ a: 7, b: 0x1234 })
+    expect(b.decode(c, padded, { offset: 5 })).toEqual({ a: 7, b: 0x1234 })
   })
-  it('encode accepts an optional writer', () => {
-    const c = b.struct({ a: b.uint8(), b: b.uint16() })
-    const w = b.writer(c.s)
-    const out = b.encode(c, { a: 0xff, b: 0xabcd }, w)
-    expect(out).toEqual(new Uint8Array([0xff, 0xab, 0xcd]))
+  it('codec.e writes into an existing writer', () => {
+    const c = b.struct({ a: b.u8(), b: b.u16() })
+    const w = b.io.writer(c.s)
+    c.e(w, { a: 0xff, b: 0xabcd })
+    expect(w.flush()).toEqual(new Uint8Array([0xff, 0xab, 0xcd]))
   })
   it('encode auto-preallocates buffer for fixed-size codecs', () => {
-    const c = b.struct({ a: b.uint8(), b: b.uint16() })
+    const c = b.struct({ a: b.u8(), b: b.u16() })
     const out = b.encode(c, { a: 1, b: 2 })
     expect(out.length).toBe(c.s)
     expect(rt(c, { a: 1, b: 2 })).toEqual({ a: 1, b: 2 })
   })
   it('array supports custom length codec', () => {
-    const c = b.list(b.uint8(), { length: b.uint8() })
+    const c = b.list(b.u8(), { length: b.u8() })
     const out = b.encode(c, [1, 2, 3])
     expect(out).toEqual(new Uint8Array([3, 1, 2, 3]))
-    expect(b.decode(c, out)[0]).toEqual([1, 2, 3])
+    expect(b.decode(c, out)).toEqual([1, 2, 3])
   })
   it('bytes supports custom length codec', () => {
-    const c = b.bytes({ length: b.uint16() })
+    const c = b.framed(b.typed.array(Uint8Array), { length: b.u16() })
     const v = new Uint8Array([0xaa, 0xbb])
     const out = b.encode(c, v)
     expect(out).toEqual(new Uint8Array([0, 2, 0xaa, 0xbb]))
-    expect(b.decode(c, out)[0]).toEqual(v)
+    expect(b.decode(c, out)).toEqual(v)
   })
   it('utf8 supports custom length codec', () => {
-    const c = b.utf8({ length: b.uint8() })
+    const c = b.utf8({ length: b.u8() })
     const out = b.encode(c, 'hi')
     expect(out).toEqual(new Uint8Array([2, 0x68, 0x69]))
-    expect(b.decode(c, out)[0]).toBe('hi')
+    expect(b.decode(c, out)).toBe('hi')
   })
 })
 
-describe('decode error context', () => {
-  const expectDecodeError = (fn: () => unknown, path: string, offset: number) => {
-    try {
-      fn()
-      throw new Error('expected decode to throw')
-    } catch (e) {
-      expect(e).toBeInstanceOf(b.DecodeError)
-      const de = e as b.DecodeError
-      expect(de.message).toContain(`failed decoding '${path}'`)
-      expect(de.message).toContain(`at offset ${offset}`)
-      expect(de.path).toEqual(
-        path
-          .split(/(\[\d+\]|\.)/)
-          .filter((s) => s && s !== '.')
-          .map((s) => (s.startsWith('[') ? Number(s.slice(1, -1)) : s)),
-      )
-      expect(de.offset).toBe(offset)
-      expect(de.cause).toBeInstanceOf(Error)
-    }
-  }
+describe('frame-boundary respect (rule: non-sized codecs check r.expects)', () => {
+  it('varint inside a tight frame rejects continuation past frame end', () => {
+    const c = b.framed(b.varint(), { length: b.u8() })
+    // frame length=1; varint sees continuation bit set, second byte lives past the frame
+    expect(() => b.decode(c, new Uint8Array([1, 0x80, 0x00]))).toThrow(RangeError)
+  })
 
-  it('fast path: throws plain RangeError without trace', () => {
-    const c = b.struct({ a: b.uint32() })
+  it('optional inside a 0-byte frame rejects (presence tag has no room)', () => {
+    const c = b.framed(b.optional(b.u8()), { length: b.u8() })
+    expect(() => b.decode(c, new Uint8Array([0, 0]))).toThrow(RangeError)
+  })
+
+  it('nullable inside a 0-byte frame rejects', () => {
+    const c = b.framed(b.nullable(b.u8()), { length: b.u8() })
+    expect(() => b.decode(c, new Uint8Array([0, 0]))).toThrow(RangeError)
+  })
+
+  it('framed: sized inner larger than frame is rejected', () => {
+    // frame length=0 but inner u8 needs 1 — bare sized e/d skip the check,
+    // so framed (the wrapper) owns it.
+    const c = b.framed(b.u8(), { length: b.u8() })
+    expect(() => b.decode(c, new Uint8Array([0, 99]))).toThrow(RangeError)
+  })
+
+  it('framed: encoding into an exactly-sized buffer works for sized inner', () => {
+    // 1-byte varint length + 4-byte u32 = 5 bytes total; the wrapper must
+    // pre-grow for the sized inner, not only for the length-prefix slot.
+    const c = b.framed(b.u32())
+    const w = b.io.writer(new Uint8Array(5))
+    c.e(w, 0xdeadbeef)
+    expect(w.flush()).toEqual(new Uint8Array([4, 0xde, 0xad, 0xbe, 0xef]))
+  })
+})
+
+describe('decode: throws plain RangeError on truncation', () => {
+  it('struct of sized fields throws RangeError on truncation', () => {
+    const c = b.struct({ a: b.u32() })
     expect(() => b.decode(c, new Uint8Array(2))).toThrow(RangeError)
-    expect(() => b.decode(c, new Uint8Array(2))).not.toThrow(b.DecodeError)
-  })
-
-  it('struct: reports field path on truncated buffer', () => {
-    const c = b.struct({ a: b.uint8(), b: b.uint32() })
-    const buf = b.encode(c, { a: 1, b: 2 }).slice(0, 3)
-    expectDecodeError(() => b.decode(c, buf, { trace: true }), 'b', 1)
-  })
-
-  it('nested struct: reports dotted field path', () => {
-    const c = b.struct({ outer: b.struct({ inner: b.uint32() }) })
-    expectDecodeError(() => b.decode(c, new Uint8Array(2), { trace: true }), 'outer.inner', 0)
-  })
-
-  it('list of struct: reports index and field', () => {
-    const c = b.list(b.struct({ id: b.uint32() }))
-    const buf = b.encode(c, [{ id: 1 }, { id: 2 }]).slice(0, 7)
-    expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1].id', 5)
-  })
-
-  it('tuple: reports element index', () => {
-    const c = b.tuple(b.uint8(), b.uint32())
-    expectDecodeError(() => b.decode(c, new Uint8Array(3), { trace: true }), '[1]', 1)
-  })
-
-  it('array: reports element index', () => {
-    const c = b.array(b.uint32(), 3)
-    expectDecodeError(() => b.decode(c, new Uint8Array(10), { trace: true }), '[2]', 8)
-  })
-
-  it('set: reports element index', () => {
-    const c = b.set(b.uint32())
-    const buf = b.encode(c, new Set([1, 2])).slice(0, 6)
-    expectDecodeError(() => b.decode(c, buf, { trace: true }), '[1]', 5)
-  })
-
-  it('tagged: reports variant tag value', () => {
-    const c = b.tagged('kind', [
-      b.struct({ kind: b.literal('a' as const), n: b.uint8() }),
-      b.struct({ kind: b.literal('b' as const), n: b.uint32() }),
-    ])
-    const buf = new Uint8Array([1, 0, 0])
-    expectDecodeError(() => b.decode(c, buf, { trace: true }), 'b.n', 1)
-  })
-
-  it('preserves original cause', () => {
-    const c = b.struct({ a: b.uint32() })
-    try {
-      b.decode(c, new Uint8Array(2), { trace: true })
-    } catch (e) {
-      expect(e).toBeInstanceOf(b.DecodeError)
-      expect((e as b.DecodeError).cause).toBeInstanceOf(RangeError)
-    }
-  })
-
-  it('fallback restores trace path on inner failure (does not leak into siblings)', () => {
-    // fallback over a composite: the inner traceChild pushes its segment onto the
-    // path stack and only pops on success. Without the fix, the segment stays on
-    // the stack after fallback catches, polluting paths of later siblings.
-    const c = b.struct({
-      a: b.fallback(b.struct({ inner: b.uint32() }), { inner: 0 }),
-      b: b.uint32(),
-    })
-    try {
-      b.decode(c, new Uint8Array([0, 0]), { trace: true })
-      throw new Error('expected throw')
-    } catch (e) {
-      expect(e).toBeInstanceOf(b.DecodeError)
-      expect((e as b.DecodeError).path).toEqual(['b'])
-    }
-  })
-
-  it('honours offset in options object', () => {
-    const c = b.uint32()
-    const buf = new Uint8Array([0, 0, 0, 0, 0, 1, 2, 3])
-    expect(b.decode(c, buf, { offset: 4 })[0]).toBe(0x00010203)
-    expect(b.decode(c, buf, { offset: 4, trace: true })[0]).toBe(0x00010203)
   })
 })

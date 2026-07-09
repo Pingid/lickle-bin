@@ -1,6 +1,6 @@
 {
   "name": "@lickle/bin",
-  "version": "0.3.0-dev.0",
+  "version": "0.3.1",
   "description": "A tiny, efficient utility for defining binary data schemas and performing encoding/decoding of JavaScript objects to and from Uint8Array",
   "author": "Dan Beaven <dm.beaven@gmail.com>",
   "repository": {
@@ -9,20 +9,23 @@
   },
   "license": "MIT",
   "type": "module",
-  "main": "lib/cjs/index.js",
-  "types": "lib/ts/index.d.ts",
-  "module": "lib/esm/index.js",
+  "types": "dist/index.d.ts",
+  "module": "dist/index.js",
   "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "exports": {
     "./package.json": "./package.json",
     ".": {
-      "types": "./lib/ts/index.d.ts",
-      "import": "./lib/esm/index.js",
-      "require": "./lib/cjs/index.js"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     }
   },
   "files": [
-    "lib",
+    "dist",
+    "src",
     "README.md",
     "package.json",
     "!**/*.test.*"
@@ -41,31 +44,32 @@
     "node": ">=18"
   },
   "scripts": {
-    "clean": "rm -rf lib",
-    "build": "npm run typecheck && npm run esm && npm run cjs && npm run pkg",
+    "clean": "rm -rf dist",
+    "build": "tsc -b",
     "format": "prettier --write .",
-    "esm": "tsc -p ./tsconfig.esm.json",
-    "cjs": "tsc -p ./tsconfig.cjs.json",
-    "pkg": "node -e \"require('fs').writeFileSync('lib/cjs/package.json', JSON.stringify({type:'commonjs'}))\" && node -e \"require('fs').writeFileSync('lib/esm/package.json', JSON.stringify({type:'module'}))\"",
     "typecheck": "tsc --noEmit",
-    "test": "vitest",
-    "bench": "tsx bench/bench.ts",
-    "bench:save": "tsx bench/cmp.ts save",
+    "test": "vitest run",
+    "docs:build": "ldocs build",
+    "docs:dev": "ldocs dev",
+    "bench": "tsx bench/codec/bench.ts",
     "bench:diff": "tsx bench/cmp.ts diff",
+    "bench:save": "tsx bench/cmp.ts save",
     "sync-version": "node scripts/sync-version.mjs",
     "version": "npm run sync-version && git add jsr.json",
     "prepublishOnly": "npm run sync-version && npm run clean && npm run build"
   },
   "devDependencies": {
+    "@lickle/docs": "0.0.2-dev.2",
     "@mitata/counters": "^0.0.8",
-    "@types/node": "^25.8.0",
-    "esbuild": "^0.28.0",
+    "@types/node": "^26.1.1",
+    "esbuild": "^0.28.1",
     "fast-check": "^4.8.0",
     "jsr": "^0.14.3",
     "mitata": "^1.0.34",
-    "prettier": "^3.8.3",
-    "typescript": "^6.0.3",
-    "vitest": "^4.1.6"
+    "prettier": "^3.9.4",
+    "tsx": "^4.23.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
   },
   "prettier": {
     "semi": false,
