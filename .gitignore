@@ -1,9 +1,11 @@
 node_modules
-lib
+/lib
+/dist
 .npmrc
-bench/snapshots/
+bench/*/snapshots/
 
 # No dependencies so no lock file requirement
 package-lock.json
 yarn.lock
 bun.lock
+docs/dist

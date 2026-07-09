@@ -108,41 +108,41 @@ const arbitraryKitchenSink = fc.record({
 // This MUST match the structure of `arbitraryKitchenSink` exactly.
 const schemaKitchenSink = b.struct({
   primitives: b.struct({
-    u8: b.uint8(),
-    i16: b.int16(),
-    f32: b.float32(),
-    f64: b.float64(),
+    u8: b.u8(),
+    i16: b.i16(),
+    f32: b.f32(),
+    f64: b.f64(),
     bool: b.bool(),
   }),
   bigNumbers: b.struct({
-    u64: b.bigUint64(),
-    i64: b.bigInt64(),
+    u64: b.u64(),
+    i64: b.i64(),
   }),
   strings: b.struct({
     standard: b.utf8(),
     long: b.utf8(),
   }),
   buffers: b.struct({
-    raw: b.bytes(),
-    arrayOfUint8: b.list(b.uint8()),
+    raw: b.framed(b.typed.array(Uint8Array)),
+    arrayOfUint8: b.list(b.u8()),
   }),
   collections: b.struct({
-    numArray: b.list(b.int32()),
+    numArray: b.list(b.i32()),
     varintList: b.list(b.utf8()),
     structArray: b.list(
       b.struct({
-        id: b.uint32(),
+        id: b.u32(),
         tags: b.list(b.utf8()),
-        payload: b.bytes(),
+        payload: b.framed(b.typed.array(Uint8Array)),
       }),
     ),
-    tuple: b.tuple(b.uint8(), b.utf8(), b.float32()),
+    tuple: b.tuple(b.u8(), b.utf8(), b.f32()),
   }),
   nested: b.struct({
     level1: b.struct({
       level2: b.list(
         b.struct({
-          val: b.uint32(),
+          val: b.u32(),
         }),
       ),
     }),
@@ -153,13 +153,13 @@ const schemaKitchenSink = b.struct({
 // 3. The Fuzz Test
 // =========================================
 const assertSymmetric = (data: any) => {
-  const size = b.measure(schemaKitchenSink, data)
+  const size = b.io.measure(schemaKitchenSink, data)
   expect(size).toBeGreaterThanOrEqual(0)
 
   const encoded = b.encode(schemaKitchenSink, data)
   expect(encoded.length).toBe(size)
 
-  const [decoded] = b.decode(schemaKitchenSink, encoded)
+  const decoded = b.decode(schemaKitchenSink, encoded)
 
   expect(toPlain(decoded)).toEqual(toPlain(data))
 }
